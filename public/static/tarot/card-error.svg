@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 1024" role="img" aria-label="Tarot card unavailable placeholder">
+  <rect width="640" height="1024" rx="48" fill="#241927"/>
+  <rect x="24" y="24" width="592" height="976" rx="32" fill="none" stroke="#f2b6c1" stroke-width="8"/>
+  <path d="M210 380 430 644M430 380 210 644" stroke="#f2b6c1" stroke-width="18" stroke-linecap="round"/>
+  <text x="320" y="760" text-anchor="middle" fill="#f2b6c1" font-family="sans-serif" font-size="34">资源暂不可用</text>
+</svg>

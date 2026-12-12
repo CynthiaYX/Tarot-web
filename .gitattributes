@@ -1,13 +1,20 @@
 * text=auto eol=lf
 
-*.md    text eol=lf
-*.ts    text eol=lf
-*.vue   text eol=lf
-*.json  text eol=lf
-*.scss  text eol=lf
-*.css   text eol=lf
-*.yml   text eol=lf
-*.yaml  text eol=lf
+*.md      text eol=lf
+*.ts      text eol=lf
+*.vue     text eol=lf
+*.json    text eol=lf
+*.jsonc   text eol=lf
+*.js      text eol=lf
+*.mjs     text eol=lf
+*.html    text eol=lf
+*.scss    text eol=lf
+*.css     text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+
+# Cloudflare 响应头规则文件：无扩展名，必须保持 LF（CRLF 会让规则行解析失败）
+public/_headers text eol=lf
 
 *.png   binary
 *.jpg   binary

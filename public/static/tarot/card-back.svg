@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 1024" role="img" aria-label="Tarot card back placeholder">
+  <rect width="640" height="1024" rx="48" fill="#2d1d3b"/>
+  <rect x="24" y="24" width="592" height="976" rx="32" fill="none" stroke="#d8b36a" stroke-width="8"/>
+  <path d="M320 142 382 270 520 320 382 370 320 512 258 370 120 320 258 270Z" fill="none" stroke="#d8b36a" stroke-width="8" opacity=".8"/>
+  <circle cx="320" cy="512" r="172" fill="none" stroke="#d8b36a" stroke-width="6" opacity=".55"/>
+  <path d="M320 654 382 782 520 832 382 882 320 964 258 882 120 832 258 782Z" fill="none" stroke="#d8b36a" stroke-width="8" opacity=".7"/>
+</svg>

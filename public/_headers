@@ -1,0 +1,16 @@
+# 规则自上而下叠加；`! Header` 只移除前面已加的，所以宽规则必须写在前
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+
+# 带内容哈希的构建产物：永久缓存
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# public/ 下的占位资源：无哈希，只能短缓存
+/static/tarot/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
