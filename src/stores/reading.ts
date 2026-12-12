@@ -1,0 +1,267 @@
+import { defineStore } from 'pinia'
+import { computed, ref, shallowRef } from 'vue'
+import {
+  recoverReadingSession,
+  TAROT_ENGINE_VERSION,
+  type CardId,
+  type ReadingResult,
+  type ReadingSession,
+  type ReadingSessionValidationContext,
+} from '@/domain/tarot'
+import {
+  TAROT_CARD_DEFINITIONS,
+  TAROT_CONTENT_VERSION,
+  TAROT_DISCLAIMER,
+  TAROT_SCHEMA_VERSION,
+  THREE_CARD_SPREAD,
+} from '@/content/tarot'
+import {
+  createDefaultActiveSessionRepository,
+  InvalidActiveSessionSnapshotError,
+  type ActiveSessionRepository,
+} from '@/adapters/storage/active-session'
+
+export type ResourceAvailabilityStatus = 'unknown' | 'ready' | 'degraded'
+
+export interface ResourceAvailabilitySummary {
+  readonly status: ResourceAvailabilityStatus
+  readonly failedCardIds: readonly CardId[]
+}
+
+export type ReadingRecoveryStatus =
+  | 'idle'
+  | 'empty'
+  | 'restored'
+  | 'invalid-cleared'
+  | 'interpretation-pending'
+  | 'storage-failed'
+
+export interface ReadingStoreDependencies {
+  readonly repository: ActiveSessionRepository
+  readonly now?: () => string
+}
+
+export interface RestoreActiveSessionOptions {
+  readonly interpret?: (session: ReadingSession) => ReadingResult
+}
+
+export interface ReplaceSessionOptions {
+  readonly confirmed?: boolean
+}
+
+export type ReadingSessionReplacementErrorCode = 'CONFIRMATION_REQUIRED'
+
+export class ReadingSessionReplacementError extends Error {
+  readonly code: ReadingSessionReplacementErrorCode
+
+  constructor(message = '替换活动牌局需要明确确认') {
+    super(message)
+    this.name = 'ReadingSessionReplacementError'
+    this.code = 'CONFIRMATION_REQUIRED'
+  }
+}
+
+const DEFAULT_CONTEXT: ReadingSessionValidationContext = {
+  cardIds: TAROT_CARD_DEFINITIONS.map((card) => card.id),
+  spread: THREE_CARD_SPREAD,
+  schemaVersion: TAROT_SCHEMA_VERSION,
+  contentVersion: TAROT_CONTENT_VERSION,
+  engineVersion: TAROT_ENGINE_VERSION,
+  disclaimer: TAROT_DISCLAIMER,
+}
+
+function defaultResourceAvailability(): ResourceAvailabilitySummary {
+  return { status: 'unknown', failedCardIds: [] }
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
+export const useReadingStore = defineStore('reading', () => {
+  const session = shallowRef<ReadingSession | null>(null)
+  const resourceAvailability = ref<ResourceAvailabilitySummary>(
+    defaultResourceAvailability(),
+  )
+  const recoveryStatus = ref<ReadingRecoveryStatus>('idle')
+  const recoveryMessage = ref<string | null>(null)
+
+  let configuredRepository: ActiveSessionRepository | undefined
+  let configuredNow: () => string = () => new Date().toISOString()
+
+  function repository(): ActiveSessionRepository {
+    if (!configuredRepository) {
+      configuredRepository = createDefaultActiveSessionRepository(DEFAULT_CONTEXT)
+    }
+    return configuredRepository
+  }
+
+  function setStorageFailure(error: unknown): void {
+    recoveryStatus.value = 'storage-failed'
+    recoveryMessage.value = errorMessage(error, '本地存储暂时不可用，请稍后重试。')
+  }
+
+  function resetResourceAvailability(): void {
+    resourceAvailability.value = defaultResourceAvailability()
+  }
+
+  function configureDependencies(dependencies: ReadingStoreDependencies): void {
+    configuredRepository = dependencies.repository
+    configuredNow = dependencies.now ?? (() => new Date().toISOString())
+  }
+
+  function commitSession(nextSession: ReadingSession): void {
+    try {
+      repository().save(nextSession)
+    } catch (error) {
+      setStorageFailure(error)
+      throw error
+    }
+
+    session.value = nextSession
+    recoveryStatus.value = 'idle'
+    recoveryMessage.value = null
+  }
+
+  function persistCurrentSession(): void {
+    if (!session.value) return
+
+    try {
+      repository().save(session.value)
+    } catch (error) {
+      setStorageFailure(error)
+      throw error
+    }
+  }
+
+  function restoreActiveSession(
+    options: RestoreActiveSessionOptions = {},
+  ): ReadingSession | null {
+    let loadedSession: ReadingSession | null
+    try {
+      loadedSession = repository().load()
+    } catch (error) {
+      if (error instanceof InvalidActiveSessionSnapshotError) {
+        session.value = null
+        resetResourceAvailability()
+        recoveryStatus.value = 'invalid-cleared'
+        recoveryMessage.value = '上次活动牌局快照已损坏，已安全清除，请重新开始。'
+        return null
+      }
+
+      setStorageFailure(error)
+      return session.value
+    }
+
+    if (!loadedSession) {
+      session.value = null
+      resetResourceAvailability()
+      recoveryStatus.value = 'empty'
+      recoveryMessage.value = null
+      return null
+    }
+
+    const recovered = recoverReadingSession(loadedSession, {
+      now: configuredNow,
+      interpret: options.interpret,
+    })
+
+    if (recovered.changed) {
+      try {
+        repository().save(recovered.session)
+      } catch (error) {
+        setStorageFailure(error)
+        return session.value
+      }
+    }
+
+    session.value = recovered.session
+    resetResourceAvailability()
+
+    if (recovered.interpretationPending) {
+      recoveryStatus.value = 'interpretation-pending'
+      recoveryMessage.value = '活动牌局等待本地规则引擎重新生成解读。'
+    } else {
+      recoveryStatus.value = 'restored'
+      recoveryMessage.value = null
+    }
+
+    return session.value
+  }
+
+  function replaceSession(
+    nextSession: ReadingSession,
+    options: ReplaceSessionOptions = {},
+  ): void {
+    if (options.confirmed !== true) {
+      throw new ReadingSessionReplacementError()
+    }
+
+    commitSession(nextSession)
+    resetResourceAvailability()
+  }
+
+  function clearActiveSession(): void {
+    try {
+      repository().clear()
+    } catch (error) {
+      setStorageFailure(error)
+      throw error
+    }
+
+    session.value = null
+    resetResourceAvailability()
+    recoveryStatus.value = 'idle'
+    recoveryMessage.value = null
+  }
+
+  function setResourceAvailability(
+    summary: ResourceAvailabilitySummary,
+  ): void {
+    resourceAvailability.value = {
+      status: summary.status,
+      failedCardIds: [...summary.failedCardIds],
+    }
+  }
+
+  const currentSession = computed(() => session.value)
+  const currentPhase = computed(() => session.value?.phase ?? null)
+  const hasActiveSession = computed(() => session.value !== null)
+  const deckOrder = computed(() => session.value?.deckOrder ?? [])
+  const cutIndex = computed(() => session.value?.cutIndex ?? null)
+  const drawnCards = computed(() => session.value?.drawnCards ?? [])
+  const revealedPositionIds = computed(
+    () => session.value?.revealedPositionIds ?? [],
+  )
+  const currentResult = computed(() => session.value?.result ?? null)
+  const schemaVersion = computed(() => session.value?.schemaVersion ?? null)
+  const contentVersion = computed(() => session.value?.contentVersion ?? null)
+  const engineVersion = computed(() => session.value?.engineVersion ?? null)
+  const isCompleted = computed(() => session.value?.phase === 'completed')
+
+  return {
+    session,
+    resourceAvailability,
+    recoveryStatus,
+    recoveryMessage,
+    currentSession,
+    currentPhase,
+    hasActiveSession,
+    deckOrder,
+    cutIndex,
+    drawnCards,
+    revealedPositionIds,
+    currentResult,
+    schemaVersion,
+    contentVersion,
+    engineVersion,
+    isCompleted,
+    configureDependencies,
+    commitSession,
+    persistCurrentSession,
+    restoreActiveSession,
+    replaceSession,
+    clearActiveSession,
+    setResourceAvailability,
+  }
+})

@@ -4,9 +4,11 @@
 
 ## 当前状态
 
-**迁移步骤 1 已完成——领域层与内容层就位，尚无界面。** `src/domain/tarot`（10 ts + 3 test）、`src/content/tarot`（7 ts + 2 test）与 `src/features/reading` 的 8 个平台无关模块已从参考实现原样移植（仅 `routes.ts` 的路径常量改写为 SPA 路径），node 环境单测全绿。`type-check` / `lint` / `test` 三条质量门通过。
+**迁移步骤 3 已完成——Store 与启动恢复就位，尚无业务界面。** 步骤 1（`4d0a78e`）移植领域层与内容层：`src/domain/tarot`（10 ts + 3 test）、`src/content/tarot`（7 ts + 2 test）与 `src/features/reading` 的 8 个平台无关模块（仅 `routes.ts` 的路径常量改写为 SPA 路径）。步骤 2（`a2a824f`）重写随机、存储、资源三个适配器：`src/adapters`（9 ts + 3 test），平台零 `uni`/`wx` 引用。步骤 3 移植 `src/stores`（2 ts + 2 test）与 `src/features/reading/app-bootstrap.ts`（1 ts + 1 test），并改写 `src/main.ts` 的启动链路。node 环境单测全绿，`type-check` / `lint` / `test` 三条质量门通过。
 
-下一步按迁移计划的「步骤 2」重写随机、存储、资源三个适配器。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫（步骤 4）因此总能读到已恢复的 session。
+
+下一步按迁移计划的「步骤 4」补路由守卫与四页骨架。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
 
 ## 文档
 
