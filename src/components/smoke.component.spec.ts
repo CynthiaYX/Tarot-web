@@ -4,26 +4,24 @@ import { getBrowserStubs } from '@/test/component/browser-stubs'
 import HomeView from '@/views/HomeView.vue'
 
 /**
- * 步骤 0 冒烟用例（happy-dom 环境）。
+ * 测试基础设施冒烟用例（happy-dom 环境）。
  *
  * 存在理由：`vitest run` 在**零测试文件**时 `exit 1`（输出 `No test files found`），
- * 而步骤 0 还没有业务测试。这个文件不测业务，它测的是「测试基础设施本身」——
- * 一旦下面任何一条失败，说明配置错了，而不是业务错了：
+ * 这套用例从步骤 0 起就守着「配置本身是对的」—— 一旦下面任何一条失败，说明配置错了，
+ * 而不是业务错了：
  *
  *   1. `@vitejs/plugin-vue` + `@` 别名 + `.vue` 解析串通（`import HomeView` 能成功）；
  *   2. harness 的 memory router 能装上（`RouterLink` 不报 missing component）；
  *   3. `setupFiles` 的五个浏览器桩真的装上了，且控制器可拨动。
  *
- * 步骤 4 引入真实视图用例后，本文件可以删除。
+ * 视图文案与路由行为的断言属于各自的 `*View.component.spec.ts`，这里只留基础设施。
  */
 it('能用 harness 挂载 .vue 单文件组件并渲染出 DOM', async () => {
-  const { wrapper } = await mountWebComponent(HomeView, { initialRoute: '/' })
+  const { wrapper, router } = await mountWebComponent(HomeView, { initialRoute: '/' })
 
-  // 冒烟断言只关心「渲染成功」，不锁文案 —— 文案会在步骤 4 定稿，
-  // 锁死它会让本文件变成维护负担。
   expect(wrapper.element).toBeTruthy()
   expect(wrapper.html().length).toBeGreaterThan(0)
-  expect(wrapper.findAll('a').length).toBeGreaterThan(0)
+  expect(router.currentRoute.value.path).toBe('/')
 })
 
 it('setupFiles 装好了五个浏览器桩，且控制器可拨动', () => {

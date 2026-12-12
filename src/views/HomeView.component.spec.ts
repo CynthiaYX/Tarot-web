@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { mountWebComponent } from '@/test/component/harness'
+import HomeView from '@/views/HomeView.vue'
+import type { ReadingSession } from '@/domain/tarot'
+
+/**
+ * 首页用例（步骤 4）。
+ *
+ * 关注三件事，且只对这三件事做断言：
+ *
+ *   1. 没有牌局时不出牌局卡，只留「开始一次新探索」；
+ *   2. 有牌局时按阶段给出「继续上次 / 查看上次结果」，并跳到对应页面；
+ *   3. 恢复提示会显示，且损坏清除后多一句安抚文案。
+ */
+function session(
+  phase: ReadingSession['phase'],
+  result: ReadingSession['result'] = null,
+): ReadingSession {
+  return {
+    sessionId: 'session-home-1',
+    schemaVersion: 'tarot-schema-v1',
+    contentVersion: 'tarot-content-v0.1-draft',
+    engineVersion: 'tarot-engine-v1',
+    phase,
+    question: { category: 'general', text: '我该如何面对此刻的犹豫？' },
+    spreadId: 'situation-obstacle-advice',
+    deckOrder: [],
+    cutIndex: null,
+    drawnCards: [],
+    revealedPositionIds: [],
+    result,
+    createdAt: '2026-08-27T00:00:00.000Z',
+    updatedAt: '2026-08-27T00:00:00.000Z',
+  }
+}
+
+describe('HomeView', () => {
+  it('没有活动牌局时只显示开始按钮', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: { reading: { session: null, recoveryStatus: 'empty', recoveryMessage: null } },
+    })
+
+    expect(wrapper.get('[data-testid="home-start"]').text()).toContain('开始一次新探索')
+    expect(wrapper.find('[data-testid="home-continue"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-navigation-message"]').exists()).toBe(false)
+  })
+
+  it('活动牌局停在选牌阶段时提供「继续上次」并跳到 /reading', async () => {
+    const { wrapper, router } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: {
+        reading: { session: session('selecting'), recoveryStatus: 'restored', recoveryMessage: null },
+      },
+    })
+
+    expect(wrapper.text()).toContain('选牌中')
+    expect(wrapper.get('[data-testid="home-continue"]').text()).toBe('继续上次')
+
+    await wrapper.get('[data-testid="home-continue"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/reading')
+  })
+
+  it('已完成的牌局提供「查看上次结果」并跳到 /result', async () => {
+    const { wrapper, router } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: {
+        reading: {
+          session: session('completed', {} as ReadingSession['result']),
+          recoveryStatus: 'restored',
+          recoveryMessage: null,
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="home-continue"]').text()).toBe('查看上次结果')
+
+    await wrapper.get('[data-testid="home-continue"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/result')
+  })
+
+  it('快照损坏时显示恢复提示与安抚文案', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: {
+        reading: {
+          session: null,
+          recoveryStatus: 'invalid-cleared',
+          recoveryMessage: '上次活动牌局快照已损坏，已安全清除，请重新开始。',
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain('已安全清除')
+    expect(wrapper.text()).toContain('不会影响其他本地数据')
+  })
+})

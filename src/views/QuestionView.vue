@@ -1,15 +1,24 @@
 <script setup lang="ts">
+import { useReadingStore } from '@/stores/reading'
+import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+
 /**
- * 提问页占位视图（步骤 0 骨架）。
+ * 提问页占位视图。
  *
- * 步骤 5 会用真实的提问表单替换，承载问题输入、牌阵选择与输入校验。
+ * 步骤 5 会补上真实表单（问题输入、牌阵选择、输入校验）。本步只保证：
+ * 直链能进、恢复提示能显示、Store 的恢复异常在这里不会被吞掉。
  */
+const readingStore = useReadingStore()
 </script>
 
 <template>
   <section class="question-view">
     <h1 class="question-view__title">提问</h1>
     <p class="question-view__lead">把此刻最想问的事写下来，问题越具体，牌面越诚实。</p>
+    <RecoveryNotice
+      :message="readingStore.recoveryMessage"
+      :status="readingStore.recoveryStatus"
+    />
   </section>
 </template>
 

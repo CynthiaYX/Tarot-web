@@ -1,35 +1,23 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
-import { APP_ROUTE_PATHS } from '@/router/app-routes'
+import { RouterView } from 'vue-router'
+import Toast from '@/components/ui/Toast.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 
-const appName = import.meta.env.VITE_APP_NAME || '塔罗自我探索'
-
-const navItems = [
-  { to: APP_ROUTE_PATHS.home, label: '首页' },
-  { to: APP_ROUTE_PATHS.question, label: '提问' },
-  { to: APP_ROUTE_PATHS.reading, label: '牌局' },
-  { to: APP_ROUTE_PATHS.result, label: '结果' },
-] as const
+/**
+ * 应用外壳。
+ *
+ * 刻意**没有导航栏**：与小程序端保持一致，页面之间只通过业务按钮流转
+ * （00 §7 的入口约束）。全局的提示条与确认框在这里挂一次，让四个视图共用同一个实例。
+ */
 </script>
 
 <template>
   <div class="app-shell">
-    <header class="app-shell__header">
-      <span class="app-shell__brand">{{ appName }}</span>
-      <nav class="app-shell__nav">
-        <RouterLink
-          v-for="item in navItems"
-          :key="item.to"
-          :to="item.to"
-        >
-          {{ item.label }}
-        </RouterLink>
-      </nav>
-    </header>
-
     <main class="app-shell__main">
       <RouterView />
     </main>
+    <Toast />
+    <ConfirmDialog />
   </div>
 </template>
 
@@ -38,35 +26,6 @@ const navItems = [
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-}
-
-.app-shell__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.app-shell__brand {
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.app-shell__nav {
-  display: flex;
-  gap: var(--space-md);
-  font-size: 0.875rem;
-}
-
-.app-shell__nav a {
-  color: var(--color-text-muted);
-  text-decoration: none;
-}
-
-.app-shell__nav a.router-link-active {
-  color: var(--color-accent);
 }
 
 .app-shell__main {

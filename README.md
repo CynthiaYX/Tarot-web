@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-**迁移步骤 3 已完成——Store 与启动恢复就位，尚无业务界面。** 步骤 1（`4d0a78e`）移植领域层与内容层：`src/domain/tarot`（10 ts + 3 test）、`src/content/tarot`（7 ts + 2 test）与 `src/features/reading` 的 8 个平台无关模块（仅 `routes.ts` 的路径常量改写为 SPA 路径）。步骤 2（`a2a824f`）重写随机、存储、资源三个适配器：`src/adapters`（9 ts + 3 test），平台零 `uni`/`wx` 引用。步骤 3 移植 `src/stores`（2 ts + 2 test）与 `src/features/reading/app-bootstrap.ts`（1 ts + 1 test），并改写 `src/main.ts` 的启动链路。node 环境单测全绿，`type-check` / `lint` / `test` 三条质量门通过。
+**迁移步骤 4 已完成——直链守规则，四个页面骨架可跑通首次浏览器渲染。** 步骤 1（`4d0a78e`）移植领域层与内容层：`src/domain/tarot`（10 ts + 3 test）、`src/content/tarot`（7 ts + 2 test）与 `src/features/reading` 的 8 个平台无关模块（仅 `routes.ts` 的路径常量改写为 SPA 路径）。步骤 2（`a2a824f`）重写随机、存储、资源三个适配器：`src/adapters`（9 ts + 3 test），平台零 `uni`/`wx` 引用。步骤 3 移植 `src/stores`（2 ts + 2 test）与 `src/features/reading/app-bootstrap.ts`（1 ts + 1 test），并改写 `src/main.ts` 的启动链路。步骤 4 补齐路由表与全局守卫（判定全部委托 `features/reading/routes.ts`，未知路径静默回落首页）、四个视图骨架（占位文案 + `RecoveryNotice` 恢复提示）、自建 `Toast` / `ConfirmDialog`（Promise 化 API，全站单例），`App.vue` 去掉步骤 0 的顶部导航栏以对齐小程序端的入口约束，并新增 `public/favicon.ico` 消除浏览器隐式请求 `/favicon.ico` 的 404。node 环境单测全绿，`type-check` / `lint` / `test` 三条质量门通过。
 
-启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫（步骤 4）因此总能读到已恢复的 session。
+启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫因此总能读到已恢复的 session。
 
-下一步按迁移计划的「步骤 4」补路由守卫与四页骨架。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+下一步按迁移计划的「步骤 5」补问题页与安全边界。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
 
 ## 文档
 
@@ -61,14 +61,14 @@ src/
   features/reading/   流程编排、规则解牌、问题安全、路由判定（同上）
   stores/             Pinia：reading / app
   adapters/           平台端口实现：random(WebCrypto) / storage(localStorage) / assets(Image)
-  components/         6 个展示组件
+  components/         6 个展示组件；ui/ 为全局 Toast / ConfirmDialog / RecoveryNotice
   views/              4 个页面视图
   router/             路由表与守卫胶水
   styles/             设计令牌与全局样式
   test/component/     浏览器桩与测试脚手架
 e2e/                  Playwright 三条链路（跑在 wrangler dev 上）
 scripts/              产物扫描 audit-web-artifacts.mjs
-public/               静态资源（含 _headers 与占位牌面）
+public/               静态资源（含 _headers、favicon.ico 与占位牌面）
 tsconfig.json         应用代码（含 .vue）
 tsconfig.node.json    构建配置（vite/vitest）
 tsconfig.e2e.json     E2E 用例
