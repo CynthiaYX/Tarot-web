@@ -1,12 +1,22 @@
 # 塔罗自我探索 · 网页版迁移计划
 
-> 文档状态：迁移计划（可执行，v1.0）
+> 文档状态：迁移计划（可执行，v1.1）
 > 适用仓库：`D:\private\Tarot-web`（网页端新建仓库）
 > 参考实现：`D:\private\Tarot`，分支 `develop`，基线 `5221a29609827fc1264f74ec209da603aa50aaac`
 > 业务契约：[`00-tarot-business-flow.md`](00-tarot-business-flow.md)（下称「业务文档」）
-> 交付物：本文档。本文只新增文档，不含业务代码。
+> 交付物：本文档 + 架构文档 + 部署文档，共三份 Markdown。**不含业务代码。**
+> 架构与技术栈定版：[`01-web-architecture.md`](01-web-architecture.md)（下称「架构文档」）
+> Cloudflare 部署定版：[`02-cloudflare-deployment.md`](02-cloudflare-deployment.md)（下称「部署文档」）
 
 ## 0. 元信息与阅读方式
+
+三份文档的分工：
+
+| 文档 | 回答什么问题 | 什么时候读 |
+| --- | --- | --- |
+| 本文（`00`） | 迁移的**行为契约**与**执行顺序**：哪些原样搬、哪些改写、按什么步骤做、每步的完成门槛 | 全程 |
+| `01-web-architecture.md` | 技术**栈与架构**：每个依赖的确切版本与选型理由、分层依赖方向、端口契约、数据流、样式与动效、工程配置与质量门 | 步骤 0 之前通读；写代码时查 |
+| `02-cloudflare-deployment.md` | **部署**：Cloudflare 上的托管形态、`wrangler` 配置、SPA 回退语义、缓存头、CI/CD、上线与回滚 | 步骤 9 之前通读 |
 
 本文档回答两个问题，且只回答这两个：
 
@@ -15,7 +25,7 @@
 
 第 5 章是源到目标的迁移矩阵，第 6 章是步骤 0–9 的可执行拆解，第 7 章是发布验收清单，第 8 章是风险与未验证边界，第 9 章是假设与待确认。
 
-阅读顺序建议：先读第 2 章的约束（决定后面所有取舍），再读第 3、4 章的结论表，最后按第 6 章逐步实施。
+阅读顺序建议：先读第 2 章的约束（决定后面所有取舍），再读第 3、4 章的结论表，最后按第 6 章逐步实施。**具体版本号与配置原文不在本文重复，见架构文档与部署文档。**
 
 ## 1. 文档目的与迁移目标
 
@@ -55,16 +65,18 @@
 | 项 | 实测结果 |
 | --- | --- |
 | 工作目录 | `D:\private\Tarot-web` |
-| 分支 | `main`，**0 commit**（`fatal: your current branch 'main' does not have any commits yet`） |
-| 已跟踪文件 | 无 |
-| 未跟踪文件 | `00-tarot-business-flow.md`（1,382 行 / 67,560 字节） |
-| 不存在 | `docs/`、`package.json`、源码、`static/`、`node_modules/` |
+| 分支 | `main`，1 commit（`ce1b46c chore(repo): 初始化仓库，加入业务契约与网页端迁移计划`） |
+| 已跟踪文件 | `README.md`、`.editorconfig`、`.gitattributes`、`.gitignore`、`docs/00-tarot-business-flow.md`、`docs/00-web-migration-plan.md` |
+| 本轮新增（未提交） | `docs/01-web-architecture.md`、`docs/02-cloudflare-deployment.md`，以及 `00` 与 `README.md` 的回填 |
+| 不存在 | `package.json`、`src/`、`public/`、`node_modules/`、`dist/`、`wrangler.jsonc` |
 
-结论：目标仓库是**干净起点**，需要从工程初始化开始，不能假设任何既有目录或依赖存在。
+结论：目标仓库已有文档基线，**业务代码尚未开始**；本轮的产出是架构与部署两份定版文档，工程初始化仍按第 6 章「步骤 0」执行。
 
 ### 2.2 参考实现事实清单
 
-技术栈（`package.json` 实测）：
+> **读法提醒**：本节记录的是**原小程序（参考实现）**的实测结果，用于判断迁移成本，不代表目标工程的技术栈。目标工程的版本定版见 `01-web-architecture.md` 第 2 章。
+
+技术栈（原仓库 `package.json` 实测）：
 
 | 项 | 版本 |
 | --- | --- |
@@ -165,19 +177,19 @@
 | 维度 | 决策 | 依据 |
 | --- | --- | --- |
 | 目标端 | 浏览器 SPA（桌面优先的全响应式），无后端 | 用户决策 1；业务文档 13.1 明确本期不做服务端 |
-| 框架 | **Vue 3.5 + Vite 5 + TypeScript 严格 + Pinia 2 + Vue Router 4 + SCSS** | `domain`/`content`/`features`/`stores` 四层非测试代码共 4,568 行（1,666 + 1,038 + 1,583 + 281），零平台依赖纯 TS，可原样移植；换框架等于重写已验证逻辑，无收益 |
+| 框架 | **Vue 3.5.47 + Vite 8.4.2 + TypeScript 5.9.3（严格）+ Pinia 4.1.0 + Vue Router 5.7.1 + SCSS** | `domain`/`content`/`features`/`stores` 四层非测试代码共 4,568 行（1,666 + 1,038 + 1,583 + 281），零平台依赖纯 TS，可原样移植；换框架等于重写已验证逻辑，无收益。版本定版与取舍见 `01-web-architecture.md` §2 |
 | 渲染层 | 普通 DOM + CSS，不引 Three.js / Canvas / WebGL | 参考实现是 `view`/`image` + CSS 合成动画；业务文档要求关闭动效后流程完全正常 |
 | 分层 | 领域/内容/功能/Store 原样；适配器、页面、路由、样式重写 | 只有最外圈接触平台（2.2 的 15 个文件） |
 | 随机 | `WebCryptoRandomSource`（`crypto.getRandomValues`）+ 分块缓冲 + `MathRandomSource` 降级 | 拒绝采样算法 `randomInt()` 已在领域层且与平台无关，网页端只换熵来源 |
 | 存储 | `localStorage`，键名与校验矩阵完全沿用 | 业务文档 9.3 的「非法即清除，不做迁移」策略必须继承 |
 | 资源 | `Image()` + `decode()` 加载，超时与错误分类沿用 | `uni.getImageInfo` 语义可 1:1 映射 |
-| 路由 | Vue Router 4 `createWebHistory`，守卫直接复用三个纯函数 | 业务文档 9.5 要求直链守规则；判断逻辑已与平台解耦 |
+| 路由 | Vue Router 5 `createWebHistory`，守卫直接复用三个纯函数 | 业务文档 9.5 要求直链守规则；判断逻辑已与平台解耦 |
 | 启动恢复 | `main.ts` 中 `mount` 之前调用一次 `bootstrapReadingStore` | 保持「一次冷启动只读一次活动槽」 |
 | 样式单位 | rpx 全量换算为 `calc(var(--rpx-unit) * N)` | 参考实现无响应式断点，桌面适配必须重建单位体系 |
 | 桌面布局 | 三断点：`<768` 单列 / `768–1023` 居中 / `≥1024` 真桌面重排 | 用户决策 1 |
 | 动效 | CSS transform + Web Animations API，保留三模式与时长表 | 时长表属于行为契约 |
 | 标签映射 | `view→div`、`text→span`、`image→img` 等 7 条映射 | 实测标签用量见 3.9 |
-| 工具链 | Node ≥20.19、npm（无 workspace）、ESLint flat、`vue-tsc`、Vitest 双配置 | 复用参考质量范式，去掉微信专属项 |
+| 工具链 | Node ≥22.19、npm（无 workspace）、ESLint flat、`vue-tsc`、Vitest 双配置、wrangler | 复用参考质量范式，去掉微信专属项；Node 下限由 `wrangler@4.173.1` 的 `engines` 定 |
 | E2E | Playwright，覆盖三条链路 | 业务文档第 9 章是「网页端最容易漏」的一章 |
 | 明确不做 | 登录、AI、支付、埋点、历史列表、服务端同步、后端、`packages/contracts` | 业务文档 13.1 |
 
@@ -200,7 +212,9 @@ src/
 └─ main.ts                # 重写：创建应用、装 Pinia、装路由、启动恢复
 ```
 
-依赖方向严格单向：`views → components → features → domain/content`，`adapters` 只被 `stores`/`features` 的注入点引用。`domain` 与 `content` **禁止**导入 Vue、Pinia、路由、浏览器 API。
+依赖方向严格单向：`views → components → features → domain/content`，`adapters` 只被 `stores`/`features` 的注入点引用。`domain` 与 `content` **禁止**导入 Vue、Pinia、路由、浏览器 API。`features` **禁止运行时导入 `stores`**，只允许 `import type`（参考实现里就两条，全是类型引用）；这条由 ESLint `no-restricted-imports` + `allowTypeImports` 拦，见 `01-web-architecture.md` §8.5。
+
+> 上面只列 `src/`。仓库级完整目录树（含 `index.html`、三个 `tsconfig`、`public/_headers`、`e2e/`、`scripts/`）见 `01-web-architecture.md` §4；每项工程配置的原文见该文 §13。
 
 ### 3.3 随机适配器
 
@@ -325,7 +339,7 @@ load(entry, { timeoutMs = 8000 }) {
 
 补充要求：
 
-- 使用 `createWebHistory`，需要部署端配置 SPA fallback（见 3.12）；若用户最终选择静态托管不支持回退，改用 `createWebHashHistory`，但**路径字符串必须仍可被守卫识别**。
+- 使用 `createWebHistory`，SPA fallback **已定型**：由 Cloudflare Workers 静态资产的 `assets.not_found_handling: "single-page-application"` 提供（见 3.12 与 `02-cloudflare-deployment.md` §4）。因此**不采用 hash 模式，也不写 `404.html` 重定向方案**。
 - 守卫必须在**恢复完成之后**执行，否则冷启动直链会先被判成「无牌局」。
 - 页面内跳转统一走 `router.push/replace`，不再有「页面栈」概念；原 `redirectTo` → `router.replace`，原 `navigateTo` → `router.push`。
 - 弹窗与提示：`uni.showModal` → 本项目自建 `ConfirmDialog` 组件（Promise 化），`uni.showToast` → 自建 `Toast` 组件。**不引入第三方 UI 库**，避免样式与设计令牌冲突。
@@ -477,24 +491,29 @@ app.mount('#app')
 | 项 | 值 |
 | --- | --- |
 | `type` | `module` |
-| `engines.node` | `>=20.19.0` |
+| `engines.node` | `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0`（三条 `engines` 取交集，显式排除 Node 23/25；由 `wrangler@4.173.1` 决定下界。详见 `01-web-architecture.md` §2.4） |
 | 包管理 | **npm**（参考实现用 npm workspaces；`pnpm` 对 `workspaces` 字段告警，本仓库无需 workspace，用 npm 即可） |
 | 依赖 | `vue` `pinia` `vue-router` |
-| 开发依赖 | `vite` `@vitejs/plugin-vue` `typescript` `vue-tsc` `vitest` `@vue/test-utils` `happy-dom` `sass` `eslint` `eslint-plugin-vue` `typescript-eslint` `@playwright/test` |
+| 开发依赖 | `vite` `@vitejs/plugin-vue` `typescript` `vue-tsc` `vitest` `@vue/test-utils` `happy-dom` `sass` `eslint` `eslint-plugin-vue` `typescript-eslint` `@playwright/test` `wrangler` |
+
+> 每一项的具体版本号、以及为什么是这个版本，全部在 `01-web-architecture.md` 第 2 章定版。本节只留「有哪些」。
 
 脚本：
 
 | 命令 | 内容 |
 | --- | --- |
 | `dev` | `vite` |
-| `build` | `vue-tsc --noEmit && vite build` |
+| `build` | `npm run type-check && vite build` |
 | `preview` | `vite preview` |
 | `lint` | `eslint .` |
-| `type-check` | `vue-tsc --noEmit` |
+| `type-check` | `vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.e2e.json` |
 | `test` | `npm run test:unit && npm run test:component` |
 | `test:unit` | `vitest run --config vitest.config.ts` |
 | `test:component` | `vitest run --config vitest.component.config.ts` |
 | `test:e2e` | `playwright test` |
+| `preview:assets` | `npm run build && wrangler dev --port 8787 --ip 127.0.0.1` |
+| `deploy` | `wrangler deploy` |
+| `deploy:dry` | `wrangler deploy --dry-run --outdir=.wrangler/dry-run` |
 | `audit:artifacts` | `node scripts/audit-web-artifacts.mjs` |
 
 测试配置：
@@ -507,7 +526,9 @@ app.mount('#app')
 
 - `vite.config.ts` 设置 `base`（默认 `'/'`；若部署到子路径由 `.env` 的 `VITE_BASE_PATH` 提供）。
 - 产物扫描脚本 `scripts/audit-web-artifacts.mjs` 等价改写参考的 `audit-production-artifacts.mjs`：扫描 `dist/` 下所有文本产物，禁止出现开发实验标记、绝对路径（`C:\Users\`、`/Users/`）、`import.meta.env` 泄漏、私钥头、常见访问密钥格式。参考脚本的 `devtools-route`、`devtools-marker`、`browser-random-runtime` 等微信专属规则改为网页等价项。
-- SPA fallback：`history` 模式要求托管端把未知路径回退到 `index.html`；若采用 GitHub Pages 等不支持回退的托管，改用 hash 模式或提供 `404.html` 重定向。此项在步骤 9 前必须定型，否则直链会 404。
+- **SPA fallback 已定型**：部署到 Cloudflare Workers 静态资产，由 `wrangler.jsonc` 的 `assets.not_found_handling: "single-page-application"` 提供回退，未命中路径返回 `dist/index.html` 内容 + `200`。因此**保留 `createWebHistory`，不改 hash 模式**。完整配置与验证步骤见 `02-cloudflare-deployment.md` 第 4 章与第 9 章。
+
+> 迁移到 Cloudflare 后有一处必须知道的语义变化：SPA 回退会让**缺失的静态资源也返回 `200`（内容其实是 HTML）**。所以牌面加载器绝不能靠 HTTP 状态码判断「文件不存在」，必须靠 `Image.onerror` / `img.decode()` 失败。这一条已在 `01-web-architecture.md` §6.3 与 `02-cloudflare-deployment.md` §5.1 定稿。
 
 ### 3.13 技术选型的备选与放弃理由
 
@@ -763,13 +784,14 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | `src/styles/tokens.scss` | `src/styles/tokens.scss` | **改写单位** | 8 处 rpx → `rpx()` |
 | `vite.config.ts` | `vite.config.ts` | **重写** | 去 uni 插件，加 `@vitejs/plugin-vue` |
 | `vitest.config.ts` / `vitest.component.config.ts` | 同名 | **改写 include/setup** | 去 `packages/**`、`cloudfunctions/**` |
-| `eslint.config.js` | 同路径 | **原样复制** | 规则集一致 |
-| `tsconfig.json` | 同路径 | **改写** | 去 `@dcloudio/types`，加 `vite/client` |
+| `eslint.config.js` | 同路径 | **改写**：去 workspace 条目、加 `globals` / `public/**` 排除 / 两条分层约束 | 完整形态见 01 §13.10；分层规则与实测注记见 01 §8.5 |
+| `tsconfig.json` | 同路径 | **改写** | 去 `@dcloudio/types`，加 `vite/client`；`include` 只留 `src/**` |
+| （无） | `tsconfig.json` 之外的 `tsconfig.node.json` + `tsconfig.e2e.json` | **新增** | 三个 project 各管 types，见 01 §13.2–13.4 |
 | `scripts/audit-production-artifacts.mjs` | `scripts/audit-web-artifacts.mjs` | **重写规则** | 见 3.12 |
 | `packages/contracts/`、`cloudfunctions/` | 不迁移 | **删除** | 业务文档 13.1 |
 | `README.md` | `README.md` | **重写** | 网页端开发/测试/构建说明 |
 
-合计（按实测文件数，不含新增文件）：**原样复制 47 个** —— domain 13（10 源 + 3 测试）、content 9（7 + 2）、features 19（11 + 8）、stores 4（2 + 2）、`adapters/assets/card-assets.ts` 及其测试 2；**标签改写 11 个** —— 6 个组件 `.vue` + 5 个组件测试；**重写** —— 3 个平台适配器、`adapters/random/index.ts` 的导出、4 个视图与 4 个页面测试、`App.vue` 与 `App.component.spec.ts`、`main.ts`、`router/`、`styles/tokens.scss`、`test/component/{setup,browser-stubs}.ts`、`vite.config.ts`、`tsconfig.json`、两个 vitest 配置、`env.d.ts`、`README.md`、`scripts/audit-web-artifacts.mjs`；**删除 5 项** —— `src/pages.json`、`src/manifest.json`、`src/uni.scss`、`packages/contracts/`、`cloudfunctions/`。
+合计（按实测文件数，不含新增文件）：**原样复制 47 个** —— domain 13（10 源 + 3 测试）、content 9（7 + 2）、features 19（11 + 8）、stores 4（2 + 2）、`adapters/assets/card-assets.ts` 及其测试 2；**标签改写 11 个** —— 6 个组件 `.vue` + 5 个组件测试；**重写** —— 3 个平台适配器、`adapters/random/index.ts` 的导出、4 个视图与 4 个页面测试、`App.vue` 与 `App.component.spec.ts`、`main.ts`、`router/`、`styles/tokens.scss`、`test/component/{setup,browser-stubs}.ts`、`vite.config.ts`、`tsconfig.json`、两个 vitest 配置、`env.d.ts`、`eslint.config.js`、`README.md`、`scripts/audit-web-artifacts.mjs`；**删除 5 项** —— `src/pages.json`、`src/manifest.json`、`src/uni.scss`、`packages/contracts/`、`cloudfunctions/`。
 
 ## 6. 可执行步骤 0–9
 
@@ -777,22 +799,27 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 ### 步骤 0：工程基线与开发边界
 
-**目标**：在干净、可重复的基线上开始，四绿（lint / type-check / test / build）先跑通，之后所有改动都可归因。
+**目标**：在干净、可重复的基线上开始，五绿（lint / type-check / test / build / `deploy:dry`）先跑通，之后所有改动都可归因。
 
 **实施内容**：
 
-- 确认 `D:\private\Tarot-web` 的 `main` 分支状态（当前 0 commit）；确认 Node ≥ 20.19。
-- 创建 `package.json`（按 3.12 的依赖与脚本）、`tsconfig.json`、`vite.config.ts`、`eslint.config.js`、`vitest.config.ts`、`vitest.component.config.ts`、`.gitignore`（Node + 构建产物 + 编辑器，不含微信条目）、`.env.example`（`VITE_APP_NAME`、`VITE_TAROT_ASSET_BASE_URL`、`VITE_TAROT_ANIMATION_MODE`、`VITE_BASE_PATH`）。
+- 确认 `D:\private\Tarot-web` 的 `main` 分支状态（当前 1 commit `ce1b46c`）；确认 Node ≥ 22.19（`.nvmrc` 写 `24`）。
+- 创建 `package.json`（**依赖版本按架构文档 §13.1 逐项钉死**）、`tsconfig.json` + `tsconfig.node.json` + `tsconfig.e2e.json`（三个 project，见 01 §13.2–13.4）、`vite.config.ts`、`playwright.config.ts`、`eslint.config.js`、`vitest.config.ts`、`vitest.component.config.ts`、`.gitignore`（Node + 构建产物 + 编辑器，不含微信条目；补 `.wrangler/`、`.dev.vars`、`playwright-report/`、`test-results/`、`blob-report/`，见 01 §13.14）、`.env.example`（`VITE_APP_NAME`、`VITE_TAROT_ASSET_BASE_URL`、`VITE_TAROT_ANIMATION_MODE`、`VITE_BASE_PATH`）、`wrangler.jsonc`、`public/_headers`、`.nvmrc`（写 `24`）。
 - 创建目录骨架与占位入口（`index.html`、`src/main.ts`、`src/App.vue`、空路由）。
-- `npm install`；跑 `npm run lint && npm run type-check && npm test && npm run build`。
+- `npm install`；跑 `npm run lint && npm run type-check && npm test && npm run build && npm run deploy:dry`。
 - 记录每条命令的退出状态与关键输出；区分既有告警与本次新增错误。
 - 本步只验证基线，不写业务代码。
 
-**测试与验证**：上述四命令全绿；`git status --short` 只含预期新增文件。
+**测试与验证**：上述命令全绿；`git status --short` 只含预期新增文件。
 
-**完成门槛**：四绿；目录结构与 3.2 一致；无遗留 uni-app / 微信依赖。
+**完成门槛**：五绿（lint / type-check / test / build / deploy:dry）；目录结构与 3.2 一致；无遗留 uni-app / 微信依赖。
 
 **未验证边界**：真实浏览器的首次渲染（留给步骤 4）。
+
+> **步骤 0 的两个「空集」陷阱（已实测）**：本步还没有业务测试，两条命令会以非零退出，看起来像配置写错了。
+>
+> 1. `vitest run` 在**零测试文件**时 `exit 1`（输出 `No test files found`）。`vitest.config.ts` 与 `vitest.component.config.ts` 各自的 `include` 都为空 → `npm test` 失败。解决：分别放一个最小冒烟用例（`src/domain/tarot/smoke.test.ts`、`src/components/smoke.component.spec.ts`），它们同时充当 `setupFiles` 与浏览器桩的载入验证；不要用 `--passWithNoTests`，那会把「测试没被收集到」这类真实故障一起吞掉。
+> 2. `tsc --noEmit -p tsconfig.e2e.json` 在 `e2e/**` 与 `playwright.config.ts` **都**不存在时报 `TS18003: No inputs were found`（`exit 2`）。本步会创建 `playwright.config.ts`，所以只要该文件先落地就不会踩到；若把 E2E 配置整体推迟到步骤 9，则必须同时把 `tsconfig.e2e.json` 也推迟，否则 `type-check` 必然失败。
 
 ### 步骤 1：领域层与内容层原样移植
 
@@ -984,9 +1011,10 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 **实施内容**：
 
-- 补 Playwright 三条链路：全新开局到结果页、刷新恢复、直链守卫。
+- 补 Playwright 三条链路：全新开局到结果页、刷新恢复、直链守卫。用例跑在 `npm run preview:assets`（= `build` + `wrangler dev --port 8787`）起的真实 Workers 静态资产服务上，由 `playwright.config.ts` 的 `webServer` 自动拉起；首次需 `npx playwright install chromium`。
 - 运行 `npm run lint && npm run type-check && npm test && npm run test:e2e && npm run build && npm run audit:artifacts`。
-- 确定部署形态（子路径 or 根路径）；配置 `base` 与 SPA fallback（或 hash 模式）。
+- 部署形态**已定型**：根路径 + Cloudflare Workers 静态资产 + `createWebHistory`。落地内容 = 新增 `wrangler.jsonc`、`public/_headers`、`.nvmrc`，以及 `deploy` / `deploy:dry` / `preview:assets` 脚本；配置原文与验证步骤见 `02-cloudflare-deployment.md`。
+- 本地用 `npm run preview:assets`（或复用 `dist/` 的 `npx wrangler dev`）验证直链刷新与响应头（**不要用 `vite preview` 验收 SPA 回退**，两者回退逻辑不一致）。响应头必须**逐路径**核：`/`、`/question`、`/reading`、`/result` 四条都要 `Cache-Control: no-cache`（只核 `/` 会漏掉 02 §6.3 陷阱 2）。
 - 产物扫描：无实验标记、无绝对路径、无 `import.meta.env` 泄漏、无密钥。
 
 **测试与验证**：
@@ -994,8 +1022,10 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 - 6 条命令全绿：`lint`、`type-check`、`test`（含 unit + component 两套）、`test:e2e`、`build`、`audit:artifacts`。
 - 产物扫描零命中。
 - 生产构建下三条 E2E 链路通过。
+- `npm run deploy:dry` 通过；`npm run preview:assets` 下 `/reading`、`/result` 直链刷新返回渲染后的视图（不是 404），且四个页面路径的 `Cache-Control` 都是 `no-cache`。
+- 生产 `curl -I` 验证：`/` 与 `/reading` 均为 `200` + `text/html`；`/assets/*` 带 `immutable`。
 
-**完成门槛**：全绿 + 零命中；部署形态已定型并写入 README。
+**完成门槛**：全绿 + 零命中；README 已写入生产地址与部署命令。
 
 **未验证边界**：移动端真实触屏（牌列横向滑动的手感）需真机人工验收。
 
@@ -1018,6 +1048,12 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | 13 | 正式牌面与授权 | **阻塞（未完成）** |
 | 14 | Safari / Firefox 一致性 | 待验 |
 | 15 | 真机触屏手感 | 待验 |
+| 16 | 生产域下 `/question`、`/reading`、`/result` 直链刷新均渲染正确视图（非 404、非空白） | 必过 |
+| 17 | 生产域下 `/assets/*` 响应头含 `immutable`；`/`、`/question`、`/reading`、`/result` 四条页面路径均含 `no-cache` | 必过 |
+| 18 | 生产域下缺失牌面地址返回占位而非报错页；文字解读不受影响 | 必过 |
+| 19 | 回滚演练：能列出并切回上一版本，HTML 与 assets 一同回退 | 建议 |
+
+> 16–19 的验证命令见 `02-cloudflare-deployment.md` 第 9 章与第 14 章。
 
 ## 8. 风险与未验证边界
 
@@ -1030,8 +1066,11 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | 5 | 全响应式桌面是**新增工作量** | 参考实现零断点，331 处 rpx 需全量改写 | 单列为步骤 8，估算占比约 20–25%，不混入「1:1 迁移」 |
 | 6 | 多标签页并发 | 两标签同时写快照会互相覆盖 | 本期不做实时同步；写入即覆盖，最后写者胜。若用户在两标签交替操作，可能丢失其中一方的进度。缓解：不在 `pagehide` 额外落盘 |
 | 7 | `localStorage` 配额与隐私模式 | 写入失败 | 已在 4.13 补充降级路径；内存中的牌局仍可继续，但刷新即丢 |
-| 8 | SPA fallback 依赖托管配置 | 直链 404 | 步骤 9 定型；不支持回退则改 hash 模式 |
+| 8 | **SPA fallback 语义**（已定型，但有一处反直觉后果） | 缺失资源返回 `200` 而非 `404` | 已配置 Workers `not_found_handling: "single-page-application"`；因此牌面加载器禁用 `fetch().ok` 判断，改用 `Image.onerror` / `decode()` 失败（见 `02-cloudflare-deployment.md` §5.1） |
 | 9 | 参考仓库 `README.md` 有未提交改动 | 可能影响基线判断 | 视为用户工作，只读不写；本文档不依赖该改动 |
+| 10 | **部署后版本偏斜** | 传播窗口内旧 HTML 会请求新版本里不存在的 hash 资产，表现为白屏一瞬 | 静态 SPA 的通用现象；HTML 设 `no-cache`，资产带内容哈希；刷新即恢复。见 `02-cloudflare-deployment.md` §11.3 |
+| 11 | **`*.workers.dev` 在大陆访问不稳定** | 用户可能打不开 | 生产需绑自有域；大陆加速需企业资质，首版不做。见 `02-cloudflare-deployment.md` §12 |
+| 12 | **Worker 名上线后不可改** | 改名等于新建 Worker，域名与历史版本全部重来 | `wrangler.jsonc` 的 `name` 在首次部署前确定，之后不动 |
 
 ## 9. 假设与待确认
 
@@ -1040,16 +1079,22 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | # | 假设 | 理由 |
 | --- | --- | --- |
 | 1 | 「可执行文档」= 带编号步骤、每步含完成门槛、可被另一位工程师按序实施的 Markdown 计划，而非代码 | 用户要求「输出为可执行文档」 |
-| 2 | 目标仓库 `main` 零 commit 是有意为之的干净起点 | 实测无任何跟踪文件；不自行提交 |
+| 2 | 目标仓库现有 1 个初始化 commit（`ce1b46c`），业务代码尚未开始 | 实测跟踪文件仅 6 个文档/配置；本轮的架构与部署文档为新增，不自行提交 |
 | 3 | 首版保持单牌阵、单活动牌局、无后端 | 业务文档 §13.1 明确本期不做 |
 | 4 | 桌面适配以 Chromium 为基准，其余浏览器记为待验 | 无多浏览器测试预算声明 |
 | 5 | 牌面资源即使缺位，也可通过占位把业务流程完整验收 | 参考实现已具备 `unconfigured` 降级分支 |
+| 6 | 托管方固定为 Cloudflare（用户明确要求） | 部署形态不再是开放问题，`02-cloudflare-deployment.md` 已定版 |
 
-### 9.2 待确认（不阻塞实施，但需在步骤 9 前闭合）
+### 9.2 待确认
 
-1. 部署形态：根路径还是子路径？托管方是否支持 SPA fallback？（决定 `base` 与 history 模式）
-2. 是否允许引入 Playwright 作为 E2E 依赖？（默认按「允许」实施）
+**原第 1、2 项已闭合**：部署形态 = Cloudflare Workers 静态资产 + 根路径 + `createWebHistory`（见 `02-cloudflare-deployment.md`）；Playwright 按「允许」实施。
+
+仍开放：
+
+1. 是否绑自有域、用哪个域？（影响大陆可达性与 README 里的地址）
+2. 是否启用 Workers Builds 的分支预览（preview builds）？
 3. 参考会话 `session-725a28d1` 是否需要补充其结论？
+4. 78 张正式牌面进 `dist/` 还是走 R2 自定义域？（两条路代码都支持，见 `02-cloudflare-deployment.md` §7.1）
 
 ---
 

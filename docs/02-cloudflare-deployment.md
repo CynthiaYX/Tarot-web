@@ -1,0 +1,529 @@
+# 塔罗自我探索 · Cloudflare 部署定版
+
+## 0. 元信息
+
+| 项 | 值 |
+| --- | --- |
+| 文档性质 | **定版**。每个配置项都是已做的决定，不是候选。 |
+| 上游 | `docs/01-web-architecture.md`（架构与技术栈）、`docs/00-tarot-business-flow.md`（行为契约） |
+| 部署目标 | Cloudflare **Workers 静态资产（Static Assets）**，纯静态 SPA，无 Worker 脚本 |
+| 事实核实时间 | 2026-12-12（全部来自 developers.cloudflare.com 官方页面，非记忆） |
+| 适用地区 | 中国大陆访问 Workers 默认域可能不稳定，见 §12 |
+
+**这份文档只回答一件事：`npm run build` 产出的 `dist/` 怎么可靠地变成一个可访问、可回滚、可直链刷新的网址。**
+
+---
+
+## 1. 结论摘要
+
+| 决策 | 值 |
+| --- | --- |
+| 托管形态 | Workers 静态资产，**不写 `main`**（无 Worker 脚本） |
+| SPA 回退 | `assets.not_found_handling: "single-page-application"` |
+| 部署路径 | 根路径 `/`，`vite base = '/'`，`createWebHistory` |
+| 配置文件 | `wrangler.jsonc`（不用 `wrangler.toml`） |
+| 缓存 | 默认 `Cache-Control: public, max-age=0, must-revalidate` + `ETag`；`_headers` 用一条 `/*` 把全部 HTML（含 SPA 回退产物）改为 `no-cache`，`/assets/*` 覆盖为 immutable，`/static/tarot/*` 为 1 小时 |
+| CI/CD | Workers Builds 连接 Git；Build `npm run build`，Deploy `npx wrangler deploy` |
+| Node | `.nvmrc: 24`（Builds 镜像默认 24.22.1，同时预装 22.23.4） |
+| 回滚 | 版本回滚，保留最近 100 个 / 30 天 |
+| 成本 | 静态资产请求**免费且不限量**；无 Worker 脚本即无请求计费 |
+
+---
+
+## 2. 为什么是 Workers 静态资产（而不是 Pages 或带后端的 Worker）
+
+| 方案 | 判定 | 理由 |
+| --- | --- | --- |
+| **Workers 静态资产，无 `main`** | **采用** | 本项目零服务端逻辑。无 `main` 时请求只命中资产或 SPA 回退，不进 Worker，因此**不产生 Worker 请求计费**，也绕开 Free 计划 10 万次/天的限制。 |
+| Workers + `main`（即使只是 `env.ASSETS.fetch`） | 否决 | 一旦有 `main`，非导航请求会在未命中资产时进入 Worker 脚本。导航请求（`Sec-Fetch-Mode: navigate`）虽在 `compatibility_date >= 2025-04-01` 时不进 Worker，但 `fetch()` 调用、`<img>` 的图片请求等仍可能命中。多一层运行时只增加故障面与计费面，换不来任何功能。 |
+| Cloudflare Pages | 否决 | 同能力的新形态；Pages 需手写 `_redirects` 的 `/* /index.html 200` 才能实现回退，而 Workers 有显式的 `not_found_handling` 枚举值，语义更清楚、更不容易配错。官方 Vue 指南已切到 Workers。 |
+| Cloudflare Vite 插件 + `server/index.ts` | 否决 | C3 的 Vue 模板默认带一个 Worker 后端入口。本项目无接口需求，引入后还要处理 `run_worker_first` 与计费边界。 |
+| `run_worker_first` | 否决 | 真静态站不需要。官方明确警告：Free 计划下 `run_worker_first` 命中的请求**在额度耗尽后返回 429，而不是回退到静态资产**。这是给静态站自伤的一个开关。 |
+
+---
+
+## 3. 项目内的部署相关文件
+
+| 文件 | 是否入库 | 作用 |
+| --- | --- | --- |
+| `wrangler.jsonc` | 是 | Worker 名、`compatibility_date`、`assets` 配置 |
+| `public/_headers` | 是 | 自定义响应头（构建时被复制到 `dist/_headers`） |
+| `.nvmrc` | 是 | 固定 Node 24（Workers Builds 会读取） |
+| `package.json` 的 `deploy` / `deploy:dry` / `preview:assets` 脚本 | 是 | 本地与 CI 共用的部署入口；`preview:assets` = `build` + `wrangler dev --port 8787`，供 E2E 与人工验收 |
+| `.dev.vars` | **否**（`.gitignore`） | 本地 `wrangler dev` 变量，本项目用不到 |
+| `.wrangler/` | **否**（`.gitignore`） | `wrangler deploy --dry-run` 的输出目录 |
+
+`.gitignore` 需新增：
+
+```gitignore
+# Cloudflare
+.wrangler/
+.dev.vars
+```
+
+---
+
+## 4. `wrangler.jsonc`（定版，可直接使用）
+
+```jsonc
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tarot-web",
+  "compatibility_date": "2026-12-12",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
+```
+
+### 4.1 逐字段说明
+
+| 字段 | 值 | 说明 |
+| --- | --- | --- |
+| `$schema` | `./node_modules/wrangler/config-schema.json` | 编辑器补全与校验。要求 `npm install` 已执行 |
+| `name` | `tarot-web` | Worker 名。同时决定默认域 `<name>.<account-subdomain>.workers.dev`。改名等于新建一个 Worker，**上线后不要再改** |
+| `compatibility_date` | `2026-12-12` | 必须 `>= 2025-04-01`，否则导航请求会进 Worker（多计费）。这里直接取定版当天 |
+| `assets.directory` | `./dist` | Vite 的输出目录 |
+| `assets.not_found_handling` | `single-page-application` | 未命中资产时返回 `/index.html` 内容 + `200 OK` |
+| `main` | **不写** | 无 Worker 脚本，纯静态 |
+| `assets.binding` | **不写** | 无 `main` 时 binding 无用 |
+| `assets.html_handling` | **不写**（默认 `auto-trailing-slash`） | 四页路径都不带尾斜杠，默认行为已正确 |
+| `assets.run_worker_first` | **不写** | 见 §2 |
+| `build.command` | **不写** | 见 §8.2：写了会被 Builds 双执行 |
+| `upload_source_maps` | **不写** | 构建不产 sourcemap（产物扫描也禁止 `.map` 泄漏绝对路径） |
+| `observability` | **不写** | 无脚本，无日志可观测 |
+
+### 4.2 子路径部署变体（可选，非默认）
+
+若将来需要挂在 `https://example.com/tarot/`：
+
+```jsonc
+{
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "base_path": "/tarot"
+  }
+}
+```
+
+同时 `.env.production` 设 `VITE_BASE_PATH=/tarot/`，使 Vite 生成的资源 URL 与 `createWebHistory` 的 base 对齐。
+
+**注意**：`assets.base_path` 是 Workers 侧的路径前缀；`vite base` 是产物内的 URL 前缀。**两者必须一致，否则 JS/CSS 会 404**。首版不做子路径，此变体仅作备案。
+
+---
+
+## 5. SPA 回退的实际行为（必须理解，否则会误判 bug）
+
+`not_found_handling: "single-page-application"` 之后：
+
+| 请求 | 响应 |
+| --- | --- |
+| `GET /` | `200`，`/index.html` |
+| `GET /index.html` | **`307` → `Location: /`**（`html_handling` 默认 `auto-trailing-slash` 的规范化）；自定义头无从附加 |
+| `GET /question`（浏览器地址栏 / 刷新） | 未命中资产 → `Sec-Fetch-Mode: navigate` → `200`，`index.html` 内容 |
+| `GET /reading`（刷新） | 同上，`200` + `index.html` |
+| `GET /result`（刷新） | 同上，`200` + `index.html` |
+| `GET /assets/index-a1b2c3.js` | 命中 → `200` + 文件 |
+| `GET /assets/does-not-exist.js` | 未命中，**非导航请求** → **`200` + `index.html` 内容**（不是 404！） |
+| `GET /static/tarot/missing.png` | 同上：**`200` + HTML**，浏览器当作图片解码失败 |
+
+### 5.1 这条行为对牌面加载器的影响（最重要的一条）
+
+小程序里 `uni.getImageInfo` 失败时能区分「文件不存在」；网页端**不能用 HTTP 状态码判断**，因为回退把缺失资源也变成 `200`。
+
+因此 `adapters/assets/image-loader.ts` 的错误分类**必须**基于浏览器侧信号：
+
+```ts
+// 判定顺序（不可颠倒）
+img.onerror = () => {
+  fail(!navigator.onLine ? 'OFFLINE' : 'NOT_FOUND')
+}
+// 超时（默认 8000ms）→ 'TIMEOUT'
+// 其他同步异常 → 'UNKNOWN'
+```
+
+`ImageCardAssetLoader` 的实际流程：
+
+```ts
+const img = new Image()
+const timer = setTimeout(() => { img.src = ''; reject(new CardAssetLoadError('TIMEOUT')) }, timeoutMs)
+img.onload = async () => {
+  try { await img.decode(); clearTimeout(timer); resolve({ status: 'ready', ... }) }
+  catch { clearTimeout(timer); reject(new CardAssetLoadError('NOT_FOUND')) }
+}
+img.onerror = () => { clearTimeout(timer); reject(new CardAssetLoadError(navigator.onLine ? 'NOT_FOUND' : 'OFFLINE')) }
+img.src = url
+```
+
+**不得**用 `fetch(url).then(r => r.ok ? ... : ...)` 判断——回退会让 `r.ok` 恒为 `true`。
+
+### 5.2 对 E2E 的影响
+
+E2E 断言「直链刷新不 404」时，判断依据是**页面内容**（能渲染出对应视图），不是 HTTP 状态码。用例：
+
+```
+请求 /reading（无活动牌局）
+→ 200 + index.html
+→ 应用启动 → bootstrapReadingStore 返回 empty
+→ 路由守卫 redirect 到 '/'
+→ 断言 URL 变为 '/' 且出现提示「当前没有可以恢复的活动牌局。」
+```
+
+---
+
+## 6. 缓存与响应头
+
+### 6.1 Workers 静态资产的默认头
+
+| 头 | 默认值 | 说明 |
+| --- | --- | --- |
+| `Content-Type` | 由扩展名推断 | — |
+| `Cache-Control` | `public, max-age=0, must-revalidate` | 浏览器可缓存，但每次使用前必须回源校验（不动 `Authorization` / `Range` 请求时） |
+| `ETag` | 文件内容哈希 | 配合 `If-None-Match` 走 `304` |
+| `CF-Cache-Status` | `HIT` / `MISS` | 排出是边缘缓存还是回源 |
+
+Cloudflare 会自动在边缘缓存静态资产，并用分层缓存（tiered cache）邻近取回。
+
+### 6.2 `public/_headers`（定版）
+
+Vite 会把 `public/` 下的文件原样复制到 `dist/`，所以 `public/_headers` → `dist/_headers`，Workers 会解析它。
+
+```txt
+# 规则自上而下叠加；`! Header` 只移除前面已加的，所以宽规则必须写在前
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+
+# 带内容哈希的构建产物：永久缓存
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# public/ 下的占位资源：无哈希，只能短缓存
+/static/tarot/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+```
+
+**只有 3 条规则**。安全头与 HTML 的 `no-cache` 合并在同一条 `/*` 里，理由见 §6.3 陷阱 2。
+
+### 6.2.1 实测结果（`wrangler dev`，逐路径 `curl -I`）
+
+| 请求 | 状态 | `Cache-Control` |
+| --- | --- | --- |
+| `/` | `200` | `no-cache` |
+| `/question` `/reading` `/result`（SPA 回退） | `200` | `no-cache` |
+| `/does-not-exist`（SPA 回退） | `200` | `no-cache` |
+| `/index.html` | **`307` → `Location: /`** | `no-cache`（继承自 `/*`） |
+| `/assets/index-[hash].js` | `200` | `public, max-age=31536000, immutable` |
+| `/assets/does-not-exist.js`（回退成 HTML） | `200` | `public, max-age=31536000, immutable` |
+| `/static/tarot/card-back.png` | `200` | `public, max-age=3600` |
+
+三条安全头在上述**所有**路径上都命中（含 `/assets/*` 与 `/static/tarot/*`）——因为 `/*` 是叠加而非覆盖，`! Cache-Control` 只 detach 了缓存头，安全头保留。
+
+### 6.3 四个必须知道的 `_headers` 陷阱
+
+1. **覆盖 `Cache-Control` 必须先 detach**。官方明确：同名头重复出现时会被逗号 join 成 `public, max-age=604800, public, max-age=0` 这种冲突指令，按 RFC 9111 缓存会取第一个值或当作过期，**不报错、照样服务**，最难查。所以每条覆盖都要 `! Cache-Control` 在前。
+2. **规则按文件顺序应用，`!` 只移除「前面已加的」，且路径匹配是「精确路径」而非前缀**。这两点合起来决定了一个高频错误：
+
+   > 写成 `/` + `! Cache-Control` + `no-cache` 只有 `GET /` 生效。`/question`、`/reading`、`/result` 这些 **SPA 回退产出的 HTML 走的不是 `/` 规则**，会落回默认的 `public, max-age=0, must-revalidate`（实测确认）。
+
+   `must-revalidate` 本身不算灾难（仍会回源校验），但语义不如 `no-cache` 明确，且它与「HTML 永不被缓存」这条版本偏斜防线（§11.3）不是同一个保证。**所以 HTML 的 `no-cache` 必须挂在 `/*` 上**，宽规则写在窄规则前面，窄规则用 `!` detach 覆盖。
+3. **`/index.html` 的规则是死规则**。`html_handling` 默认 `auto-trailing-slash`，`GET /index.html` 会先被 **`307` 重定向到 `/`**（实测），自定义头无从附加。想管 HTML 缓存只能写 `/*`，不要为 `/index.html` 单开一段。
+4. **上限是 100 条规则，每行 2000 字符**（含空格）。超了不会报错，静默失效。
+
+### 6.4 为什么 `/assets/*` 可以是 immutable
+
+Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文件名即内容指纹。文件变了 → 名字变了 → 旧 URL 永远不会被重新请求。
+
+**唯一的例外**：`public/` 下的文件不带哈希（`/static/tarot/card-back.png` 等），所以它们不能 immutable，只能短缓存（上面用 1 小时）。
+
+---
+
+## 7. 构建产物的硬限制
+
+| 限制 | Free | Paid | 本项目预估 |
+| --- | --- | --- | --- |
+| 每版本静态资产文件数 | **20,000** | 100,000 | 首版 < 100（4 个占位资源 + 若干 chunk） |
+| 单文件大小 | **25 MiB** | 25 MiB | 最大是 JS 主 chunk，预计 < 300 KB |
+| `_headers` 规则数 | 100 | 100 | 3 |
+| `_headers` 单行长度 | 2,000 字符 | 2,000 字符 | 远低于 |
+| `_redirects` 动态重定向 | 100 | 100 | 0（不用 `_redirects`） |
+| `_redirects` 总数 | 2,100 | 2,100 | 0 |
+| 版本保留 | 30 天 / 最近 100 个 | 同 | — |
+| Worker 数量 | 100 | 500 | 1 |
+
+**78 张正式牌面到位后的预估**：每张按 150 KB 计 ≈ 12 MB，78 个文件。文件数仍是量级安全（< 200），但**总体积会显著推高首次加载**——这不是部署限制问题，是体验问题。处理方案见 §7.1。
+
+### 7.1 牌面资源上量后的策略（预案，本期不做）
+
+| 方案 | 做法 | 代价 |
+| --- | --- | --- |
+| A. 直接进 `dist` | 复制到 `public/static/tarot/` | 最简单；78 张按需加载（`<img>` 惰性），仅首屏几张进关键路径 |
+| B. 走 R2 + 自定义域 | `VITE_TAROT_ASSET_BASE_URL` 指向 R2 公开桶 | 需要额外配置；但解耦部署与素材，可独立更新牌面 |
+| C. 先转 WebP/AVIF | 构建前压缩 | 体积降 50–70%，画质损失可控 |
+
+`card-assets.ts` 的 `VITE_TAROT_ASSET_BASE_URL` 设计已经支持 B：**留空走占位，填值走 CDN**，代码不改。这是首版必须保持该变量存在的理由。
+
+---
+
+## 8. CI/CD（Workers Builds）
+
+### 8.1 连接步骤
+
+1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Workers** → **Connect to Git**。
+2. 选择仓库、分支 `main`（生产分支）。
+3. 构建配置（**Settings → Build**）：
+
+| 设置 | 值 |
+| --- | --- |
+| Build command | `npm ci && npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Preview command（启用 preview 时） | `npx wrangler versions upload` |
+| Root directory | （留空，仓库根即项目根） |
+| Node 版本 | 由 `.nvmrc`（内容 `24`）决定 |
+
+4. **Build variables and secrets** 里配置 `VITE_*`（这些只在构建期存在，不进运行时）：
+
+| 名称 | 值 |
+| --- | --- |
+| `VITE_APP_NAME` | `塔罗自我探索` |
+| `VITE_TAROT_ASSET_BASE_URL` | （首版留空） |
+| `VITE_TAROT_ANIMATION_MODE` | `full` |
+| `VITE_BASE_PATH` | `/` |
+
+### 8.2 为什么 `npm ci && npm run build`，且不写 `build.command`
+
+- `npm ci` 要求 `package-lock.json` 入库且与 `package.json` 一致，构建可复现；`npm install` 会在 CI 里悄悄改 lockfile。
+- **官方明确警告**：Workers Builds 不使用 `wrangler` 的 `build.command` 作为 CI 构建命令；而 `wrangler deploy` **会**执行 `build.command`。如果两处都配，会构建两次（时间翻倍、结果可能不一致）。所以 `build.command` 一律不写。
+
+### 8.3 关于 `npx wrangler deploy` 与版本钉定
+
+Workers Builds **使用 `package.json` 里 `wrangler` 的版本**（本项目钉 `4.173.1`），不一定是 latest。这正好符合「版本全部钉死」的策略。
+
+### 8.4 Node 版本的事实
+
+| 项 | 值 |
+| --- | --- |
+| Builds 镜像默认 Node | `24.22.1` |
+| 镜像预装 | `22.23.4` 与 `24.22.1` |
+| 覆盖方式 | 环境变量 `NODE_VERSION`，或 `.nvmrc` / `.node-version` 文件 |
+
+本项目 `.nvmrc` = `24` → 解析到预装的 `24.22.1`，满足 `wrangler@4.173.1` 的 `>=22.19.0`，也满足 Vitest 5 的 `^24`。
+
+**不要**写 `.nvmrc: 25`——Vitest 5 的 engines 不含 `^25`，会出现「本地能跑、CI 报 `EBADENGINE` 或运行期异常」。
+
+### 8.5 构建内存
+
+Vite 8 构建本项目（估计 < 200 个模块）远不需要调堆。若将来牌面内联导致 OOM，在 Build variables 里加：
+
+| 名称 | 值 |
+| --- | --- |
+| `NODE_OPTIONS` | `--max-old-space-size=4096` |
+
+### 8.6 本地部署
+
+```bash
+npm run build          # vue-tsc 三个 project + tsc + vite build
+npm run deploy:dry     # wrangler deploy --dry-run --outdir=.wrangler/dry-run
+npm run deploy         # wrangler deploy
+
+# 本地模拟生产（验证 SPA 回退与 _headers）
+npm run preview:assets # = npm run build && wrangler dev --port 8787 --ip 127.0.0.1
+npx wrangler dev       # 同上但复用已有 dist/，读取 wrangler.jsonc
+```
+
+**`wrangler dev` 是本地验证 SPA 回退的唯一可靠方式**——`vite preview` 有自己的回退逻辑，与 Cloudflare 不完全一致，不能用来验收直链刷新。
+
+`wrangler` 已钉进 `devDependencies`（`4.173.1`），`npm ci` 后 `npx wrangler` 直接用本地这份，不会触发 npx 下载（此前未装依赖时首次 `npx wrangler --version` 实测卡在下载）。首次连远端需 `npx wrangler login`（OAuth）或设置 `CLOUDFLARE_API_TOKEN`；`wrangler dev` 纯本地运行**不需要**登录。
+
+---
+
+## 9. 首次上线步骤（清单）
+
+```bash
+# 1. 工程就绪
+npm ci
+npm run build                      # 产出 dist/
+npm run audit:artifacts            # 零命中
+
+# 2. 本地模拟生产
+npm run preview:assets             # 构建 + wrangler dev @ http://127.0.0.1:8787
+#    验证：直链 /question /reading /result 刷新都能渲染
+#    验证：/assets/* 响应头带 immutable
+#    验证：/question 也带 Cache-Control: no-cache（不能只有 / 有）
+#    验证：/static/tarot/missing.png 返回 200（预期行为，不是 bug）
+
+# 3. 预演构建（不真的发布）
+npm run deploy:dry
+
+# 4. 登录并首次部署
+npx wrangler login
+npm run deploy
+#    输出形如：https://tarot-web.<account-subdomain>.workers.dev
+
+# 5. 生产验证
+curl -I https://tarot-web.<account-subdomain>.workers.dev/             # 200
+curl -I https://tarot-web.<account-subdomain>.workers.dev/reading      # 200 + text/html
+curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 200 + immutable
+```
+
+第 5 步的 `curl -I` 是**验收动作**，不是可选：它同时确认「直链不 404」与「缓存头生效」。
+
+---
+
+## 10. 自定义域与 HTTPS
+
+| 场景 | 做法 |
+| --- | --- |
+| 用默认域 | 无需操作，`*.workers.dev` 自带 HTTPS |
+| 根域（`tarot.example.com`） | Worker → Settings → Domains & Routes → Add custom domain。要求该域已托管在 Cloudflare（NS 指向 Cloudflare），DNS 记录自动创建 |
+| 子域（`example.com/tarot`） | 这是**路径子目录**，不是子域。需用 `assets.base_path` + `VITE_BASE_PATH`（见 §4.2） |
+| 裸域重定向（`example.com` → `www`） | 用 Cloudflare Redirect Rules，不在本项目内做 |
+
+**自定义域后必须改的一处**：如果把默认域换成自有域，且原默认域要保留，则**不改**。若只保留自有域，`README.md` 的部署地址同步更新即可。
+
+**证书**：Workers 自定义域的证书由 Cloudflare 自动签发与续期，不需要 ACME 配置。
+
+---
+
+## 11. 版本、回滚与版本偏斜
+
+### 11.1 版本保留
+
+| 项 | 值 |
+| --- | --- |
+| 保留期 | 30 天 |
+| 永远保留 | 最近 100 个版本 + 当前部署的版本 |
+| 可用于部署/回滚 | 最近 100 个 |
+
+### 11.2 回滚
+
+```bash
+npx wrangler versions list           # 看历史版本 ID
+npx wrangler rollback <version-id>   # 或 dashboard → Deployments → Rollback
+```
+
+回滚是**原子**的：HTML 与 assets 一起回退到同一版本。
+
+### 11.3 版本偏斜（deploy 后短暂窗口）
+
+部署需要时间传播到所有边缘节点。在这个窗口内，`index.html` 可能来自旧版本，而它请求的 `assets/*.js` 来自新版本（或反过来）。官方把这种情况称为 version skew。
+
+本项目的三道防线：
+
+| 防线 | 机制 |
+| --- | --- |
+| 资产指纹 | `assets/*-[hash].js`，名字即内容，永不指向错误内容 |
+| HTML 不缓存 | `_headers` 的 `/*` 给全部 HTML（含 SPA 回退产物）设 `no-cache`，浏览器每次校验 |
+| 缺失资产按缺失处理 | 旧 HTML 请求新版本里不存在的 hash 文件 → 该版本把它当 missing asset → 触发 SPA 回退 → 返回 `index.html` → 浏览器把它当 JS 解析失败 → 用户刷新一次即恢复 |
+
+**已知缺口**：上面第三条会导致「部署后第一次访问白屏一瞬」。这是静态 SPA + 指纹资产的通用现象，不是本项目缺陷。缓解方式：部署后片刻再通知用户；不要在同一分钟内连推两次。
+
+---
+
+## 12. 中国大陆访问与性能
+
+| 事实 | 影响 | 处理 |
+| --- | --- | --- |
+| Workers 默认域 `*.workers.dev` 在中国大陆访问不稳定/被干扰 | 用户可能打不开 | **生产务必绑自有域**（`tarot.example.com`）。自定义域走 Cloudflare 全球网络，路径与默认域不同 |
+| Cloudflare 中国大陆网络需要企业合作（京东云） | 个人/小项目拿不到 | 首版不追求大陆直连体验；如实记录在风险表 |
+| 静态资产请求免费且不限量 | 无成本压力 | 无需做预压缩之外的额外优化 |
+| 单页应用首屏 = 一个 HTML + 1 个 JS + 1 个 CSS | 首屏体积是关键指标 | 见 §12.1 |
+
+### 12.1 性能上限（作为验收指标，不做过度优化）
+
+| 指标 | 目标 | 手段 |
+| --- | --- | --- |
+| 首屏 JS（gzip 后） | < 150 KB | 不引 UI 库、不引动画库、`domain`/`content` 是纯 TS 无依赖 |
+| 首屏 CSS | < 40 KB | SCSS 编译后单文件；不引 Tailwind |
+| 首屏请求数 | ≤ 6 | 4 个占位资源中只有 `card-back` 在首屏 |
+| LCP（本地模拟 3G） | < 2.5s | 上述体积即可达成，无需 code splitting |
+
+**明确不做**：路由级动态 `import()`、预加载提示、Service Worker。理由：四页共用同一个 Pinia store 与同一份牌组，拆包只会增加往返；SW 会与「刷新恢复」的语义冲突（缓存旧 HTML 导致用户看到旧版本）。
+
+---
+
+## 13. 安全头与内容安全策略
+
+### 13.1 已配（`_headers`）
+
+挂在 `/*` 上（与 `Cache-Control: no-cache` 同一条规则，见 §6.2）：
+
+```
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+X-Frame-Options: DENY
+```
+
+### 13.2 CSP（可选，首版不启用，但给出定稿供后续开启）
+
+```txt
+/*
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'
+```
+
+需要 `style-src 'unsafe-inline'`，因为 Vue 的 `:style` 绑定会生成内联样式。
+
+**首版不启用的理由**：`VITE_TAROT_ASSET_BASE_URL` 将来可能指向 R2 自定义域，`img-src` 需要同步调整；过早启用 CSP 只会在接素材时制造一次线上故障。**启用时机 = 牌面资源定稿之后**。
+
+### 13.3 无密钥、无后端
+
+本项目**没有任何运行时密钥**：无 API token、无数据库、无 session cookie、无第三方分析。`localStorage` 只存一个本地牌局快照，不含任何身份信息。
+
+这条要在 README 里写明——它是「不需要登录体系」的技术依据，也是隐私面最小的证明。
+
+---
+
+## 14. 故障排查表
+
+| 现象 | 最可能原因 | 处理 |
+| --- | --- | --- |
+| 直链刷新 404 | `not_found_handling` 拼错或漏配 | 检查 `wrangler.jsonc`；`npx wrangler dev` 本地复现 |
+| 部署成功但仍显示旧页面 | HTML 被缓存 | 检查 `_headers` 的 `! Cache-Control` 是否在前；强制刷新确认 |
+| 部署后白屏一瞬 | 版本偏斜（§11.3） | 刷新即恢复；避免连续快速部署 |
+| JS 全部 404 | `vite base` 与部署路径不一致 | 根路径部署时 `base` 必须是 `/`；子路径时 `base` 与 `assets.base_path` 都要改 |
+| 牌面全部显示占位 | `VITE_TAROT_ASSET_BASE_URL` 为空 | 首版预期行为（`unconfigured`） |
+| 牌面全部显示错误占位 | 路径 404 但被 SPA 回退成 200 HTML | 检查 `dist/static/tarot/` 是否真的有文件；确认 loader 不用 `fetch().ok` 判断 |
+| `_headers` 不生效 | 文件放在 `src/` 而非 `public/` | 必须在 `public/_headers`，构建后检查 `dist/_headers` 存在 |
+| 只有首页 `no-cache`，`/question` `/reading` `/result` 是 `must-revalidate` | 把 HTML 规则写成了精确路径 `/` 而非 `/*` | 见 §6.2 与 §6.3 陷阱 2：HTML 的 `no-cache` 必须挂在 `/*` 上 |
+| `_headers` 部分生效 | 规则超过 100 条或行超 2000 字符 | 精简；超限静默失效 |
+| 构建报 `EBADENGINE` | Node 版本不符（尤其 Node 25） | `.nvmrc` 改 24；CI 检查 Detect 日志 |
+| 429 Too Many Requests | 配了 `run_worker_first` 且 Free 额度耗尽 | 删除 `run_worker_first` |
+| `wrangler: command not found` | 未装依赖或未用 npx | `npm ci` 后 `npx wrangler` |
+| `assets.bucket is a required field` | Wrangler 太旧 | 本项目钉 4.173.1，不会出现 |
+
+---
+
+## 15. 与文档 00 / 01 的对应关系
+
+| 本文 | 回填到 |
+| --- | --- |
+| §4 `wrangler.jsonc` | `00` §3.12 构建与部署段（整段替换） |
+| §5 SPA 回退语义 | `00` §3.6 路由（「不支持则 hash 模式」→「由 Workers 提供」） |
+| §5.1 牌面错误分类 | `01` §6.3；`00` §8 风险表新增一行 |
+| §8 CI/CD | `00` 步骤 9（部署形态已定型） |
+| §9 上线清单 | `00` 步骤 9 完成门槛 |
+| §11 版本偏斜 | `00` §8 风险表 |
+| §12 大陆访问 | `00` §8 风险表新增 |
+
+---
+
+## 16. 未决与边界
+
+| # | 事项 | 状态 |
+| --- | --- | --- |
+| 1 | 是否绑自有域、用什么域 | 未定；默认域可先用，上线前需决定（影响 §12 的大陆可达性） |
+| 2 | 是否启用 preview builds（分支预览） | 未定；单人开发可关，多人协作建议开 |
+| 3 | CSP 何时启用 | 定在牌面资源定稿后（§13.2） |
+| 4 | 78 张正式牌面进 `dist` 还是走 R2 | 未定；两条路代码都支持（`VITE_TAROT_ASSET_BASE_URL`） |
+| 5 | 大陆访问优化 | 不做；如实记录为已知限制 |
+| 6 | Cloudflare Access（访问限制） | 不做；业务文档 §13.1 无用户体系 |
+
+---
+
+**文档结束。** 部署相关的一切以本文为准；架构与依赖版本以 `docs/01-web-architecture.md` 为准。
