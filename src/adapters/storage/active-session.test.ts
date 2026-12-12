@@ -1,0 +1,465 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  applyReadingEvent,
+  createReadingSession,
+  TAROT_ENGINE_VERSION,
+  type ReadingDomainContext,
+  type ReadingEvent,
+  type ReadingResult,
+  type ReadingSession,
+  type ReadingSessionValidationContext,
+} from '@/domain/tarot'
+import {
+  TAROT_CARD_DEFINITIONS,
+  TAROT_CONTENT_VERSION,
+  TAROT_SCHEMA_VERSION,
+  THREE_CARD_SPREAD,
+} from '@/content/tarot'
+import {
+  ACTIVE_SESSION_STORAGE_KEY,
+  ActiveSessionRepositoryError,
+  InvalidActiveSessionSnapshotError,
+  LocalActiveSessionRepository,
+  createDefaultActiveSessionRepository,
+} from './active-session'
+import type { SyncStoragePort } from './active-session'
+
+const CARD_IDS = TAROT_CARD_DEFINITIONS.map((card) => card.id)
+
+/** 端口桩：可分别模拟读、写、删失败，记录被删的键。 */
+class MemoryStorage implements SyncStoragePort {
+  readonly values = new Map<string, unknown>()
+  readError = false
+  writeError = false
+  removeError = false
+  readonly removedKeys: string[] = []
+
+  getStorageSync<T = unknown>(key: string): T {
+    if (this.readError) throw new Error('read unavailable')
+    return this.values.get(key) as T
+  }
+
+  setStorageSync(key: string, value: unknown): void {
+    if (this.writeError) throw new Error('write unavailable')
+    this.values.set(key, value)
+  }
+
+  removeStorageSync(key: string): void {
+    if (this.removeError) throw new Error('remove unavailable')
+    this.removedKeys.push(key)
+    this.values.delete(key)
+  }
+}
+
+/** 真实 `localStorage` 形状的桩，用于验证默认端口。 */
+interface LocalStorageStub {
+  readonly storage: Storage
+  readonly values: Map<string, string>
+  /** 接下来多少次 `setItem` 抛 `QuotaExceededError`。 */
+  failWrites: number
+}
+
+function createLocalStorageStub(): LocalStorageStub {
+  const values = new Map<string, string>()
+  const stub: LocalStorageStub = {
+    failWrites: 0,
+    values,
+    storage: {
+      get length() {
+        return values.size
+      },
+      key(index: number) {
+        return [...values.keys()][index] ?? null
+      },
+      getItem(key: string) {
+        return values.get(key) ?? null
+      },
+      setItem(key: string, value: string) {
+        if (stub.failWrites > 0) {
+          stub.failWrites -= 1
+          const error = new Error('The quota has been exceeded.')
+          error.name = 'QuotaExceededError'
+          throw error
+        }
+        values.set(key, value)
+      },
+      removeItem(key: string) {
+        values.delete(key)
+      },
+      clear() {
+        values.clear()
+      },
+    } as unknown as Storage,
+  }
+
+  return stub
+}
+
+function validationContext(): ReadingSessionValidationContext {
+  return {
+    cardIds: CARD_IDS,
+    spread: THREE_CARD_SPREAD,
+    schemaVersion: TAROT_SCHEMA_VERSION,
+    contentVersion: TAROT_CONTENT_VERSION,
+    engineVersion: TAROT_ENGINE_VERSION,
+  }
+}
+
+function domainContext(): ReadingDomainContext {
+  return {
+    cardIds: CARD_IDS,
+    spread: THREE_CARD_SPREAD,
+    random: {
+      nextUint32: () => 0,
+      nextBoolean: () => true,
+    },
+    now: () => '2026-08-27T16:00:00.000Z',
+  }
+}
+
+function createSession(): ReadingSession {
+  return createReadingSession({
+    sessionId: 'session-storage-1',
+    schemaVersion: TAROT_SCHEMA_VERSION,
+    contentVersion: TAROT_CONTENT_VERSION,
+    engineVersion: TAROT_ENGINE_VERSION,
+    question: { category: 'general', text: '我现在可以关注什么？' },
+    spread: THREE_CARD_SPREAD,
+    cardIds: CARD_IDS,
+    now: () => '2026-08-27T16:00:00.000Z',
+  })
+}
+
+function apply(
+  session: ReadingSession,
+  event: ReadingEvent,
+  context: ReadingDomainContext,
+): ReadingSession {
+  const transition = applyReadingEvent(session, event, context)
+  if (!transition.ok) throw transition.error
+  return transition.session
+}
+
+function resultFor(session: ReadingSession): ReadingResult {
+  return {
+    source: 'rules',
+    title: '一次自我探索',
+    summary: '将注意力放回可以观察和行动的部分。',
+    cards: session.drawnCards.map((drawnCard) => ({
+      positionId: drawnCard.positionId,
+      positionName:
+        THREE_CARD_SPREAD.positions.find(
+          (position) => position.id === drawnCard.positionId,
+        )?.name ?? drawnCard.positionId,
+      cardId: drawnCard.cardId,
+      cardName: drawnCard.cardId,
+      orientation: drawnCard.orientation,
+      keywords: ['观察'],
+      interpretation: '可以结合这张牌所在的位置观察当前经验。',
+    })),
+    synthesis: '现状、阻碍与建议可以放在同一条观察线上。',
+    actions: ['可以考虑记录一个具体观察。'],
+    cautions: [],
+    reflectionQuestions: ['我现在能观察到哪些事实？'],
+    disclaimer: '仅用于自我探索，不替代专业意见。',
+    versionMetadata: {
+      schemaVersion: TAROT_SCHEMA_VERSION,
+      contentVersion: TAROT_CONTENT_VERSION,
+      engineVersion: TAROT_ENGINE_VERSION,
+    },
+  }
+}
+
+function stablePhaseSessions(): readonly ReadingSession[] {
+  const context = domainContext()
+  let session = createSession()
+  const sessions: ReadingSession[] = [session]
+
+  session = apply(session, { type: 'START_SHUFFLE' }, context)
+  sessions.push(session)
+  session = apply(session, { type: 'SHUFFLE_ANIMATION_FINISHED' }, context)
+  sessions.push(session)
+  session = apply(session, { type: 'CUT_CONFIRMED', cutIndex: 10 }, context)
+  sessions.push(session)
+  session = apply(session, { type: 'SPREAD_ANIMATION_FINISHED' }, context)
+  sessions.push(session)
+
+  for (const [index, position] of THREE_CARD_SPREAD.positions.entries()) {
+    session = apply(session, { type: 'CARD_SELECTED', deckIndex: index }, context)
+    session = apply(
+      session,
+      { type: 'CARD_PLACEMENT_FINISHED', positionId: position.id },
+      context,
+    )
+    if (index < 2) sessions.push(session)
+  }
+  sessions.push(session)
+
+  session = apply(session, { type: 'REVEAL_STARTED' }, context)
+  sessions.push(session)
+  session = apply(
+    session,
+    { type: 'CARD_REVEAL_FINISHED', positionId: 'situation' },
+    context,
+  )
+  sessions.push(session)
+  session = apply(
+    session,
+    { type: 'CARD_REVEAL_FINISHED', positionId: 'obstacle' },
+    context,
+  )
+  sessions.push(session)
+  session = apply(
+    session,
+    { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' },
+    context,
+  )
+  sessions.push(session)
+  session = apply(
+    session,
+    { type: 'INTERPRETATION_COMPLETED', result: resultFor(session) },
+    context,
+  )
+  sessions.push(session)
+
+  return sessions
+}
+
+function createRepositoryFixture(storage = new MemoryStorage()): {
+  repository: LocalActiveSessionRepository
+  storage: MemoryStorage
+} {
+  return {
+    repository: new LocalActiveSessionRepository(validationContext(), storage),
+    storage,
+  }
+}
+
+describe('LocalActiveSessionRepository', () => {
+  it('round-trips every stable phase through one versioned storage key', () => {
+    const { repository, storage } = createRepositoryFixture()
+
+    for (const session of stablePhaseSessions()) {
+      repository.save(session)
+      expect(repository.load()).toEqual(session)
+    }
+
+    expect([...storage.values.keys()]).toEqual([ACTIVE_SESSION_STORAGE_KEY])
+    // 快照以 JSON 字符串写入，不是对象（3.4「必须保持」）。
+    expect(typeof storage.values.get(ACTIVE_SESSION_STORAGE_KEY)).toBe('string')
+  })
+
+  it('returns null for an empty slot and clears only the active slot', () => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.values.set('other.local.data', 'keep me')
+
+    expect(repository.load()).toBeNull()
+    repository.save(createSession())
+    repository.clear()
+
+    expect(repository.load()).toBeNull()
+    expect(storage.values.get('other.local.data')).toBe('keep me')
+    expect(storage.removedKeys).toEqual([ACTIVE_SESSION_STORAGE_KEY])
+  })
+
+  it.each([
+    ['missing key', undefined, false],
+    ['explicit undefined', undefined, true],
+    ['explicit null', null, true],
+    ['empty string', '', true],
+  ])(
+    'treats %s as an empty slot without clearing storage',
+    (_label, value, shouldSetValue) => {
+      const { repository, storage } = createRepositoryFixture()
+      storage.values.set('other.local.data', 'keep me')
+      if (shouldSetValue) {
+        storage.values.set(ACTIVE_SESSION_STORAGE_KEY, value)
+      }
+
+      expect(repository.load()).toBeNull()
+      expect(storage.removedKeys).toEqual([])
+      expect(storage.values.get('other.local.data')).toBe('keep me')
+    },
+  )
+
+  it('keeps whitespace-only storage invalid instead of treating it as empty', () => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, '   ')
+
+    let thrown: unknown
+    try {
+      repository.load()
+    } catch (error) {
+      thrown = error
+    }
+
+    expect(thrown).toBeInstanceOf(InvalidActiveSessionSnapshotError)
+    expect((thrown as InvalidActiveSessionSnapshotError).reason).toBe('invalid-json')
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    expect(storage.removedKeys).toEqual([ACTIVE_SESSION_STORAGE_KEY])
+  })
+
+  it.each([
+    ['object', { sessionId: 'session-storage-1' }],
+    ['number', 123],
+    ['array', []],
+  ])(
+    'discards a non-string %s snapshot as invalid-shape without deleting other keys',
+    (_label, value) => {
+      // 3.4 矩阵第 3 行：端口泛型可能传对象，必须判非法结构并安全清除。
+      const { repository, storage } = createRepositoryFixture()
+      storage.values.set('other.local.data', 'keep me')
+      storage.values.set(ACTIVE_SESSION_STORAGE_KEY, value)
+
+      let thrown: unknown
+      try {
+        repository.load()
+      } catch (error) {
+        thrown = error
+      }
+
+      expect(thrown).toBeInstanceOf(InvalidActiveSessionSnapshotError)
+      expect((thrown as InvalidActiveSessionSnapshotError).reason).toBe('invalid-shape')
+      expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+      expect(storage.values.get('other.local.data')).toBe('keep me')
+      expect(storage.removedKeys).toEqual([ACTIVE_SESSION_STORAGE_KEY])
+    },
+  )
+
+  it('discards malformed and incompatible snapshots with typed errors', () => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, '{broken json')
+
+    expect(() => repository.load()).toThrow(InvalidActiveSessionSnapshotError)
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+
+    const incompatible = {
+      ...createSession(),
+      schemaVersion: 'tarot-schema-v0',
+    }
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(incompatible))
+
+    let thrown: unknown
+    try {
+      repository.load()
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(InvalidActiveSessionSnapshotError)
+    expect((thrown as InvalidActiveSessionSnapshotError).reason).toBe('invalid-version')
+    // 版本不兼容只做清除，不做迁移：旧快照不再可读。
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+  })
+
+  it('discards a structurally invalid snapshot by its reported reason', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const invalid = { ...createSession(), deckOrder: ['unknown-card'] }
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(invalid))
+
+    let thrown: unknown
+    try {
+      repository.load()
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(InvalidActiveSessionSnapshotError)
+    expect((thrown as InvalidActiveSessionSnapshotError).reason).toBe('invalid-facts')
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+  })
+
+  it('does not claim a bad snapshot was cleared when removal fails', () => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, '{broken json')
+    storage.removeError = true
+
+    expect(() => repository.load()).toThrow(ActiveSessionRepositoryError)
+    // 删除失败时数据必须还在，否则下次启动会以为槽位已空。
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(true)
+    try {
+      repository.load()
+    } catch (error) {
+      expect((error as ActiveSessionRepositoryError).code).toBe('CLEAR_FAILED')
+    }
+  })
+
+  it('surfaces read, write, and clear failures without treating them as empty data', () => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.readError = true
+    expect(() => repository.load()).toThrowError(/读取活动牌局失败/)
+
+    storage.readError = false
+    storage.writeError = true
+    expect(() => repository.save(createSession())).toThrowError(/保存活动牌局失败/)
+
+    storage.writeError = false
+    storage.removeError = true
+    expect(() => repository.clear()).toThrowError(/清除活动牌局失败/)
+  })
+
+  it('rejects a save before replacing an existing valid snapshot', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const valid = createSession()
+    repository.save(valid)
+    const invalid = { ...valid, deckOrder: ['unknown-card'] } as unknown as ReadingSession
+
+    expect(() => repository.save(invalid)).toThrow(InvalidActiveSessionSnapshotError)
+    // 任何失败路径都不删除牌局快照（业务文档 10 章）。
+    expect(repository.load()).toEqual(valid)
+    expect(storage.values.size).toBe(1)
+  })
+
+  it('maps a localStorage quota failure to WRITE_FAILED through the default port', () => {
+    const stub = createLocalStorageStub()
+    vi.stubGlobal('localStorage', stub.storage)
+
+    try {
+      const repository = new LocalActiveSessionRepository(validationContext())
+
+      // 空槽：getItem 返回 null，归一为 null 而不是字符串 "null"。
+      expect(repository.load()).toBeNull()
+
+      repository.save(createSession())
+      const raw = stub.values.get(ACTIVE_SESSION_STORAGE_KEY)
+      expect(typeof raw).toBe('string')
+      expect(JSON.parse(raw as string)).toMatchObject({ sessionId: 'session-storage-1' })
+      expect(repository.load()).toMatchObject({ sessionId: 'session-storage-1' })
+
+      stub.failWrites = 1
+      let thrown: unknown
+      try {
+        repository.save(createSession())
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(ActiveSessionRepositoryError)
+      expect((thrown as ActiveSessionRepositoryError).code).toBe('WRITE_FAILED')
+      // 配额失败不抹掉已有的合法快照。
+      expect(stub.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(true)
+
+      repository.clear()
+      expect(stub.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reports READ_FAILED when localStorage itself is unavailable', () => {
+    // node 环境没有 localStorage：端口必须把「地址不可用」归成 READ_FAILED，
+    // 让异常停在这一层，不穿透到渲染层。
+    vi.stubGlobal('localStorage', undefined)
+
+    try {
+      const repository = createDefaultActiveSessionRepository(validationContext())
+      let thrown: unknown
+      try {
+        repository.load()
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(ActiveSessionRepositoryError)
+      expect((thrown as ActiveSessionRepositoryError).code).toBe('READ_FAILED')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
