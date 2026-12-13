@@ -1,52 +1,188 @@
-import { describe, expect, it } from 'vitest'
-import { mountWebComponent } from '@/test/component/harness'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ResultView from '@/views/ResultView.vue'
+import {
+  CardAssetAdapter,
+  CardAssetLoadError,
+} from '@/adapters/assets/card-assets'
+import { createCardAssetManifest } from '@/content/tarot'
+import { dismissToast, useToast } from '@/components/ui/toast'
+import { useReadingStore } from '@/stores/reading'
+import { HARNESS_ROUTES, mountWebComponent } from '@/test/component/harness'
+import {
+  createCompletedSession,
+  createSelectingSession,
+} from '@/test/component/fixtures'
 import type { ReadingSession } from '@/domain/tarot'
 
 /**
- * 结果页骨架用例（步骤 4）：
+ * 结果页用例（00 §8 / §11.6）：
  *
- *   - 没结果时不显示出口按钮（否则用户会点到一个空页面）；
- *   - 有结果时「重新开始」回 `/question`、「清除本次」回 `/`（步骤 7 的出口契约）。
+ *   - 完成牌局渲染问题与九区块展示组件；
+ *   - 两个出口各清局一次并 `replace` 到目标（双击不重复）；
+ *   - 清局失败保留牌局并给出各自文案；导航失败给出去处兜底；
+ *   - 牌面重试失败只弹降级提示，文字解读不受影响；
+ *   - 非 completed 直链被守卫送回首页。
  */
-function session(phase: ReadingSession['phase']): ReadingSession {
-  return {
-    sessionId: 'session-result-1',
-    schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.1-draft',
-    engineVersion: 'tarot-engine-v1',
-    phase,
-    question: { category: 'general', text: '这次探索想看清什么？' },
-    spreadId: 'situation-obstacle-advice',
-    deckOrder: [],
-    cutIndex: null,
-    drawnCards: [],
-    revealedPositionIds: [],
-    result: phase === 'completed' ? ({} as ReadingSession['result']) : null,
-    createdAt: '2026-08-27T00:00:00.000Z',
-    updatedAt: '2026-08-27T00:00:00.000Z',
+const RESTART_CLEAR_FAILED = '本地记录暂时无法清除，当前牌局仍然保留，请稍后重试。'
+const CLEAR_FAILED = '本地存储暂时不可用，当前牌局仍然保留。'
+const NAVIGATION_FAILED = '旧牌局已清除，但页面暂时无法打开，请返回首页后重试。'
+const RETRY_FAILED = '牌面重试暂时失败，但文字解读仍然可用。'
+const GUARD_MESSAGE = '当前还不能查看结果，请先完成一次牌局。'
+
+function failingAdapter(): CardAssetAdapter {
+  return new CardAssetAdapter({
+    manifest: createCardAssetManifest('https://cdn.example.test/tarot'),
+    loader: {
+      async load() {
+        throw new CardAssetLoadError('NOT_FOUND', '牌面缺失')
+      },
+    },
+  })
+}
+
+async function mountResultView(
+  session: ReadingSession | null = createCompletedSession(),
+  props: Record<string, unknown> = {},
+) {
+  const initialState = {
+    reading: { session, recoveryStatus: 'idle', recoveryMessage: null },
   }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [...HARNESS_ROUTES],
+  })
+  void router.push('/result')
+  await router.isReady()
+  const replace = vi.spyOn(router, 'replace').mockResolvedValue(undefined)
+
+  const { wrapper, pinia } = await mountWebComponent(ResultView, {
+    initialState,
+    router,
+    props,
+  })
+  const readingStore = useReadingStore(pinia)
+
+  return { wrapper, router, replace, readingStore, session }
+}
+
+/** 让被 spy 替换的 `clearActiveSession` 真的清空活动牌局。 */
+function mockClearSuccess(
+  readingStore: ReturnType<typeof useReadingStore>,
+): void {
+  vi.mocked(readingStore.clearActiveSession).mockImplementation(() => {
+    readingStore.$patch({ session: null })
+  })
 }
 
 describe('ResultView', () => {
-  it('有结果时显示问题与两个出口', async () => {
-    const { wrapper } = await mountWebComponent(ResultView, {
-      initialRoute: '/result',
-      initialState: { reading: { session: session('completed'), recoveryStatus: 'restored' } },
-    })
-
-    expect(wrapper.get('[data-testid="result-question"]').text()).toBe('这次探索想看清什么？')
-    expect(wrapper.find('[data-testid="result-restart"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="result-dismiss"]').exists()).toBe(true)
+  beforeEach(() => {
+    dismissToast()
   })
 
-  it('没有结果时不显示出口按钮', async () => {
-    const { wrapper } = await mountWebComponent(ResultView, {
-      initialRoute: '/result',
-      initialState: { reading: { session: null, recoveryStatus: 'empty', recoveryMessage: null } },
+  it('完成牌局：问题文本、眉标与九个区块都在', async () => {
+    const session = createCompletedSession()
+    const { wrapper } = await mountResultView(session)
+
+    expect(wrapper.get('[data-testid="result-question"]').text()).toBe(
+      session.question.text,
+    )
+    expect(wrapper.get('.result-view__eyebrow').text()).toBe('YOUR READING')
+    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-block]')).toHaveLength(9)
+  })
+
+  it('「重新开始」清局一次并 replace 到 /question', async () => {
+    const { wrapper, replace, readingStore } = await mountResultView()
+    mockClearSuccess(readingStore)
+
+    await wrapper.get('[data-testid="result-restart"]').trigger('click')
+    await flushPromises()
+
+    expect(readingStore.clearActiveSession).toHaveBeenCalledTimes(1)
+    expect(replace).toHaveBeenCalledWith('/question')
+  })
+
+  it('「清除本次」只清局一次并 replace 到 /', async () => {
+    const { wrapper, replace, readingStore } = await mountResultView()
+    mockClearSuccess(readingStore)
+
+    await wrapper.get('[data-testid="result-clear"]').trigger('click')
+    await flushPromises()
+
+    expect(readingStore.clearActiveSession).toHaveBeenCalledTimes(1)
+    expect(replace).toHaveBeenCalledWith('/')
+  })
+
+  it('清局失败保留牌局，两条出口各用对应文案', async () => {
+    const { wrapper, replace, readingStore } = await mountResultView()
+    vi.mocked(readingStore.clearActiveSession).mockImplementation(() => {
+      throw new Error('quota exceeded')
     })
 
-    expect(wrapper.find('[data-testid="result-restart"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="result-dismiss"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="result-restart"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="result-message"]').text()).toBe(
+      RESTART_CLEAR_FAILED,
+    )
+
+    await wrapper.get('[data-testid="result-clear"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="result-message"]').text()).toBe(
+      CLEAR_FAILED,
+    )
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
+  })
+
+  it('清局成功但跳转失败：给出兜底文案与返回首页入口', async () => {
+    const { wrapper, replace, readingStore } = await mountResultView()
+    mockClearSuccess(readingStore)
+    replace.mockRejectedValueOnce(new Error('navigation failed'))
+
+    await wrapper.get('[data-testid="result-restart"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="result-message"]').text()).toBe(
+      NAVIGATION_FAILED,
+    )
+    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="result-action-fallback"]').exists()).toBe(
+      true,
+    )
+
+    await wrapper.get('[data-testid="result-fallback-home"]').trigger('click')
+    await flushPromises()
+    expect(replace).toHaveBeenLastCalledWith('/')
+  })
+
+  it('牌面重试仍然失败：弹降级提示，文字解读保持完整', async () => {
+    const { wrapper } = await mountResultView(createCompletedSession(), {
+      assetAdapter: failingAdapter(),
+    })
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="result-card-situation"]')
+    expect(card.get('[data-testid="asset-status"]').text()).toBe('牌面暂不可用')
+    expect(card.get('.interpretation').text().length).toBeGreaterThan(0)
+
+    await card.get('[data-testid="asset-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(useToast().message.value).toMatchObject({
+      text: RETRY_FAILED,
+      tone: 'warn',
+    })
+  })
+
+  it('非 completed 直链：提示并送回首页', async () => {
+    const { wrapper, replace } = await mountResultView(createSelectingSession())
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledWith('/')
+    expect(useToast().message.value?.text).toBe(GUARD_MESSAGE)
+    expect(wrapper.find('[data-testid="result-question"]').exists()).toBe(false)
   })
 })

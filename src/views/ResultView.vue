@@ -1,127 +1,218 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
-import { useReadingStore } from '@/stores/reading'
-import { READING_ROUTES } from '@/features/reading/routes'
+import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import { warnToast, useToast } from '@/components/ui/toast'
+import { guardResultRoute, READING_ROUTES } from '@/features/reading/routes'
+import { useCardAssets } from '@/features/reading/use-card-assets'
+import type { CardAssetAdapter } from '@/features/reading/view-runtime'
+import { useReadingStore } from '@/stores/reading'
+import type { CardId } from '@/domain/tarot'
 
 /**
- * 结果页占位视图。
+ * 结果页：渲染规则解牌的九个区块，并负责两条出口。
  *
- * 步骤 7 会用 `ReadingResultView` 渲染真实牌面与解读；本步只提供：
+ * 展示部分在 `ReadingResultView`（纯展示 + 事件），本视图只管：
  *
- *   - 能显示结果标题与提示的稳定骨架；
- *   - 「重新开始」/「清除本次」两个出口（步骤 7 的契约里，它们分别
- *     `replace('/question')` 与 `replace('/')`，本步先按同一语义接好）；
- *   - 清局失败的兜底文案，保证不会静默丢记录。
+ *   - 取当前活动牌局的完成结果与问题文本；
+ *   - 注入牌面适配器并处理单张重试（00 §4.10 的失败文案）；
+ *   - 「重新开始」清局 → `/question`；「清除本次」清局 → `/`；
+ *   - 清局失败保留牌局，导航失败给出「旧牌局已清除……」并留在兜底块。
+ *
+ * 计划里明确了适配器注入的边界：生产走 composable 内部的运行时适配器，
+ * 测试通过 `assetAdapter` prop 注入假适配器。适配器的默认实例在模块加载时
+ * 读取 `import.meta.env`，不能靠 `vi.stubEnv` 在用例里改写。
  */
+const props = defineProps<{
+  assetAdapter?: CardAssetAdapter
+}>()
+
 const router = useRouter()
 const readingStore = useReadingStore()
+const { currentSession, recoveryMessage, recoveryStatus } = storeToRefs(readingStore)
+const toast = useToast()
 
-const message = ref<string | null>(null)
-const busy = ref(false)
+const RESTART_CLEAR_FAILED = '本地记录暂时无法清除，当前牌局仍然保留，请稍后重试。'
+const CLEAR_FAILED = '本地存储暂时不可用，当前牌局仍然保留。'
+const NAVIGATION_FAILED = '旧牌局已清除，但页面暂时无法打开，请返回首页后重试。'
+const RETRY_FAILED = '牌面重试暂时失败，但文字解读仍然可用。'
 
-const hasResult = computed(
-  () => readingStore.currentSession?.phase === 'completed' && readingStore.currentSession.result !== null,
+const completedResult = computed(() =>
+  readingStore.isCompleted ? readingStore.currentResult : null,
 )
-const questionText = computed(() => readingStore.currentSession?.question.text ?? '')
+
+const questionText = computed(() => currentSession.value?.question.text ?? '')
+
+const resultCardIds = computed<readonly CardId[]>(
+  () => completedResult.value?.cards.map((card) => card.cardId) ?? [],
+)
+
+const cardAssets = useCardAssets({
+  cardIds: resultCardIds,
+  adapter: props.assetAdapter,
+  onAvailabilityChange: (summary) => readingStore.setResourceAvailability(summary),
+})
+const { assetsByCardId } = cardAssets
+
+const actionMessage = ref<string | null>(null)
+const routeMessage = ref<string | null>(null)
+const busy = ref(false)
+const retryingCardIds = ref<ReadonlySet<CardId>>(new Set())
 
 function clearSession(): boolean {
   try {
     readingStore.clearActiveSession()
     return true
   } catch {
-    message.value =
-      readingStore.recoveryMessage ?? '本地记录暂时无法清除，当前牌局仍然保留，请稍后重试。'
     return false
   }
 }
 
-async function onRestart(): Promise<void> {
+async function leaveTo(destination: string, clearFailedCopy: string): Promise<void> {
   if (busy.value) return
   busy.value = true
-  message.value = null
+  actionMessage.value = null
+  routeMessage.value = null
+
   if (!clearSession()) {
+    actionMessage.value = clearFailedCopy
     busy.value = false
     return
   }
+
   try {
-    await router.replace(READING_ROUTES.question)
+    await router.replace(destination)
   } catch {
-    message.value = '旧牌局已清除，但页面暂时无法打开，请再次点击重新开始。'
+    actionMessage.value = NAVIGATION_FAILED
   } finally {
     busy.value = false
   }
 }
 
-async function onDismiss(): Promise<void> {
+function onRestart(): void {
+  void leaveTo(READING_ROUTES.question, RESTART_CLEAR_FAILED)
+}
+
+function onDismiss(): void {
+  void leaveTo(READING_ROUTES.home, CLEAR_FAILED)
+}
+
+async function onFallbackHome(): Promise<void> {
   if (busy.value) return
   busy.value = true
-  message.value = null
-  if (!clearSession()) {
-    busy.value = false
-    return
-  }
   try {
     await router.replace(READING_ROUTES.home)
   } catch {
-    message.value = '旧牌局已清除，但页面暂时无法打开，请稍后重试。'
+    routeMessage.value = '页面暂时无法打开，请返回首页后重试。'
   } finally {
     busy.value = false
   }
 }
+
+async function onAssetRetry(cardId: CardId): Promise<void> {
+  if (retryingCardIds.value.has(cardId)) return
+
+  const pending = new Set(retryingCardIds.value)
+  pending.add(cardId)
+  retryingCardIds.value = pending
+
+  try {
+    await cardAssets.retry(cardId)
+    if (cardAssets.assetsByCardId.value[cardId]?.status !== 'ready') {
+      warnToast(RETRY_FAILED)
+    }
+  } catch {
+    warnToast(RETRY_FAILED)
+  } finally {
+    const remaining = new Set(retryingCardIds.value)
+    remaining.delete(cardId)
+    retryingCardIds.value = remaining
+  }
+}
+
+onMounted(() => {
+  if (completedResult.value) return
+
+  const decision = guardResultRoute(currentSession.value)
+  if (decision.allowed) return
+  if (decision.message) toast.warn(decision.message)
+  if (decision.redirect) {
+    void router.replace(decision.redirect).catch(() => {
+      routeMessage.value = '页面暂时无法打开，请返回首页后重试。'
+    })
+  }
+})
 </script>
 
 <template>
   <section class="result-view">
-    <h1 class="result-view__title">结果</h1>
-    <p class="result-view__lead">牌面给出的不是答案，而是一面镜子。</p>
+    <template v-if="completedResult">
+      <p class="result-view__eyebrow">YOUR READING</p>
+      <p class="result-view__question-label">本次问题</p>
+      <p
+        class="result-view__question"
+        data-testid="result-question"
+      >
+        {{ questionText }}
+      </p>
 
-    <p
-      v-if="hasResult"
-      class="result-view__question"
-      data-testid="result-question"
-    >
-      {{ questionText }}
-    </p>
+      <ReadingResultView
+        :result="completedResult"
+        :assets="assetsByCardId"
+        @restart="onRestart"
+        @clear="onDismiss"
+        @asset-retry="onAssetRetry"
+      />
 
-    <RecoveryNotice
-      :message="readingStore.recoveryMessage"
-      :status="readingStore.recoveryStatus"
-    />
-
-    <p
-      v-if="message"
-      class="result-view__warning"
-      role="alert"
-      data-testid="result-message"
-    >
-      {{ message }}
-    </p>
+      <p
+        v-if="actionMessage"
+        class="result-view__message"
+        role="alert"
+        data-testid="result-message"
+      >
+        {{ actionMessage }}
+      </p>
+      <p
+        v-if="routeMessage"
+        class="result-view__message"
+        role="alert"
+        data-testid="result-route-message"
+      >
+        {{ routeMessage }}
+      </p>
+    </template>
 
     <div
-      v-if="hasResult"
-      class="result-view__actions"
+      v-else
+      class="result-view__fallback"
+      role="alert"
+      data-testid="result-action-fallback"
     >
-      <button
-        class="result-view__button result-view__button--primary"
-        type="button"
-        data-testid="result-restart"
-        :disabled="busy"
-        @click="onRestart"
+      <p
+        class="result-view__message"
+        data-testid="result-message"
       >
-        重新开始
-      </button>
+        {{ actionMessage ?? '当前还没有可查看的解读。' }}
+      </p>
       <button
-        class="result-view__button result-view__button--ghost"
+        v-if="actionMessage"
+        class="result-view__button"
         type="button"
-        data-testid="result-dismiss"
+        data-testid="result-fallback-home"
         :disabled="busy"
-        @click="onDismiss"
+        @click="onFallbackHome"
       >
-        清除本次
+        返回首页
       </button>
     </div>
+
+    <RecoveryNotice
+      v-if="!actionMessage"
+      :message="recoveryMessage"
+      :status="recoveryStatus"
+    />
   </section>
 </template>
 
@@ -132,24 +223,27 @@ async function onDismiss(): Promise<void> {
   gap: var(--space-md);
   padding: var(--space-xl) 0;
 
-  &__title {
-    margin: 0;
-    font-size: 2rem;
-    letter-spacing: 0.04em;
-  }
-
-  &__lead {
+  &__eyebrow {
     margin: 0;
     color: var(--color-text-muted);
+    font-size: 0.75rem;
+    letter-spacing: 0.24em;
+  }
+
+  &__question-label {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
   }
 
   &__question {
-    margin: 0;
+    margin: 0 0 var(--space-lg);
     color: var(--color-text);
-    line-height: 1.6;
+    font-size: 1.125rem;
+    line-height: 1.8;
   }
 
-  &__warning {
+  &__message {
     margin: 0;
     padding: var(--space-sm) var(--space-md);
     border: 1px solid var(--color-accent);
@@ -157,30 +251,24 @@ async function onDismiss(): Promise<void> {
     font-size: 0.875rem;
   }
 
-  &__actions {
+  &__fallback {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-md);
+    margin-top: 30vh;
+    text-align: center;
   }
 
   &__button {
     padding: var(--space-sm) var(--space-lg);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-accent);
     border-radius: var(--radius-md);
+    background-color: var(--color-accent);
+    color: var(--color-background);
     font-size: 0.9375rem;
+    font-weight: 600;
     cursor: pointer;
-
-    &--primary {
-      border-color: var(--color-accent);
-      background-color: var(--color-accent);
-      color: var(--color-background);
-      font-weight: 600;
-    }
-
-    &--ghost {
-      background: none;
-      color: var(--color-text);
-    }
 
     &:disabled {
       opacity: 0.6;
