@@ -5,6 +5,7 @@ export type AnimationKind = 'shuffle' | 'spread' | 'placement' | 'reveal'
 export interface AnimationEnvironment {
   readonly DEV?: boolean
   readonly VITE_TAROT_ANIMATION_MODE?: string
+  readonly prefersReducedMotion?: boolean
 }
 
 const ANIMATION_DURATIONS: Readonly<
@@ -30,14 +31,17 @@ const ANIMATION_DURATIONS: Readonly<
   },
 }
 
-const defaultAnimationEnvironment: AnimationEnvironment = {
-  DEV: import.meta.env.DEV,
-  VITE_TAROT_ANIMATION_MODE: import.meta.env.VITE_TAROT_ANIMATION_MODE,
+export function defaultAnimationEnvironment(): AnimationEnvironment {
+  return {
+    DEV: import.meta.env.DEV,
+    VITE_TAROT_ANIMATION_MODE: import.meta.env.VITE_TAROT_ANIMATION_MODE,
+  }
 }
 
 export function resolveAnimationMode(
-  environment: AnimationEnvironment = defaultAnimationEnvironment,
+  environment: AnimationEnvironment = defaultAnimationEnvironment(),
 ): AnimationMode {
+  if (environment.prefersReducedMotion === true) return 'reduced'
   if (environment.DEV !== true) return 'full'
 
   const configured = environment.VITE_TAROT_ANIMATION_MODE
@@ -51,4 +55,3 @@ export function animationDuration(
 ): number {
   return ANIMATION_DURATIONS[mode][kind]
 }
-

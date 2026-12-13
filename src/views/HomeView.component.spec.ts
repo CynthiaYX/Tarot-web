@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { mountWebComponent } from '@/test/component/harness'
+import {
+  getBrowserStubs,
+  REDUCED_MOTION_QUERY,
+} from '@/test/component/browser-stubs'
 import HomeView from '@/views/HomeView.vue'
 import type { ReadingSession } from '@/domain/tarot'
 
@@ -45,6 +50,8 @@ describe('HomeView', () => {
     expect(wrapper.get('[data-testid="home-start"]').text()).toContain('开始一次新探索')
     expect(wrapper.find('[data-testid="home-continue"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-navigation-message"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-oracle-default"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="home-oracle-compact"]').exists()).toBe(false)
   })
 
   it('活动牌局停在选牌阶段时提供「继续上次」并跳到 /reading', async () => {
@@ -57,6 +64,8 @@ describe('HomeView', () => {
 
     expect(wrapper.text()).toContain('选牌中')
     expect(wrapper.get('[data-testid="home-continue"]').text()).toBe('继续上次')
+    expect(wrapper.find('[data-testid="home-oracle-compact"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="home-oracle-default"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="home-continue"]').trigger('click')
     await flushPromises()
@@ -98,5 +107,23 @@ describe('HomeView', () => {
 
     expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain('已安全清除')
     expect(wrapper.text()).toContain('不会影响其他本地数据')
+  })
+
+  it('系统偏好减少动态效果时，首页三牌视觉切换到 reduced 模式', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: { reading: { session: null, recoveryStatus: 'empty' } },
+    })
+
+    expect(wrapper.get('[data-testid="home-oracle-default"]').classes()).toContain(
+      'mode-full',
+    )
+
+    getBrowserStubs().mediaQuery.emitChange(REDUCED_MOTION_QUERY, true)
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="home-oracle-default"]').classes()).toContain(
+      'mode-reduced',
+    )
   })
 })

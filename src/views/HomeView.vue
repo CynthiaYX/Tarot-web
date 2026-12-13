@@ -7,7 +7,9 @@ import {
   READING_ROUTES,
   routeForContinue,
 } from '@/features/reading/routes'
+import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
 
 /**
  * 首页：牌局的唯一入口。
@@ -21,6 +23,7 @@ import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
  */
 const router = useRouter()
 const readingStore = useReadingStore()
+const animationMode = useAnimationMode()
 
 const appName = import.meta.env.VITE_APP_NAME || '塔罗自我探索'
 const navigationMessage = ref<string | null>(null)
@@ -87,6 +90,11 @@ async function onStartNew(): Promise<void> {
     <p class="home-view__eyebrow">自我探索</p>
     <h1 class="home-view__title">{{ appName }}</h1>
     <p class="home-view__subtitle">塔罗辅助下的自我探索与行动启发</p>
+    <HomeOracleVisual
+      class="home-view__oracle"
+      :variant="hasActiveSession ? 'compact' : 'default'"
+      :animation-mode="animationMode"
+    />
     <p class="home-view__intro">
       把注意力带回自己的感受、事实、边界和下一步 —— 牌面只是提问的工具，选择始终在你手里。
     </p>
@@ -175,6 +183,10 @@ async function onStartNew(): Promise<void> {
   margin: 0;
   color: var(--color-text-muted);
   line-height: 1.7;
+}
+
+.home-view__oracle {
+  margin: var(--space-sm) 0;
 }
 
 .home-view__session {
