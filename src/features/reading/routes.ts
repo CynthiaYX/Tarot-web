@@ -1,4 +1,5 @@
 import type { ReadingPhase, ReadingSession } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
 
 // 网页端路径。与 src/router/app-routes.ts 的 APP_ROUTE_PATHS 必须逐字一致，
 // routes.test.ts 有一条用例专门盯住这一点，改一处必须同时改另一处。
@@ -19,16 +20,7 @@ export interface RouteGuardDecision {
 }
 
 export const READING_PHASE_LABELS: Readonly<Record<ReadingPhase, string>> = {
-  question: '问题确认',
-  ready: '准备开始',
-  shuffling: '洗牌中',
-  cutting: '切牌中',
-  spreading: '铺牌中',
-  selecting: '选牌中',
-  placed: '牌已落位',
-  revealing: '翻牌中',
-  interpreting: '生成解读中',
-  completed: '解读已完成',
+  ...COPY.phases,
 }
 
 export function routeForContinue(session: ReadingSession | null): ReadingRoute {
@@ -46,7 +38,7 @@ export function guardSessionRoute(
     return {
       allowed: false,
       redirect: READING_ROUTES.home,
-      message: '当前没有可以恢复的活动牌局。',
+      message: COPY.errors.noActiveSession,
     }
   }
 
@@ -79,6 +71,6 @@ export function guardResultRoute(
   return {
     allowed: false,
     redirect: READING_ROUTES.home,
-    message: '当前还不能查看结果，请先完成一次牌局。',
+    message: COPY.errors.resultGuard,
   }
 }

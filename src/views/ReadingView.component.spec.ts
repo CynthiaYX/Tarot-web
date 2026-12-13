@@ -67,7 +67,7 @@ describe('ReadingView', () => {
     })
 
     expect(wrapper.find('[data-testid="reading-phase"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="reading-empty"]').text()).toContain('当前没有可以继续的活动牌局')
+    expect(wrapper.get('[data-testid="reading-empty"]').text()).toContain('当前没有可以恢复的活动牌局')
   })
 
   it('off 模式从 ready 完整走通洗牌、切牌、选牌、翻牌与完成跳转', async () => {

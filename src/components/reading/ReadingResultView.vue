@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CardAssetView from './CardAssetView.vue'
-import { TAROT_CONTENT_NOTICE } from '@/content/tarot'
+import { COPY, TAROT_CONTENT_NOTICE } from '@/content/copy'
 import {
   BUNDLED_TAROT_ASSET_PATHS,
   type CardAssetState,
@@ -21,6 +21,7 @@ import type { CardId, ReadingResult } from '@/domain/tarot'
 interface ReadingResultViewProps {
   readonly result: ReadingResult
   readonly assets: Readonly<Record<string, CardAssetState>>
+  readonly question?: string
 }
 
 const props = defineProps<ReadingResultViewProps>()
@@ -54,186 +55,209 @@ function assetFor(cardId: CardId): CardAssetState {
     class="reading-result"
     data-testid="reading-result"
   >
-    <header
-      class="result-heading"
-      data-block="heading"
-    >
-      <h1 class="result-title">
-        {{ props.result.title }}
-      </h1>
-      <p class="result-summary">
-        {{ props.result.summary }}
-      </p>
-    </header>
-
-    <section
-      class="result-block"
-      data-block="cards"
-    >
-      <h2 class="section-title">
-        逐牌解读
-      </h2>
-      <ul class="card-reading-list">
-        <li
-          v-for="reading in props.result.cards"
-          :key="reading.positionId"
-          class="card-reading"
-          :data-testid="`result-card-${reading.positionId}`"
+    <div class="reading-result__primary">
+      <div
+        v-if="props.question"
+        class="result-question"
+      >
+        <p
+          class="result-eyebrow"
+          data-testid="result-eyebrow"
         >
-          <h3 class="position-name">
-            {{ reading.positionName }}
-          </h3>
-          <div class="card-visual">
-            <CardAssetView
-              class="result-card-asset"
-              :card-id="reading.cardId"
-              :card-name="reading.cardName"
-              :orientation="reading.orientation"
-              :asset="assetFor(reading.cardId)"
-              @retry="emit('assetRetry', $event)"
-            />
-          </div>
-          <ul class="keyword-list">
-            <li
-              v-for="keyword in reading.keywords"
-              :key="keyword"
-              class="keyword"
-            >
-              {{ keyword }}
-            </li>
-          </ul>
-          <p class="interpretation">
-            {{ reading.interpretation }}
-          </p>
-        </li>
-      </ul>
-    </section>
-
-    <section
-      class="result-block"
-      data-block="synthesis"
-    >
-      <h2 class="section-title">
-        综合解读
-      </h2>
-      <p class="section-copy">
-        {{ props.result.synthesis }}
-      </p>
-    </section>
-
-    <section
-      v-if="props.result.actions.length > 0"
-      class="result-block"
-      data-block="actions"
-    >
-      <h2 class="section-title">
-        可以尝试
-      </h2>
-      <ul class="plain-list">
-        <li
-          v-for="action in props.result.actions"
-          :key="action"
-          class="list-item"
+          {{ COPY.result.eyebrow }}
+        </p>
+        <p class="result-question-label">{{ COPY.result.questionLabel }}</p>
+        <p
+          class="result-question-copy"
+          data-testid="result-question"
         >
-          {{ action }}
-        </li>
-      </ul>
-    </section>
+          {{ props.question }}
+        </p>
+      </div>
 
-    <section
-      v-if="props.result.cautions.length > 0"
-      class="result-block"
-      data-block="cautions"
-    >
-      <h2 class="section-title">
-        不妨留意
-      </h2>
-      <ul class="plain-list">
-        <li
-          v-for="caution in props.result.cautions"
-          :key="caution"
-          class="list-item"
+      <header
+        class="result-heading"
+        data-block="heading"
+      >
+        <h1 class="result-title">
+          {{ props.result.title }}
+        </h1>
+        <p class="result-summary">
+          {{ props.result.summary }}
+        </p>
+      </header>
+
+      <section
+        class="result-block"
+        data-block="cards"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.cardsTitle }}
+        </h2>
+        <ul class="card-reading-list">
+          <li
+            v-for="reading in props.result.cards"
+            :key="reading.positionId"
+            class="card-reading"
+            :data-testid="`result-card-${reading.positionId}`"
+          >
+            <h3 class="position-name">
+              {{ reading.positionName }}
+            </h3>
+            <div class="card-visual">
+              <CardAssetView
+                class="result-card-asset"
+                :card-id="reading.cardId"
+                :card-name="reading.cardName"
+                :orientation="reading.orientation"
+                :asset="assetFor(reading.cardId)"
+                @retry="emit('assetRetry', $event)"
+              />
+            </div>
+            <ul class="keyword-list">
+              <li
+                v-for="keyword in reading.keywords"
+                :key="keyword"
+                class="keyword"
+              >
+                {{ keyword }}
+              </li>
+            </ul>
+            <p class="interpretation">
+              {{ reading.interpretation }}
+            </p>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="reading-result__secondary">
+      <section
+        class="result-block"
+        data-block="synthesis"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.synthesisTitle }}
+        </h2>
+        <p class="section-copy">
+          {{ props.result.synthesis }}
+        </p>
+      </section>
+
+      <section
+        v-if="props.result.actions.length > 0"
+        class="result-block"
+        data-block="actions"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.actionsTitle }}
+        </h2>
+        <ul class="plain-list">
+          <li
+            v-for="action in props.result.actions"
+            :key="action"
+            class="list-item"
+          >
+            {{ action }}
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="props.result.cautions.length > 0"
+        class="result-block"
+        data-block="cautions"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.cautionsTitle }}
+        </h2>
+        <ul class="plain-list">
+          <li
+            v-for="caution in props.result.cautions"
+            :key="caution"
+            class="list-item"
+          >
+            {{ caution }}
+          </li>
+        </ul>
+      </section>
+
+      <section
+        v-if="props.result.reflectionQuestions.length > 0"
+        class="result-block"
+        data-block="reflection"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.reflectionTitle }}
+        </h2>
+        <ul class="plain-list">
+          <li
+            v-for="reflectionQuestion in props.result.reflectionQuestions"
+            :key="reflectionQuestion"
+            class="list-item"
+          >
+            {{ reflectionQuestion }}
+          </li>
+        </ul>
+      </section>
+
+      <section
+        class="result-block result-block--disclaimer"
+        data-block="disclaimer"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.disclaimerTitle }}
+        </h2>
+        <p
+          class="section-copy"
+          data-testid="result-disclaimer"
         >
-          {{ caution }}
-        </li>
-      </ul>
-    </section>
+          {{ props.result.disclaimer }}
+        </p>
+      </section>
 
-    <section
-      v-if="props.result.reflectionQuestions.length > 0"
-      class="result-block"
-      data-block="reflection"
-    >
-      <h2 class="section-title">
-        留给自己的问题
-      </h2>
-      <ul class="plain-list">
-        <li
-          v-for="question in props.result.reflectionQuestions"
-          :key="question"
-          class="list-item"
+      <section
+        class="result-block result-block--version"
+        data-block="version"
+      >
+        <p
+          class="version-copy"
+          data-testid="result-version"
         >
-          {{ question }}
-        </li>
-      </ul>
-    </section>
+          {{ props.result.versionMetadata.schemaVersion }} ·
+          {{ props.result.versionMetadata.contentVersion }} ·
+          {{ props.result.versionMetadata.engineVersion }}
+        </p>
+        <p
+          class="content-notice"
+          data-testid="result-content-notice"
+        >
+          {{ TAROT_CONTENT_NOTICE }}
+        </p>
+      </section>
 
-    <section
-      class="result-block result-block--disclaimer"
-      data-block="disclaimer"
-    >
-      <h2 class="section-title">
-        说明
-      </h2>
-      <p
-        class="section-copy"
-        data-testid="result-disclaimer"
+      <footer
+        class="result-controls"
+        data-block="controls"
       >
-        {{ props.result.disclaimer }}
-      </p>
-    </section>
-
-    <section
-      class="result-block result-block--version"
-      data-block="version"
-    >
-      <p
-        class="version-copy"
-        data-testid="result-version"
-      >
-        {{ props.result.versionMetadata.schemaVersion }} ·
-        {{ props.result.versionMetadata.contentVersion }} ·
-        {{ props.result.versionMetadata.engineVersion }}
-      </p>
-      <p
-        class="content-notice"
-        data-testid="result-content-notice"
-      >
-        {{ TAROT_CONTENT_NOTICE }}
-      </p>
-    </section>
-
-    <footer
-      class="result-controls"
-      data-block="controls"
-    >
-      <button
-        class="result-button result-button--primary"
-        type="button"
-        data-testid="result-restart"
-        @click="emit('restart')"
-      >
-        重新开始
-      </button>
-      <button
-        class="result-button result-button--ghost"
-        type="button"
-        data-testid="result-clear"
-        @click="emit('clear')"
-      >
-        清除本次
-      </button>
-    </footer>
+        <button
+          class="result-button result-button--primary"
+          type="button"
+          data-testid="result-restart"
+          @click="emit('restart')"
+        >
+          {{ COPY.result.restart }}
+        </button>
+        <button
+          class="result-button result-button--ghost"
+          type="button"
+          data-testid="result-clear"
+          @click="emit('clear')"
+        >
+          {{ COPY.result.clear }}
+        </button>
+      </footer>
+    </div>
   </article>
 </template>
 
@@ -245,6 +269,40 @@ function assetFor(cardId: CardId): CardAssetState {
   flex-direction: column;
   gap: rpx(24);
   padding-bottom: rpx(48);
+}
+
+.reading-result__primary,
+.reading-result__secondary {
+  display: contents;
+}
+
+.result-question {
+  margin: 0;
+  padding: rpx(16) rpx(20);
+  border-left: rpx(5) solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: rgba(33, 22, 44, 0.72);
+}
+
+.result-eyebrow {
+  margin: 0 0 rpx(8);
+  color: var(--color-text-muted);
+  font-size: rpx(20);
+  letter-spacing: 0.24em;
+}
+
+.result-question-label {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: rpx(22);
+}
+
+.result-question-copy {
+  margin: rpx(8) 0 0;
+  color: var(--color-text);
+  font-size: rpx(28);
+  line-height: 1.75;
+  word-break: break-word;
 }
 
 .result-heading {
@@ -342,7 +400,7 @@ function assetFor(cardId: CardId): CardAssetState {
 
 .keyword {
   padding: rpx(6) rpx(12);
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   background: rgba(96, 74, 117, 0.35);
   color: var(--color-text-muted);
   font-size: rpx(21);
@@ -413,6 +471,39 @@ function assetFor(cardId: CardId): CardAssetState {
   &:disabled {
     opacity: 0.6;
     cursor: progress;
+  }
+}
+
+@media (min-width: 1024px) {
+  .reading-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: start;
+    column-gap: var(--space-lg);
+    padding-bottom: 0;
+  }
+
+  .reading-result__primary,
+  .reading-result__secondary {
+    display: flex;
+    flex-direction: column;
+    gap: rpx(24);
+    min-width: 0;
+  }
+
+  .reading-result__primary {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .reading-result__secondary {
+    position: sticky;
+    top: var(--space-lg);
+    grid-row: 1;
+    grid-column: 2;
+    max-height: calc(100dvh - var(--space-lg) * 2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 </style>

@@ -30,3 +30,15 @@ body {
 a {
   color: var(--color-accent);
 }
+
+// 移动端触控基线（01 §10.4）：去掉点击高亮，避免双击缩放吞掉牌面点击。
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

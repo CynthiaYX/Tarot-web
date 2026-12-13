@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { COPY } from '@/content/copy'
 import { useToast } from './toast'
 
 /**
@@ -31,7 +32,7 @@ const toneClass = computed(() =>
       <button
         class="app-toast__close"
         type="button"
-        aria-label="关闭提示"
+        :aria-label="COPY.common.closeToast"
         @click="dismiss"
       >
         ×

@@ -32,4 +32,11 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
   flex: 1;
   padding: var(--space-lg);
 }
+
+/* 桌面由页面自己用 --page-gutter 控制左右留白，避免 24px 与 40px 叠加。 */
+@media (min-width: 1024px) {
+  .app-shell__main {
+    padding: 0;
+  }
+}
 </style>

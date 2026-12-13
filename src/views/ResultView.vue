@@ -9,6 +9,7 @@ import { guardResultRoute, READING_ROUTES } from '@/features/reading/routes'
 import { useCardAssets } from '@/features/reading/use-card-assets'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
+import { COPY } from '@/content/copy'
 import type { CardId } from '@/domain/tarot'
 
 /**
@@ -34,10 +35,10 @@ const readingStore = useReadingStore()
 const { currentSession, recoveryMessage, recoveryStatus } = storeToRefs(readingStore)
 const toast = useToast()
 
-const RESTART_CLEAR_FAILED = '本地记录暂时无法清除，当前牌局仍然保留，请稍后重试。'
-const CLEAR_FAILED = '本地存储暂时不可用，当前牌局仍然保留。'
-const NAVIGATION_FAILED = '旧牌局已清除，但页面暂时无法打开，请返回首页后重试。'
-const RETRY_FAILED = '牌面重试暂时失败，但文字解读仍然可用。'
+const RESTART_CLEAR_FAILED = COPY.result.errors.restartClearFailed
+const CLEAR_FAILED = COPY.result.errors.clearFailed
+const NAVIGATION_FAILED = COPY.result.errors.navigationFailed
+const RETRY_FAILED = COPY.result.errors.retryFailed
 
 const completedResult = computed(() =>
   readingStore.isCompleted ? readingStore.currentResult : null,
@@ -105,7 +106,7 @@ async function onFallbackHome(): Promise<void> {
   try {
     await router.replace(READING_ROUTES.home)
   } catch {
-    routeMessage.value = '页面暂时无法打开，请返回首页后重试。'
+    routeMessage.value = COPY.result.errors.pageOpen
   } finally {
     busy.value = false
   }
@@ -140,7 +141,7 @@ onMounted(() => {
   if (decision.message) toast.warn(decision.message)
   if (decision.redirect) {
     void router.replace(decision.redirect).catch(() => {
-      routeMessage.value = '页面暂时无法打开，请返回首页后重试。'
+      routeMessage.value = COPY.result.errors.pageOpen
     })
   }
 })
@@ -149,18 +150,10 @@ onMounted(() => {
 <template>
   <section class="result-view">
     <template v-if="completedResult">
-      <p class="result-view__eyebrow">YOUR READING</p>
-      <p class="result-view__question-label">本次问题</p>
-      <p
-        class="result-view__question"
-        data-testid="result-question"
-      >
-        {{ questionText }}
-      </p>
-
       <ReadingResultView
         :result="completedResult"
         :assets="assetsByCardId"
+        :question="questionText"
         @restart="onRestart"
         @clear="onDismiss"
         @asset-retry="onAssetRetry"
@@ -194,7 +187,7 @@ onMounted(() => {
         class="result-view__message"
         data-testid="result-message"
       >
-        {{ actionMessage ?? '当前还没有可查看的解读。' }}
+        {{ actionMessage ?? COPY.result.fallback }}
       </p>
       <button
         v-if="actionMessage"
@@ -204,7 +197,7 @@ onMounted(() => {
         :disabled="busy"
         @click="onFallbackHome"
       >
-        返回首页
+        {{ COPY.result.backHome }}
       </button>
     </div>
 
@@ -221,27 +214,11 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
   padding: var(--space-xl) 0;
-
-  &__eyebrow {
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: 0.75rem;
-    letter-spacing: 0.24em;
-  }
-
-  &__question-label {
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: 0.8125rem;
-  }
-
-  &__question {
-    margin: 0 0 var(--space-lg);
-    color: var(--color-text);
-    font-size: 1.125rem;
-    line-height: 1.8;
-  }
 
   &__message {
     margin: 0;
@@ -274,6 +251,13 @@ onMounted(() => {
       opacity: 0.6;
       cursor: progress;
     }
+  }
+}
+
+@media (min-width: 1024px) {
+  .result-view {
+    max-width: 1200px;
+    padding-inline: var(--page-gutter);
   }
 }
 </style>

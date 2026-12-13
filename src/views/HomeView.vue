@@ -10,6 +10,7 @@ import {
 import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
+import { COPY } from '@/content/copy'
 
 /**
  * 首页：牌局的唯一入口。
@@ -25,7 +26,7 @@ const router = useRouter()
 const readingStore = useReadingStore()
 const animationMode = useAnimationMode()
 
-const appName = import.meta.env.VITE_APP_NAME || '塔罗自我探索'
+const appName = import.meta.env.VITE_APP_NAME || COPY.common.appName
 const navigationMessage = ref<string | null>(null)
 const busy = ref(false)
 
@@ -36,7 +37,9 @@ const activePhaseLabel = computed(() => {
   return phase ? READING_PHASE_LABELS[phase] : ''
 })
 const isCompleted = computed(() => readingStore.currentSession?.phase === 'completed')
-const continueLabel = computed(() => (isCompleted.value ? '查看上次结果' : '继续上次'))
+const continueLabel = computed(() =>
+  isCompleted.value ? COPY.home.viewResult : COPY.home.continue,
+)
 const showRecoveryNote = computed(() => readingStore.recoveryStatus === 'invalid-cleared')
 
 async function goTo(route: string): Promise<boolean> {
@@ -54,7 +57,7 @@ async function onContinue(): Promise<void> {
   navigationMessage.value = null
   const opened = await goTo(routeForContinue(readingStore.currentSession))
   busy.value = false
-  if (!opened) navigationMessage.value = '页面暂时无法打开，请稍后重试。'
+  if (!opened) navigationMessage.value = COPY.home.navigationFailed
 }
 
 async function onStartNew(): Promise<void> {
@@ -69,7 +72,7 @@ async function onStartNew(): Promise<void> {
     } catch {
       // 清局失败：留在首页，旧牌局仍在本地 —— 明确告知，不跳转。
       navigationMessage.value =
-        readingStore.recoveryMessage ?? '本地记录暂时无法清除，原牌局仍然保留，请稍后重试。'
+        readingStore.recoveryMessage ?? COPY.home.clearFailed
       busy.value = false
       return
     }
@@ -79,75 +82,78 @@ async function onStartNew(): Promise<void> {
   busy.value = false
   if (!opened) {
     navigationMessage.value = hadSession
-      ? '旧牌局已清除，但页面暂时无法打开，请再次点击开始。'
-      : '页面暂时无法打开，请稍后重试。'
+      ? COPY.home.startAfterClearFailed
+      : COPY.home.navigationFailed
   }
 }
 </script>
 
 <template>
   <section class="home-view">
-    <p class="home-view__eyebrow">自我探索</p>
-    <h1 class="home-view__title">{{ appName }}</h1>
-    <p class="home-view__subtitle">塔罗辅助下的自我探索与行动启发</p>
+    <div class="home-view__copy home-view__copy--lead">
+      <p class="home-view__eyebrow">{{ COPY.home.eyebrow }}</p>
+      <h1 class="home-view__title">{{ appName }}</h1>
+      <p class="home-view__subtitle">{{ COPY.home.subtitle }}</p>
+    </div>
     <HomeOracleVisual
       class="home-view__oracle"
       :variant="hasActiveSession ? 'compact' : 'default'"
       :animation-mode="animationMode"
     />
-    <p class="home-view__intro">
-      把注意力带回自己的感受、事实、边界和下一步 —— 牌面只是提问的工具，选择始终在你手里。
-    </p>
 
-    <RecoveryNotice
-      :message="readingStore.recoveryMessage"
-      :status="readingStore.recoveryStatus"
-    />
+    <div class="home-view__copy home-view__copy--body">
+      <p class="home-view__intro">{{ COPY.home.intro }}</p>
 
-    <article
-      v-if="hasActiveSession"
-      class="home-view__session"
-      data-testid="home-session"
-    >
-      <p class="home-view__session-title">当前有一场活动牌局</p>
-      <p class="home-view__session-phase">{{ activePhaseLabel }}</p>
-      <p class="home-view__session-question">{{ questionText }}</p>
-      <button
-        class="home-view__button home-view__button--ghost"
-        type="button"
-        data-testid="home-continue"
-        :disabled="busy"
-        @click="onContinue"
+      <RecoveryNotice
+        :message="readingStore.recoveryMessage"
+        :status="readingStore.recoveryStatus"
+      />
+
+      <article
+        v-if="hasActiveSession"
+        class="home-view__session"
+        data-testid="home-session"
       >
-        {{ continueLabel }}
+        <p class="home-view__session-title">{{ COPY.home.sessionTitle }}</p>
+        <p class="home-view__session-phase">{{ activePhaseLabel }}</p>
+        <p class="home-view__session-question">{{ questionText }}</p>
+        <button
+          class="home-view__button home-view__button--ghost"
+          type="button"
+          data-testid="home-continue"
+          :disabled="busy"
+          @click="onContinue"
+        >
+          {{ continueLabel }}
+        </button>
+      </article>
+
+      <button
+        class="home-view__button home-view__button--primary"
+        type="button"
+        data-testid="home-start"
+        :disabled="busy"
+        @click="onStartNew"
+      >
+        {{ COPY.home.start }}
       </button>
-    </article>
 
-    <button
-      class="home-view__button home-view__button--primary"
-      type="button"
-      data-testid="home-start"
-      :disabled="busy"
-      @click="onStartNew"
-    >
-      开始一次新探索
-    </button>
+      <p
+        v-if="navigationMessage"
+        class="home-view__warning"
+        role="alert"
+        data-testid="home-navigation-message"
+      >
+        {{ navigationMessage }}
+      </p>
 
-    <p
-      v-if="navigationMessage"
-      class="home-view__warning"
-      role="alert"
-      data-testid="home-navigation-message"
-    >
-      {{ navigationMessage }}
-    </p>
-
-    <p
-      v-if="showRecoveryNote"
-      class="home-view__note"
-    >
-      你可以从新的问题开始，不会影响其他本地数据。
-    </p>
+      <p
+        v-if="showRecoveryNote"
+        class="home-view__note"
+      >
+        {{ COPY.home.note }}
+      </p>
+    </div>
   </section>
 </template>
 
@@ -156,7 +162,15 @@ async function onStartNew(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
   padding: var(--space-xl) 0;
+}
+
+.home-view__copy {
+  display: contents;
 }
 
 .home-view__eyebrow {
@@ -257,5 +271,66 @@ async function onStartNew(): Promise<void> {
   margin: 0;
   color: var(--color-text-muted);
   font-size: 0.8125rem;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .home-view__oracle {
+    --rpx-unit: min(calc(100vw / 750), 0.8px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .home-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    align-content: center;
+    align-items: center;
+    column-gap: var(--space-xl);
+    min-height: 100dvh;
+    max-width: 1200px;
+    padding: var(--space-xl) var(--page-gutter);
+  }
+
+  .home-view__copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+    min-width: 0;
+  }
+
+  .home-view__copy--lead {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: end;
+  }
+
+  .home-view__copy--body {
+    grid-row: 2;
+    grid-column: 1;
+    align-self: start;
+  }
+
+  .home-view__oracle {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: center;
+    justify-self: center;
+    margin: 0;
+    --rpx-unit: clamp(1px, 0.11vw, 1.5px);
+  }
+}
+
+// 参考实现唯一的响应式高度规则（index.vue:431 的 .page-empty .hero）：
+// 矮屏优先保证“开始探索”入口可见，视觉退让而不是把按钮推出视口。
+@media (min-width: 1024px) and (max-height: 700px) {
+  .home-view {
+    row-gap: var(--space-md);
+    min-height: auto;
+    padding-block: var(--space-md);
+  }
+
+  .home-view__oracle {
+    --rpx-unit: 0.85px;
+  }
 }
 </style>

@@ -9,6 +9,7 @@ import {
   type SpreadDefinition,
   type SpreadPositionId,
 } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
 
 export type TarotDeckRendererEvent =
   | { readonly type: 'SHUFFLE_ANIMATION_FINISHED' }
@@ -144,7 +145,7 @@ export class ReadingFlow {
   async retryInterpretation(): Promise<void> {
     await this.runExclusive(async () => {
       if (this.workingSession.phase !== 'interpreting') {
-        throw new ReadingFlowError('INVALID_EVENT', '当前阶段不需要重新生成解读。')
+        throw new ReadingFlowError('INVALID_EVENT', COPY.errors.retryNotNeeded)
       }
       await this.completeInterpretation()
     })
@@ -185,7 +186,7 @@ export class ReadingFlow {
 
   private async runExclusive(operation: () => Promise<void>): Promise<void> {
     if (this.busy) {
-      throw new ReadingFlowError('BUSY', '当前操作正在处理中，请稍候。')
+      throw new ReadingFlowError('BUSY', COPY.errors.busy)
     }
 
     this.busy = true
@@ -193,7 +194,7 @@ export class ReadingFlow {
     try {
       await operation()
     } catch (error) {
-      this.errorMessage = errorMessage(error, '牌局操作暂时无法完成，请稍后重试。')
+      this.errorMessage = errorMessage(error, COPY.errors.flowFallback)
       throw error
     } finally {
       this.busy = false
@@ -204,10 +205,10 @@ export class ReadingFlow {
     if (!this.dependencies.prepareRandom) return
     try {
       await this.dependencies.prepareRandom(minimum)
-    } catch (error) {
+    } catch {
       throw new ReadingFlowError(
         'RANDOM_UNAVAILABLE',
-        `随机功能暂时不可用：${errorMessage(error, '请稍后重试。')}`,
+        COPY.errors.randomUnavailable,
       )
     }
   }
@@ -233,19 +234,19 @@ export class ReadingFlow {
 
   private assertNoPendingPlacement(): void {
     if (this.pendingDrawnCard) {
-      throw new ReadingFlowError('BUSY', '请先完成当前牌的落位。')
+      throw new ReadingFlowError('BUSY', COPY.errors.busyPlacement)
     }
   }
 
   private async selectCard(deckIndex: number): Promise<void> {
     if (this.pendingDrawnCard) {
-      throw new ReadingFlowError('BUSY', '请先完成当前牌的落位。')
+      throw new ReadingFlowError('BUSY', COPY.errors.busyPlacement)
     }
     await this.prepareRandom(1)
     const next = this.transition({ type: 'CARD_SELECTED', deckIndex })
     const selected = next.drawnCards[next.drawnCards.length - 1]
     if (!selected) {
-      throw new ReadingFlowError('INVALID_EVENT', '抽牌后没有得到有效的卡牌事实。')
+      throw new ReadingFlowError('INVALID_EVENT', COPY.errors.noCardFact)
     }
 
     // 选中的牌在落位事件前只是流程投影，不写入稳定 session。
@@ -256,7 +257,7 @@ export class ReadingFlow {
   private finishPlacement(positionId: SpreadPositionId): void {
     if (!this.pendingDrawnCard) return
     if (this.pendingDrawnCard.positionId !== positionId) {
-      throw new ReadingFlowError('INVALID_EVENT', '落位事件与当前待落位牌不一致。')
+      throw new ReadingFlowError('INVALID_EVENT', COPY.errors.placementMismatch)
     }
 
     const next = this.transition({
@@ -285,7 +286,7 @@ export class ReadingFlow {
     } catch (error) {
       throw new ReadingFlowError(
         'INTERPRETATION_FAILED',
-        `本地规则解读暂时无法完成：${errorMessage(error, '请稍后重试。')}`,
+        COPY.errors.ruleInterpretation(errorMessage(error, COPY.errors.causeUnknown)),
       )
     }
 

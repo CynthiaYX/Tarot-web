@@ -21,6 +21,7 @@ import {
 } from '@/features/reading/routes'
 import { normalizeQuestionText } from '@/features/reading/question-safety'
 import { useReadingStore } from '@/stores/reading'
+import { COPY } from '@/content/copy'
 import type { ReadingPhase, ReadingSession } from '@/domain/tarot'
 
 /**
@@ -50,7 +51,7 @@ const currentPhase = computed<ReadingPhase | null>(
   () => displaySession.value?.phase ?? null,
 )
 const phaseLabel = computed(() =>
-  currentPhase.value ? READING_PHASE_LABELS[currentPhase.value] : '暂无牌局',
+  currentPhase.value ? READING_PHASE_LABELS[currentPhase.value] : COPY.reading.noSession,
 )
 const hasFlow = computed(() => flowSnapshot.value !== null)
 const questionSummary = computed(() => {
@@ -93,16 +94,7 @@ const cardAssets = useCardAssets({
 const { assetsByCardId } = cardAssets
 
 const stageDescription: Readonly<Record<ReadingPhase, string>> = {
-  question: '先确认这次探索的问题。',
-  ready: '准备好后开始洗牌。每一步确认后才会写入活动牌局。',
-  shuffling: '牌序已经确定，等待洗牌表现完成。',
-  cutting: '拖动切点，确认后牌组才会按真实切点旋转。',
-  spreading: '牌阵正在展开，请稍候。',
-  selecting: '从牌背中选择三张牌，抽牌顺序会对应三个牌位。',
-  placed: '三张牌已经落位，准备按顺序翻开。',
-  revealing: '只翻开当前高亮的下一张牌，不跳过牌位顺序。',
-  interpreting: '正在使用本地规则生成结构化解读。',
-  completed: '解读已完成。',
+  ...COPY.reading.stage,
 }
 
 const currentStageDescription = computed(() =>
@@ -116,7 +108,7 @@ function syncFlowSnapshot(): void {
 function goTo(path: string, message: string | null = null): void {
   routeMessage.value = message
   void router.push(path).catch(() => {
-    routeMessage.value = '页面暂时无法打开，请从首页继续。'
+    routeMessage.value = COPY.reading.errors.pageOpen
   })
 }
 
@@ -143,7 +135,7 @@ function createFlowForSession(): void {
       onCompleted: () => {
         syncFlowSnapshot()
         void router.replace(READING_ROUTES.result).catch(() => {
-          routeMessage.value = '解读已保存，可从首页继续查看结果。'
+          routeMessage.value = COPY.reading.errors.interpretSaved
         })
       },
     })
@@ -153,7 +145,7 @@ function createFlowForSession(): void {
   } catch {
     flow = null
     flowSnapshot.value = null
-    runtimeMessage.value = '当前浏览器环境暂时无法初始化随机功能，请刷新页面后重试。'
+    runtimeMessage.value = COPY.errors.randomUnavailable
   }
 }
 
@@ -250,7 +242,7 @@ onBeforeUnmount(() => {
         class="content"
       >
         <div class="page-heading">
-          <span class="eyebrow">STEP 02 · READING FLOW</span>
+          <span class="eyebrow">{{ COPY.reading.eyebrow }}</span>
           <h1
             class="title"
             data-testid="reading-phase"
@@ -266,7 +258,7 @@ onBeforeUnmount(() => {
         />
 
         <div class="question-card">
-          <span class="card-label">本次探索</span>
+          <span class="card-label">{{ COPY.reading.questionLabel }}</span>
           <p class="question-copy">{{ questionSummary }}</p>
         </div>
 
@@ -275,7 +267,7 @@ onBeforeUnmount(() => {
           class="random-notice"
           data-testid="random-mode-notice"
         >
-          安全随机源不可用，已使用兼容随机源。
+          {{ COPY.reading.randomDegraded }}
         </p>
 
         <TarotDeck
@@ -301,32 +293,32 @@ onBeforeUnmount(() => {
             :disabled="flowSnapshot?.busy"
             @click="startShuffle"
           >
-            开始洗牌
+            {{ COPY.reading.controls.startShuffle }}
           </button>
 
           <template v-else-if="currentPhase === 'cutting'">
-            <p class="control-hint">切牌确认后会进入铺牌，仍可重新洗牌。</p>
+            <p class="control-hint">{{ COPY.reading.controls.cuttingHint }}</p>
             <button
               type="button"
               class="secondary-button"
               :disabled="flowSnapshot?.busy"
               @click="requestReshuffle"
             >
-              重新洗牌
+              {{ COPY.reading.controls.reshuffle }}
             </button>
           </template>
 
           <template v-else-if="currentPhase === 'spreading'">
-            <p class="control-hint">铺牌完成后即可从横向牌堆中选择。</p>
+            <p class="control-hint">{{ COPY.reading.controls.spreadingHint }}</p>
           </template>
 
           <template v-else-if="currentPhase === 'selecting'">
-            <p class="control-hint">已选择 {{ selectedCount }}/3 张</p>
-            <p class="control-subhint">第三张牌会在落位完成后写入稳定牌局。</p>
+            <p class="control-hint">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
+            <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
           </template>
 
           <template v-else-if="currentPhase === 'interpreting'">
-            <p class="control-hint">不会生成空结果，解读失败时牌局会保留。</p>
+            <p class="control-hint">{{ COPY.reading.controls.interpretingHint }}</p>
             <button
               type="button"
               class="secondary-button"
@@ -334,7 +326,7 @@ onBeforeUnmount(() => {
               data-testid="retry-interpretation"
               @click="retryInterpretation"
             >
-              重新生成解读
+              {{ COPY.reading.controls.retryInterpretation }}
             </button>
           </template>
 
@@ -353,7 +345,7 @@ onBeforeUnmount(() => {
             :disabled="flowSnapshot?.busy"
             @click="retryStartReveal"
           >
-            重试进入翻牌
+            {{ COPY.reading.controls.retryReveal }}
           </button>
           <button
             v-if="flowSnapshot?.errorMessage && (currentPhase === 'shuffling' || currentPhase === 'spreading')"
@@ -362,7 +354,7 @@ onBeforeUnmount(() => {
             data-testid="retry-current-animation"
             @click="retryCurrentAnimation"
           >
-            重试当前步骤
+            {{ COPY.reading.controls.retryAnimation }}
           </button>
         </div>
 
@@ -372,7 +364,7 @@ onBeforeUnmount(() => {
           class="text-button"
           @click="goQuestion"
         >
-          返回问题页
+          {{ COPY.reading.controls.backToQuestion }}
         </button>
       </div>
 
@@ -382,16 +374,16 @@ onBeforeUnmount(() => {
         data-testid="reading-empty"
       >
         <div class="page-heading">
-          <span class="eyebrow">STEP 02 · READING FLOW</span>
-          <h1 class="title">牌局</h1>
-          <p class="subtitle">当前没有可以继续的活动牌局。</p>
+          <span class="eyebrow">{{ COPY.reading.eyebrow }}</span>
+          <h1 class="title">{{ COPY.reading.emptyTitle }}</h1>
+          <p class="subtitle">{{ COPY.reading.empty }}</p>
         </div>
         <button
           type="button"
           class="primary-button"
           @click="goHome"
         >
-          返回首页
+          {{ COPY.common.backHome }}
         </button>
       </div>
     </div>
@@ -402,7 +394,7 @@ onBeforeUnmount(() => {
     >
       <div class="control-panel">
         <p class="control-hint">
-          请点击“{{ nextRevealLabel }}”牌位完成下一次翻牌。
+          {{ COPY.reading.controls.revealHint(nextRevealLabel) }}
         </p>
         <p
           v-if="errorMessage"
@@ -452,7 +444,7 @@ onBeforeUnmount(() => {
 .content,
 .reveal-footer {
   width: 100%;
-  max-width: rpx(760);
+  max-width: 720px;
   box-sizing: border-box;
   margin: 0 auto;
 }
@@ -608,5 +600,26 @@ onBeforeUnmount(() => {
 .secondary-button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+@media (min-width: 1024px) {
+  .content {
+    max-width: 1040px;
+    padding: rpx(38) var(--page-gutter) rpx(52);
+  }
+
+  .page-revealing .content {
+    padding-bottom: rpx(24);
+  }
+
+  .reveal-footer {
+    max-width: 1040px;
+    padding: rpx(16) var(--page-gutter) rpx(24);
+    padding-bottom: calc(rpx(24) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .question-card {
+    max-width: 760px;
+  }
 }
 </style>

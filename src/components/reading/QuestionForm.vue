@@ -9,6 +9,7 @@ import {
   normalizeQuestionText,
   type QuestionSafetyAssessment,
 } from '@/features/reading/question-safety'
+import { COPY } from '@/content/copy'
 
 /**
  * 问题表单：把参考实现的 uni-app 标签改写为原生 HTML。
@@ -92,125 +93,127 @@ function submit(): void {
   >
     <section
       v-if="$slots.heading"
-      class="form-block"
+      class="form-block question-form__heading"
     >
       <slot name="heading" />
     </section>
     <section
       v-if="$slots.guidance"
-      class="form-block"
+      class="form-block question-form__guidance"
     >
       <slot name="guidance" />
     </section>
 
-    <section
-      class="form-block"
-      aria-labelledby="question-category-label"
-    >
-      <p
-        id="question-category-label"
-        class="section-label"
-      >
-        你想从哪个方向开始？
-      </p>
-      <div
-        class="category-grid"
-        role="group"
+    <div class="question-form__fields">
+      <section
+        class="form-block"
         aria-labelledby="question-category-label"
       >
-        <button
-          v-for="option in QUESTION_CATEGORY_OPTIONS"
-          :key="option.value"
-          type="button"
-          class="category-option"
-          :class="{ selected: category === option.value }"
-          :data-testid="`question-category-${option.value}`"
-          :aria-pressed="category === option.value"
-          :disabled="disabled"
-          @click="chooseCategory(option.value)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-    </section>
-
-    <section class="form-block">
-      <div class="question-label-row">
-        <label
+        <p
+          id="question-category-label"
           class="section-label"
-          for="question-input"
-        >写下此刻想探索的问题</label>
-        <span class="character-count">{{ normalizedTextLength }}/{{ QUESTION_MAX_LENGTH }}</span>
-      </div>
-      <textarea
-        id="question-input"
-        class="question-input"
-        data-testid="question-input"
-        :value="text"
-        :maxlength="QUESTION_MAX_LENGTH"
-        :disabled="disabled"
-        :aria-invalid="Boolean(errorMessage)"
-        :aria-describedby="errorMessage ? 'question-form-error' : undefined"
-        rows="4"
-        placeholder="例如：我可以怎样整理最近的选择？"
-        @input="updateText"
-      />
-    </section>
-
-    <section
-      class="form-block example-list"
-      aria-labelledby="question-example-label"
-    >
-      <p
-        id="question-example-label"
-        class="hint-label"
-      >
-        可以从这些问题开始
-      </p>
-      <button
-        v-for="option in exampleOptions"
-        :key="`${option.value}-example`"
-        type="button"
-        class="example-button"
-        :data-testid="`question-example-${option.value}`"
-        :disabled="disabled"
-        @click="chooseExample(option.example)"
-      >
-        {{ option.example }}
-      </button>
-    </section>
-
-    <section class="form-block form-actions">
-      <slot name="notices" />
-      <div
-        v-if="errorMessage"
-        id="question-form-error"
-        class="form-message error-message"
-        role="alert"
-        aria-live="polite"
-      >
-        <p class="error-text">{{ errorMessage }}</p>
-        <button
-          v-if="suggestedQuestion"
-          type="button"
-          class="suggestion-button"
-          data-testid="question-suggestion"
-          :disabled="disabled"
-          @click="chooseSuggestion"
         >
-          可以改为：{{ suggestedQuestion }}
-        </button>
-      </div>
+          {{ COPY.question.categoryPrompt }}
+        </p>
+        <div
+          class="category-grid"
+          role="group"
+          aria-labelledby="question-category-label"
+        >
+          <button
+            v-for="option in QUESTION_CATEGORY_OPTIONS"
+            :key="option.value"
+            type="button"
+            class="category-option"
+            :class="{ selected: category === option.value }"
+            :data-testid="`question-category-${option.value}`"
+            :aria-pressed="category === option.value"
+            :disabled="disabled"
+            @click="chooseCategory(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </section>
 
-      <button
-        class="primary-button submit-button"
-        type="submit"
-        data-testid="question-submit"
-        :disabled="disabled"
+      <section class="form-block">
+        <div class="question-label-row">
+          <label
+            class="section-label"
+            for="question-input"
+          >{{ COPY.question.questionLabel }}</label>
+          <span class="character-count">{{ normalizedTextLength }}/{{ QUESTION_MAX_LENGTH }}</span>
+        </div>
+        <textarea
+          id="question-input"
+          class="question-input"
+          data-testid="question-input"
+          :value="text"
+          :maxlength="QUESTION_MAX_LENGTH"
+          :disabled="disabled"
+          :aria-invalid="Boolean(errorMessage)"
+          :aria-describedby="errorMessage ? 'question-form-error' : undefined"
+          rows="4"
+          :placeholder="COPY.question.questionPlaceholder"
+          @input="updateText"
+        />
+      </section>
+
+      <section
+        class="form-block example-list"
+        aria-labelledby="question-example-label"
       >
-        {{ disabled ? '正在保存…' : '开始探索' }}
-      </button>
-    </section>
+        <p
+          id="question-example-label"
+          class="hint-label"
+        >
+          {{ COPY.question.examplePrompt }}
+        </p>
+        <button
+          v-for="option in exampleOptions"
+          :key="`${option.value}-example`"
+          type="button"
+          class="example-button"
+          :data-testid="`question-example-${option.value}`"
+          :disabled="disabled"
+          @click="chooseExample(option.example)"
+        >
+          {{ option.example }}
+        </button>
+      </section>
+
+      <section class="form-block form-actions">
+        <slot name="notices" />
+        <div
+          v-if="errorMessage"
+          id="question-form-error"
+          class="form-message error-message"
+          role="alert"
+          aria-live="polite"
+        >
+          <p class="error-text">{{ errorMessage }}</p>
+          <button
+            v-if="suggestedQuestion"
+            type="button"
+            class="suggestion-button"
+            data-testid="question-suggestion"
+            :disabled="disabled"
+            @click="chooseSuggestion"
+          >
+            {{ COPY.question.suggestionPrefix }}{{ suggestedQuestion }}
+          </button>
+        </div>
+
+        <button
+          class="primary-button submit-button"
+          type="submit"
+          data-testid="question-submit"
+          :disabled="disabled"
+        >
+          {{ disabled ? COPY.question.submitting : COPY.question.submit }}
+        </button>
+      </section>
+    </div>
   </form>
 </template>
 
@@ -222,7 +225,7 @@ function submit(): void {
   flex-direction: column;
   gap: rpx(24);
   width: 100%;
-  max-width: rpx(720);
+  max-width: 560px;
   box-sizing: border-box;
   margin: 0 auto;
   padding: 0 0 calc(rpx(24) + env(safe-area-inset-bottom, 0px));
@@ -230,6 +233,13 @@ function submit(): void {
 
 .form-block {
   flex-shrink: 0;
+}
+
+.question-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: rpx(24);
+  min-width: 0;
 }
 
 .form-actions {
@@ -265,7 +275,7 @@ function submit(): void {
   margin: 0;
   padding: rpx(14) 0;
   border: 1px solid var(--color-border);
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   background: rgba(33, 22, 44, 0.8);
   color: var(--color-text-muted);
   font: inherit;
@@ -347,7 +357,7 @@ function submit(): void {
   margin-top: rpx(8);
   padding: rpx(10) rpx(20);
   border: 1px solid var(--color-border);
-  border-radius: 999rpx;
+  border-radius: var(--radius-pill);
   background: rgba(33, 22, 44, 0.8);
   color: var(--color-text-muted);
   font: inherit;
@@ -427,6 +437,33 @@ function submit(): void {
   &:focus-visible {
     outline: 2px solid var(--color-text);
     outline-offset: 2px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .question-form {
+    display: grid;
+    grid-template-columns: minmax(0, 560px) minmax(280px, 1fr);
+    column-gap: var(--space-xl);
+    align-items: start;
+    max-width: none;
+    padding-bottom: 0;
+  }
+
+  .question-form__heading {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+
+  .question-form__fields {
+    grid-row: 2;
+    grid-column: 1;
+  }
+
+  .question-form__guidance {
+    grid-row: 2;
+    grid-column: 2;
+    min-width: 0;
   }
 }
 </style>

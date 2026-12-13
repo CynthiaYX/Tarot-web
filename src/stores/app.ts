@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
+import { COPY } from '@/content/copy'
 
-const applicationName = import.meta.env.VITE_APP_NAME || '塔罗自我探索'
+const applicationName = import.meta.env.VITE_APP_NAME || COPY.common.appName
 
 export const useAppStore = defineStore('app', {
   state: () => ({

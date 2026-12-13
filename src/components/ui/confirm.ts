@@ -12,6 +12,7 @@
  *   3. **不抢 Toast 的位**：这里不管焦点，焦点锁定由 `ConfirmDialog.vue` 自己做。
  */
 import { readonly, shallowRef, type Ref } from 'vue'
+import { COPY } from '@/content/copy'
 
 export interface ConfirmOptions {
   readonly title: string
@@ -67,8 +68,8 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
       id,
       title: options.title,
       content: options.content ?? null,
-      confirmText: options.confirmText ?? '确定',
-      cancelText: options.cancelText ?? '取消',
+      confirmText: options.confirmText ?? COPY.common.confirm,
+      cancelText: options.cancelText ?? COPY.common.cancel,
     }
   })
 }

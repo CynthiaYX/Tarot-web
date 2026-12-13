@@ -20,6 +20,7 @@ import {
   InvalidActiveSessionSnapshotError,
   type ActiveSessionRepository,
 } from '@/adapters/storage/active-session'
+import { COPY } from '@/content/copy'
 
 export type ResourceAvailabilityStatus = 'unknown' | 'ready' | 'degraded'
 
@@ -98,7 +99,7 @@ export const useReadingStore = defineStore('reading', () => {
 
   function setStorageFailure(error: unknown): void {
     recoveryStatus.value = 'storage-failed'
-    recoveryMessage.value = errorMessage(error, '本地存储暂时不可用，请稍后重试。')
+    recoveryMessage.value = errorMessage(error, COPY.errors.storageUnavailable)
   }
 
   function resetResourceAvailability(): void {
@@ -145,7 +146,7 @@ export const useReadingStore = defineStore('reading', () => {
         session.value = null
         resetResourceAvailability()
         recoveryStatus.value = 'invalid-cleared'
-        recoveryMessage.value = '上次活动牌局快照已损坏，已安全清除，请重新开始。'
+        recoveryMessage.value = COPY.errors.snapshotCorrupted
         return null
       }
 
@@ -180,7 +181,7 @@ export const useReadingStore = defineStore('reading', () => {
 
     if (recovered.interpretationPending) {
       recoveryStatus.value = 'interpretation-pending'
-      recoveryMessage.value = '活动牌局等待本地规则引擎重新生成解读。'
+      recoveryMessage.value = COPY.errors.interpretationPending
     } else {
       recoveryStatus.value = 'restored'
       recoveryMessage.value = null

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CardId, Orientation } from '@/domain/tarot'
 import type { CardAssetState } from '@/features/reading/view-runtime'
+import { COPY } from '@/content/copy'
 
 interface CardAssetViewProps {
   readonly cardId: CardId
@@ -16,14 +17,14 @@ const emit = defineEmits<{
 }>()
 
 function orientationLabel(orientation: Orientation): string {
-  return orientation === 'upright' ? '正位' : '逆位'
+  return orientation === 'upright' ? COPY.cardAsset.upright : COPY.cardAsset.reversed
 }
 
 function statusLabel(asset: CardAssetState): string {
-  if (asset.status === 'loading') return '牌面加载中…'
+  if (asset.status === 'loading') return COPY.cardAsset.loading
   if (asset.status === 'ready') return ''
-  if (asset.failureReason === 'unconfigured') return '开发占位牌面'
-  return '牌面暂不可用'
+  if (asset.failureReason === 'unconfigured') return COPY.cardAsset.unconfigured
+  return COPY.cardAsset.unavailable
 }
 </script>
 
@@ -61,7 +62,7 @@ function statusLabel(asset: CardAssetState): string {
         data-testid="asset-retry"
         @click.stop="emit('retry', props.cardId)"
       >
-        重试牌面
+        {{ COPY.cardAsset.retry }}
       </button>
     </div>
   </div>

@@ -1,43 +1,18 @@
-import type { QuestionCategory } from "@/domain/tarot";
+import type { QuestionCategory } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
 import {
   assessQuestionSafety,
   normalizeQuestionText,
   type QuestionSafetyAssessment,
-} from "./question-safety";
+} from './question-safety'
 
-export const QUESTION_MAX_LENGTH = 200 as const;
+export const QUESTION_MAX_LENGTH = 200 as const
 
 export const QUESTION_CATEGORY_OPTIONS: readonly {
   readonly value: QuestionCategory;
   readonly label: string;
   readonly example: string;
-}[] = [
-  {
-    value: "relationship",
-    label: "关系",
-    example: "我想更清楚地理解这段关系中的感受和边界。",
-  },
-  {
-    value: "career",
-    label: "事业",
-    example: "我可以从哪些方面重新整理近期的工作方向？",
-  },
-  {
-    value: "personal-growth",
-    label: "成长",
-    example: "我最近反复遇到的模式，提醒我观察什么？",
-  },
-  {
-    value: "decision",
-    label: "选择",
-    example: "面对这个选择，我可以怎样梳理自己的优先级？",
-  },
-  {
-    value: "general",
-    label: "综合",
-    example: "此刻我最值得留意的内在需求和下一步是什么？",
-  },
-];
+}[] = COPY.question.categories
 
 export interface QuestionDraftValidation {
   readonly ok: boolean;
@@ -72,7 +47,7 @@ export function validateQuestionDraft(
       category: null,
       normalizedText,
       assessment,
-      error: "请选择一个探索主题。",
+      error: COPY.question.errors.category,
     };
   }
 
@@ -82,7 +57,7 @@ export function validateQuestionDraft(
       category,
       normalizedText,
       assessment,
-      error: "请先写下一个想探索的问题。",
+      error: COPY.question.errors.empty,
     };
   }
 
@@ -92,7 +67,7 @@ export function validateQuestionDraft(
       category,
       normalizedText,
       assessment,
-      error: `问题请控制在 ${QUESTION_MAX_LENGTH} 个字符以内。`,
+      error: COPY.question.errors.tooLong(QUESTION_MAX_LENGTH),
     };
   }
 

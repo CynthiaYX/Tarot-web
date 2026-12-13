@@ -4,11 +4,34 @@
 
 ## 当前状态
 
-**迁移步骤 7 已完成——结果页与规则解牌渲染已落地。** 步骤 1（`4d0a78e`）移植领域层与内容层：`src/domain/tarot`（10 ts + 3 test）、`src/content/tarot`（7 ts + 2 test）与 `src/features/reading` 的 8 个平台无关模块（仅 `routes.ts` 的路径常量改写为 SPA 路径）。步骤 2（`a2a824f`）重写随机、存储、资源三个适配器：`src/adapters`（9 ts + 3 test），平台零 `uni`/`wx` 引用。步骤 3 移植 `src/stores`（2 ts + 2 test）与 `src/features/reading/app-bootstrap.ts`（1 ts + 1 test），并改写 `src/main.ts` 的启动链路。步骤 4 补齐路由表与全局守卫（判定全部委托 `features/reading/routes.ts`，未知路径静默回落首页）、四个视图骨架（占位文案 + `RecoveryNotice` 恢复提示）、自建 `Toast` / `ConfirmDialog`（Promise 化 API，全站单例），`App.vue` 去掉步骤 0 的顶部导航栏以对齐小程序端的入口约束，并新增 `public/favicon.ico` 消除浏览器隐式请求 `/favicon.ico` 的 404。步骤 5 新增 `src/components/reading/QuestionForm.vue`（原生表单、5 个主题、字符计数、3 条示例、错误区与可点击建议问句），重写 `src/views/QuestionView.vue`（复用 `validateQuestionDraft` / `assessQuestionSafety` / `normalizeQuestionText`，提交时按危机 → 高风险 → 第三方隐私 → 未来预测顺序命中即停，无活动牌局走 `commitSession`、有活动牌局走 `replaceSession(..., { confirmed: true })`，成功后 `router.replace('/reading')`，存储与导航失败按契约文案提示），并补齐组件、页面与领域校验测试。步骤 6 实现占卜页：`TarotDeck`（牌列横向滚动、滑杆改 `<input type="range">`、语义事件排程与切牌/落位语义不变）、`DeckCelestialBackground` 与 `HomeOracleVisual` 标签改写，`ReadingView` 注入 `WebCryptoRandomSource` / `commitSession` / `interpretSession` / 牌面重试 / 完成跳转（→ `/result`），三模式动效与 `prefers-reduced-motion` 默认 `reduced`。步骤 7 新增 `src/components/reading/ReadingResultView.vue`（九区块固定顺序、4/5/6 空列表整块隐藏、牌面降级与单张重试、免责声明与内容状态声明原文、版本号连排）并重写 `src/views/ResultView.vue`（问题文本、可注入 `assetAdapter`、重开 → `/question` 与清除 → `/` 两条出口、清局失败与导航失败兜底、非 completed 直链守卫兜底），补 7 条展示组件用例、7 条页面用例与 3 条规则解牌确定性用例；node/组件单测全绿，`type-check` / `lint` / `test` / `build` 质量门通过。
+**迁移步骤 8 已完成——响应式、动效、文案与工程说明收口。**
+
+- 样式单位：新增 `src/styles/rpx.scss` 暴露 `rpx()` 与全局唯一的 `--rpx-unit`（`min(100vw / 750, 0.64px)`），`mixins.scss` 只做转发；四个页面、牌组件、结果组件里的裸 `rpx` 全部改写为 `rpx()`，`tokens.scss` 的间距、圆角、阴影改为 `rpx()`，并新增 `--radius-pill` / `--page-gutter`。全局 `box-sizing`、`touch-action: manipulation`、`-webkit-tap-highlight-color`、焦点可见性与安全区变量在 `main.scss` 收口。
+- 响应式：`<768px` 单列（内容随视口缩放，480px 后 rpx 封顶）；`768–1023px` 单列居中（首页/结果/读牌 max 720px，问题页 max 560px）；`≥1024px` 首页双栏、问题页表单/指引双栏、读牌 1040px 外层与 960px 舞台（约 14 张牌）、结果页 1.1fr/0.9fr 双栏且右栏 sticky 内部滚动。参考实现唯一的 `@media (max-height: 700px)` 保留在首页，矮屏优先露出「开始探索」。桌面布局以 00 §3.10 为准；01 §10.3 的舞台 960px/结果页左右对调描述与之冲突，按 00 执行。
+- 动效：`full` / `reduced` / `off` 三模式沿用步骤 6 的 `use-animation-mode` 与 `animation.ts`；`prefers-reduced-motion` 的浏览器绑定在 `main.ts` 仍为默认 `reduced`，三模式均有组件/动画单测。
+- 文案：新增 `src/content/copy.ts` 作为业务文档 §11 用户可见固定文案的唯一来源（`COPY.common/home/question/reading/result/cardAsset/deck/phases/errors/safety`），免责声明继续从 `metadata.ts` re-export；页面、牌组件、错误提示与三个服务（Toast/Confirm/路由守卫）不再散落中文常量。开发环境的“随机源不可用”统一为刷新页面或更换浏览器。
+- 验收：新增 `e2e/responsive.spec.ts`，在 390×844、768×1024、1280×800、1920×1080 四视口检查首页/问题/读牌/结果四页 `scrollWidth <= clientWidth + 1`，断言桌面双栏方位，并输出 `test-results/step8/*.png`；`PLAYWRIGHT_CHANNEL` 可透传本机 Edge/Chrome（无 Playwright 自带 Chromium 时用 `PLAYWRIGHT_CHANNEL=msedge`）。
+
+步骤 1–7 的迁移基础保持不变：领域/内容层原样移植，三个适配器零平台引用，启动链路仍是一次冷启动只读一次活动槽；详见各提交与 `docs/`。
 
 启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫因此总能读到已恢复的 session。
 
-下一步按迁移计划的「步骤 8」做响应式、动效与文案收口：`rpx()` 函数与 331 处 rpx 全量改写、四页面断点重排、文案常量集中，并重写本文件的开发/测试/构建/部署说明；随后进入步骤 9 的全量回归与发布验收。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+下一步进入迁移计划「步骤 9」：全量回归、Cloudflare 部署与发布验收。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+
+## 开发与验证
+
+```bash
+npm ci                    # Node 22.19+/24/26；Node 25 被排除
+npm run dev               # Vite @ http://127.0.0.1:5173
+npm run type-check        # 应用 + 构建配置 + E2E 三个 tsconfig
+npm run lint              # ESLint（依赖方向与全局限制规则）
+npm run test              # node 单测 + happy-dom 组件测试
+npm run test:e2e          # Playwright；首次需 npx playwright install chromium
+PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 本机无 Playwright 浏览器时的 Edge 回退
+npm run build             # 类型检查 + vite build → dist/
+```
+
+E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；截图落在 `test-results/step8/`，详细断言见 `e2e/responsive.spec.ts`。
 
 ## 文档
 
@@ -51,7 +74,7 @@ npm run deploy         # wrangler deploy
 
 生产地址：**待首次部署后回填**（默认域形如 `https://tarot-web.<account-subdomain>.workers.dev`，建议绑定自有域，理由见部署文档第 12 章）。
 
-## 仓库结构（规划）
+## 仓库结构
 
 ```
 docs/                 四份文档（本仓库当前唯一实质内容）
@@ -61,12 +84,13 @@ src/
   features/reading/   流程编排、规则解牌、问题安全、路由判定（同上）
   stores/             Pinia：reading / app
   adapters/           平台端口实现：random(WebCrypto) / storage(localStorage) / assets(Image)
-  components/         6 个展示组件；ui/ 为全局 Toast / ConfirmDialog / RecoveryNotice
+  content/copy.ts     用户可见固定文案唯一来源（业务文档 §11）
+  components/         展示组件；ui/ 为全局 Toast / ConfirmDialog / RecoveryNotice
   views/              4 个页面视图
   router/             路由表与守卫胶水
-  styles/             设计令牌与全局样式
+  styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
-e2e/                  Playwright 三条链路（跑在 wrangler dev 上）
+e2e/                  Playwright 四视口响应式验收（跑在 wrangler dev 上）
 scripts/              产物扫描 audit-web-artifacts.mjs
 public/               静态资源（含 _headers、favicon.ico 与占位牌面）
 tsconfig.json         应用代码（含 .vue）

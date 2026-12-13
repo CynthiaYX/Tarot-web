@@ -7,6 +7,7 @@ import { createSessionFromQuestion } from '@/features/reading/session-factory'
 import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import { COPY, TAROT_DISCLAIMER } from '@/content/copy'
 import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
 
 /**
@@ -54,7 +55,7 @@ function updateText(value: string): void {
 }
 
 function showNavigationError(): void {
-  errorMessage.value = '牌局已保存，但页面暂时无法打开，请从首页继续。'
+  errorMessage.value = COPY.question.errors.navigation
 }
 
 async function submit(): Promise<void> {
@@ -90,8 +91,8 @@ async function submit(): Promise<void> {
   } catch (error) {
     errorMessage.value =
       error instanceof Error && error.message
-        ? '本地存储暂时不可用，请稍后重试。'
-        : '牌局暂时无法保存，请稍后重试。'
+        ? COPY.question.errors.storage
+        : COPY.question.errors.save
   } finally {
     isSubmitting.value = false
   }
@@ -112,17 +113,18 @@ async function submit(): Promise<void> {
     >
       <template #heading>
         <header class="question-page__heading">
-          <p class="question-page__eyebrow">STEP 01 · QUESTION</p>
-          <h1 class="question-page__title">先把问题交还给自己</h1>
+          <p class="question-page__eyebrow">{{ COPY.question.eyebrow }}</p>
+          <h1 class="question-page__title">{{ COPY.question.title }}</h1>
         </header>
       </template>
 
       <template #guidance>
         <aside class="question-page__boundary">
-          <p class="question-page__boundary-title">一次面向自己的观察</p>
+          <p class="question-page__boundary-title">{{ COPY.question.boundaryTitle }}</p>
           <p class="question-page__boundary-copy">
-            一个清楚、属于自己的问题，会让接下来的牌面更像一面整理思路的镜子。
+            {{ COPY.question.boundaryCopy }}
           </p>
+          <p class="question-page__disclaimer">{{ TAROT_DISCLAIMER }}</p>
         </aside>
       </template>
 
@@ -145,7 +147,10 @@ async function submit(): Promise<void> {
 .question-page {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
   padding: var(--space-xl) 0 var(--space-lg);
 }
 
@@ -190,5 +195,25 @@ async function submit(): Promise<void> {
   color: var(--color-text-muted);
   font-size: rpx(23);
   line-height: 1.7;
+}
+
+.question-page__disclaimer {
+  margin: rpx(12) 0 0;
+  color: var(--color-text-muted);
+  font-size: rpx(20);
+  line-height: 1.65;
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .question-page {
+    max-width: 560px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .question-page {
+    max-width: 1200px;
+    padding-inline: var(--page-gutter);
+  }
 }
 </style>

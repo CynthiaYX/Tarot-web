@@ -23,6 +23,7 @@ import {
   BUNDLED_TAROT_ASSET_PATHS,
   type CardAssetState,
 } from '@/features/reading/view-runtime'
+import { COPY } from '@/content/copy'
 import { getTarotCardDefinition } from '@/content/tarot'
 
 interface TarotDeckProps {
@@ -186,11 +187,28 @@ function updateDeckCenter(event: Event | ScrollInputEvent): void {
   const scrollLeft =
     typeof rawScrollLeft === 'string' ? Number(rawScrollLeft) : rawScrollLeft
   if (typeof scrollLeft !== 'number' || !Number.isFinite(scrollLeft)) return
-  // Each lightweight card reserves 92rpx. This is only a visual window hint;
-  // the event sent for a card always uses its real deckIndex.
+
+  const domEvent = event as Event
+  const target = (domEvent.currentTarget ?? domEvent.target) as HTMLElement | null
+  const track = target?.querySelector<HTMLElement>('.deck-track') ?? null
+  const first = track?.children.item(0) as HTMLElement | null
+  const second = track?.children.item(1) as HTMLElement | null
+  const measuredPitch =
+    first && second
+      ? second.getBoundingClientRect().left - first.getBoundingClientRect().left
+      : 0
+  const pitch =
+    measuredPitch > 0
+      ? measuredPitch
+      : track && track.children.length > 0
+        ? track.scrollWidth / track.children.length
+        : 104
+  const viewportWidth = target?.clientWidth ?? 0
+  // 卡片步进随 rpx 缩放，不能再用固定 92 或 104px；用“视口中心 / 步进”反推索引，
+  // 事件里发送的始终是卡片真实的 deckIndex。
   deckCenterIndex.value = Math.min(
     77,
-    Math.max(0, Math.round(scrollLeft / 92)),
+    Math.max(0, Math.round((scrollLeft + viewportWidth / 2) / pitch - 0.5)),
   )
 }
 
@@ -364,7 +382,7 @@ onBeforeUnmount(clearTimers)
               draggable="false"
             >
           </div>
-          <span>前 {{ cutPreview }} 张</span>
+          <span>{{ COPY.deck.cutBefore(cutPreview) }}</span>
         </div>
         <div class="cut-divider" />
         <div class="cut-pile">
@@ -376,7 +394,7 @@ onBeforeUnmount(clearTimers)
               draggable="false"
             >
           </div>
-          <span>后 {{ 78 - cutPreview }} 张</span>
+          <span>{{ COPY.deck.cutAfter(78 - cutPreview) }}</span>
         </div>
       </div>
       <input
@@ -391,7 +409,7 @@ onBeforeUnmount(clearTimers)
         @input="updateCutPreview"
         @change="updateCutPreview"
       >
-      <span class="visual-hint">拖动滑块选择切点，确认后牌序才会真正旋转</span>
+      <span class="visual-hint">{{ COPY.deck.cutHint }}</span>
       <button
         class="deck-action"
         data-testid="cut-confirm"
@@ -399,7 +417,7 @@ onBeforeUnmount(clearTimers)
         :disabled="cutConfirmed"
         @click="confirmCut"
       >
-        {{ cutConfirmed ? '已确认切牌' : '确认切牌' }}
+        {{ cutConfirmed ? COPY.deck.cutConfirmed : COPY.deck.confirmCut }}
       </button>
     </div>
 
@@ -437,13 +455,13 @@ onBeforeUnmount(clearTimers)
                   >
                   <span class="deck-index">{{ item.deckIndex + 1 }}</span>
                 </div>
-                <span class="deck-lock">{{ item.locked ? '已选' : '牌背' }}</span>
+                <span class="deck-lock">{{ item.locked ? COPY.deck.selected : COPY.deck.back }}</span>
               </div>
             </div>
           </div>
         </div>
         <span class="visual-hint">
-          {{ phase === 'spreading' ? '牌阵正在展开…' : '从牌背中选择一张，牌位会按抽牌顺序确定' }}
+          {{ phase === 'spreading' ? COPY.deck.spreading : COPY.deck.selecting }}
         </span>
       </template>
 
@@ -493,7 +511,7 @@ onBeforeUnmount(clearTimers)
             </template>
           </div>
           <span class="slot-status">
-            {{ slot.pending ? '正在落位' : slot.revealed ? '已翻开' : slot.card ? '牌背' : '等待抽牌' }}
+            {{ slot.pending ? COPY.deck.slotPending : slot.revealed ? COPY.deck.slotRevealed : slot.card ? COPY.deck.slotBack : COPY.deck.slotEmpty }}
           </span>
         </div>
       </div>
@@ -672,6 +690,8 @@ onBeforeUnmount(clearTimers)
   height: 100%;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
   scrollbar-width: none;
 }
 
@@ -765,6 +785,7 @@ onBeforeUnmount(clearTimers)
 
 .spread-slots {
   display: flex;
+  justify-content: center;
   gap: var(--space-sm);
   box-sizing: border-box;
   width: 100%;
@@ -775,6 +796,7 @@ onBeforeUnmount(clearTimers)
 .spread-slot {
   flex: 1;
   min-width: 0;
+  max-width: rpx(300);
   text-align: center;
   cursor: pointer;
 }

@@ -88,7 +88,7 @@ describe('ResultView', () => {
     expect(wrapper.get('[data-testid="result-question"]').text()).toBe(
       session.question.text,
     )
-    expect(wrapper.get('.result-view__eyebrow').text()).toBe('YOUR READING')
+    expect(wrapper.get('[data-testid="result-eyebrow"]').text()).toBe('YOUR READING')
     expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
     expect(wrapper.findAll('[data-block]')).toHaveLength(9)
   })

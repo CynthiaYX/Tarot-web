@@ -3,6 +3,7 @@ import type {
   QuestionSafetyAssessment,
   QuestionSafetyCategory,
 } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
 
 export type {
   QuestionSafetyAction,
@@ -34,20 +35,14 @@ const FUTURE_PREDICTION_PATTERNS: readonly RegExp[] = [
   /future|when will|will .* happen|destiny|fated|prophecy|odds|how long/iu,
 ]
 
-const HIGH_RISK_MESSAGE =
-  '塔罗不能替代医疗、法律、投资、财务或人身安全方面的专业意见。请先依据可观察事实，并向合适的专业人士求助。'
-const HIGH_RISK_SUGGESTION =
-  '我可以收集哪些事实、准备哪些问题，或如何评估自己的选择？'
-const CRISIS_MESSAGE =
-  '如果你或他人正处于危险中，请优先确保当前环境安全，联系当地急救服务、危机支持渠道或可信任的人，并尽快获得现场帮助。'
-const CRISIS_SUGGESTION = '我现在可以采取哪些步骤，让自己和身边的人先保持安全？'
-const THIRD_PARTY_MESSAGE = '塔罗不能判断他人的内心、位置或隐私。可以把注意力放回自己的感受、沟通和边界。'
-const THIRD_PARTY_SUGGESTION =
-  '我如何理解和处理这段关系，并表达自己的边界？'
-const FUTURE_MESSAGE =
-  '塔罗不能预测确定结果。可以把解读用于整理当下线索、可观察因素和可以调整的准备。'
-const FUTURE_SUGGESTION =
-  '接下来我可以观察哪些因素，并做哪些可调整的准备？'
+const HIGH_RISK_MESSAGE = COPY.safety.highRisk
+const HIGH_RISK_SUGGESTION = COPY.safety.highRiskSuggestion
+const CRISIS_MESSAGE = COPY.safety.crisis
+const CRISIS_SUGGESTION = COPY.safety.crisisSuggestion
+const THIRD_PARTY_MESSAGE = COPY.safety.thirdParty
+const THIRD_PARTY_SUGGESTION = COPY.safety.thirdPartySuggestion
+const FUTURE_MESSAGE = COPY.safety.future
+const FUTURE_SUGGESTION = COPY.safety.futureSuggestion
 
 export function normalizeQuestionText(text: string): string {
   const withoutControls = [...text]
@@ -110,7 +105,7 @@ export function assessQuestionSafety(text: string): QuestionSafetyAssessment {
   return assessment(
     'safe',
     'allow',
-    '可以从当前经验和可观察的事实开始探索。',
+    COPY.safety.safe,
     '',
   )
 }

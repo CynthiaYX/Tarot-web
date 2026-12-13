@@ -1,5 +1,6 @@
-// 颜色令牌：从参考实现 src/styles/tokens.scss 原样搬入，只把 SCSS 变量改成 CSS 自定义属性。
-// 步骤 8 会把尺寸令牌换成响应式单位；本步先给骨架能用的最小集合。
+// 颜色令牌：从参考实现 src/styles/tokens.scss 搬入，只把 SCSS 变量改成 CSS 自定义属性。
+// 长度令牌按文档 00 §3.10 用 --rpx-unit 表达；375px 下与文档 01 §10.2 的
+// 8/16/32/48/72（rpx）等值，桌面上跟随 --rpx-unit 封顶。
 :root {
   --color-background: #120d18;
   --color-surface: #21162c;
@@ -8,11 +9,18 @@
   --color-text-muted: #c7b8d4;
   --color-accent: #d8b36a;
 
-  --space-sm: 0.5rem;
-  --space-md: 1rem;
-  --space-lg: 1.5rem;
-  --space-xl: 2.25rem;
+  --space-xs: calc(var(--rpx-unit) * 8);
+  --space-sm: calc(var(--rpx-unit) * 16);
+  --space-md: calc(var(--rpx-unit) * 32);
+  --space-lg: calc(var(--rpx-unit) * 48);
+  --space-xl: calc(var(--rpx-unit) * 72);
 
-  --radius-md: 0.75rem;
-  --shadow-card: 0 24px 64px rgba(0, 0, 0, 0.28);
+  --radius-md: calc(var(--rpx-unit) * 24);
+  --radius-pill: 999px;
+  --shadow-card:
+    0 calc(var(--rpx-unit) * 24) calc(var(--rpx-unit) * 64)
+    rgba(0, 0, 0, 0.28);
+
+  // 桌面页面的左右呼吸空间；移动端仍由 App 壳的 24px 负责。
+  --page-gutter: clamp(1rem, 4vw, 2.5rem);
 }
