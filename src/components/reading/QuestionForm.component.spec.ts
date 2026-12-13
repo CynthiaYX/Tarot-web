@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import QuestionForm from './QuestionForm.vue'
+import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
+
+const futureAssessment: QuestionSafetyAssessment = {
+  category: 'future-prediction',
+  action: 'reframe',
+  message: '塔罗不能预测确定结果。',
+  suggestedQuestion: '我可以观察哪些因素？',
+}
+
+describe('QuestionForm', () => {
+  it('keeps slots, controls, notices, errors and submit in reading order', () => {
+    const wrapper = mount(QuestionForm, {
+      props: {
+        category: 'general',
+        text: '',
+        errorMessage: '请先填写问题',
+      },
+      slots: {
+        heading: '<h2>页面标题</h2>',
+        guidance: '<p>提问说明</p>',
+        notices: '<p>当前牌局提醒</p>',
+      },
+    })
+
+    const labels = [
+      '页面标题',
+      '提问说明',
+      '你想从哪个方向开始？',
+      '写下此刻想探索的问题',
+      '可以从这些问题开始',
+      '当前牌局提醒',
+      '请先填写问题',
+      '开始探索',
+    ]
+    const text = wrapper.text()
+    labels.forEach((label, index) => {
+      expect(text).toContain(label)
+      const previous = index > 0 ? labels[index - 1] : undefined
+      if (previous !== undefined) {
+        expect(text.indexOf(label)).toBeGreaterThan(text.indexOf(previous))
+      }
+    })
+  })
+
+  it.each<{ category: QuestionCategory; examples: string[] }>([
+    { category: 'general', examples: ['general', 'relationship', 'career'] },
+    { category: 'relationship', examples: ['relationship', 'career', 'personal-growth'] },
+    { category: 'career', examples: ['career', 'relationship', 'personal-growth'] },
+    { category: 'personal-growth', examples: ['personal-growth', 'relationship', 'career'] },
+    { category: 'decision', examples: ['decision', 'relationship', 'career'] },
+  ])('prioritizes $category in three distinct examples', ({ category, examples }) => {
+    const wrapper = mount(QuestionForm, {
+      props: { category, text: '' },
+    })
+
+    expect(wrapper.findAll('[data-testid^="question-category-"]')).toHaveLength(5)
+    expect(
+      wrapper.findAll('[data-testid^="question-example-"]').map(
+        (button) => button.attributes('data-testid'),
+      ),
+    ).toEqual(examples.map((value) => `question-example-${value}`))
+  })
+
+  it('emits raw input, category changes and one submit event', async () => {
+    const wrapper = mount(QuestionForm, {
+      props: { category: 'general', text: '' },
+    })
+    const input = wrapper.get('[data-testid="question-input"]')
+
+    expect(input.attributes('maxlength')).toBe('200')
+    await wrapper.get('[data-testid="question-category-career"]').trigger('click')
+    await input.setValue('  现在要观察什么？  ')
+    await wrapper.setProps({ text: '  现在要观察什么？  ' })
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('update:category')).toEqual([['career']])
+    expect(wrapper.emitted('update:text')).toEqual([['  现在要观察什么？  ']])
+    expect(wrapper.emitted('submit')).toHaveLength(1)
+    expect(wrapper.text()).toContain('8/200')
+  })
+
+  it('renders a clickable suggestion, examples and the disabled state', async () => {
+    const wrapper = mount(QuestionForm, {
+      props: {
+        category: 'general',
+        text: '已有问题',
+        errorMessage: '请调整问题',
+        safetyAssessment: futureAssessment,
+      },
+    })
+
+    expect(wrapper.get('[data-testid="question-suggestion"]').text()).toContain(
+      '可以改为：我可以观察哪些因素？',
+    )
+    await wrapper.get('[data-testid="question-suggestion"]').trigger('click')
+    await wrapper.get('[data-testid="question-example-career"]').trigger('click')
+
+    expect(wrapper.emitted('update:text')).toEqual([
+      ['我可以观察哪些因素？'],
+      ['我可以从哪些方面重新整理近期的工作方向？'],
+    ])
+    expect(wrapper.emitted('update:category')).toBeUndefined()
+
+    const disabled = mount(QuestionForm, {
+      props: { category: 'general', text: '', disabled: true },
+    })
+    await disabled.get('[data-testid="question-category-career"]').trigger('click')
+    await disabled.get('[data-testid="question-input"]').setValue('不应更新')
+    await disabled.get('[data-testid="question-example-career"]').trigger('click')
+    await disabled.get('form').trigger('submit')
+
+    expect(disabled.get('[data-testid="question-input"]').attributes('disabled')).toBeDefined()
+    expect(disabled.get('[data-testid="question-submit"]').text()).toBe('正在保存…')
+    expect(disabled.emitted('update:category')).toBeUndefined()
+    expect(disabled.emitted('update:text')).toBeUndefined()
+    expect(disabled.emitted('submit')).toBeUndefined()
+  })
+})
