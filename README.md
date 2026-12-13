@@ -4,13 +4,14 @@
 
 ## 当前状态
 
-**迁移步骤 9 本地验收完成——全量回归、三条 E2E 链路、本地生产模拟与部署预演通过；线上发布按用户要求暂缓。**
+**迁移步骤 9 完成线上发布——Cloudflare Workers 静态资产已上线；全量回归、三条 E2E 链路、本地生产模拟、部署预演、生产响应头与境外多节点 HTTP 检查通过。**
 
 - 全量门禁：`lint`、`type-check`、`test`（单测 + 组件）、`test:e2e`、`build`、`audit:artifacts` 全部通过；`deploy:dry` 通过。
 - E2E：新增 `e2e/full-reading.spec.ts`（首页到结果页一条链）、`e2e/reload-restore.spec.ts`（切牌真实刷新、shuffling/spreading 快照恢复）、`e2e/route-guards.spec.ts`（六条直链守卫），与步骤 8 的 `e2e/responsive.spec.ts` 一起跑在 `wrangler dev` 上。
 - 本地生产模拟：`preview:assets` 下 `/`、`/question`、`/reading`、`/result` 均为 `200 text/html` + `Cache-Control: no-cache` + `nosniff`；`/assets/*` 为 `public, max-age=31536000, immutable`；`/static/tarot/*` 为 `max-age=3600`；`/index.html` 为 `307 → /`。
 - 交互坑已固化进用例：选牌后必须等落位提交，pending 期间再点下一张会被 `BUSY` 静默拒绝；最后一张翻完直接跳结果页，不能等该槽位 `is-revealed`。
-- 线上发布未执行：按用户要求暂缓首次 `wrangler deploy`，生产地址与生产域验收待发布后回填。
+- 线上发布：`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`，上传 23 个静态资产，无 Worker 脚本，100% 流量；生产响应头与境外多节点 HTTP 检查见下方「部署」。
+- 已知限制：中国大陆直连 `*.workers.dev` 会被干扰（本机 DNS 污染、访问超时），与部署文档 §12 一致；如需大陆可用，应先绑定自有域并单独验证。
 
 步骤 8 的响应式与样式收口保持不变：
 
@@ -24,7 +25,7 @@
 
 启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫因此总能读到已恢复的 session。
 
-下一步：首次部署与生产域验收（待用户确认）。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+下一步：按部署文档 §12 决定是否绑定自有域并做大陆可达性验证。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
 
 ## 开发与验证
 
@@ -82,9 +83,13 @@ npm run deploy         # wrangler deploy
 
 `npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`，`/assets/*` 才是 `immutable`。
 
-当前部署状态：本地验收与 `deploy:dry` 已完成，首次真实部署**尚未执行**（按用户要求暂缓）。发布后需按迁移计划步骤 9 与部署文档第 14 章逐路径核生产域响应头，并回填生产地址。
+当前部署状态：**已上线**。`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`（23 个静态资产，无 Worker 脚本，100% 流量）。
 
-生产地址：**待首次部署后回填**（默认域形如 `https://tarot-web.<account-subdomain>.workers.dev`，建议绑定自有域，理由见部署文档第 12 章）。
+生产地址：**https://tarot-web.447019859.workers.dev**（默认 `workers.dev` 域；本账号无自有域，未绑定自定义域）。
+
+生产验收：因本机大陆网络无法直连默认域，使用境外节点（api.hackertarget.com / check-host.net）远程核验——`/`、`/question`、`/reading`、`/result` 均 `200 text/html` + `Cache-Control: no-cache` + 安全头；`/assets/index-*.js` 为 `public, max-age=31536000, immutable`；`/static/tarot/card-back.png` 为 `max-age=3600`；`/index.html` 为 `307 → /`；`/assets/does-not-exist.js` 命中 SPA 回退返回 `200 text/html`（`_headers` 通配规则使回退也带 immutable，已知语义）。check-host 伊朗、乌克兰等至少 3 个节点返回 `200`。
+
+回滚：`wrangler deployments list` 查看版本，`wrangler rollback [version-id]` 回滚（详见部署文档 §9/§13）。
 
 ## 仓库结构
 
