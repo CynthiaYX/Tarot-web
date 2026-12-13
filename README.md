@@ -4,7 +4,15 @@
 
 ## 当前状态
 
-**迁移步骤 8 已完成——响应式、动效、文案与工程说明收口。**
+**迁移步骤 9 本地验收完成——全量回归、三条 E2E 链路、本地生产模拟与部署预演通过；线上发布按用户要求暂缓。**
+
+- 全量门禁：`lint`、`type-check`、`test`（单测 + 组件）、`test:e2e`、`build`、`audit:artifacts` 全部通过；`deploy:dry` 通过。
+- E2E：新增 `e2e/full-reading.spec.ts`（首页到结果页一条链）、`e2e/reload-restore.spec.ts`（切牌真实刷新、shuffling/spreading 快照恢复）、`e2e/route-guards.spec.ts`（六条直链守卫），与步骤 8 的 `e2e/responsive.spec.ts` 一起跑在 `wrangler dev` 上。
+- 本地生产模拟：`preview:assets` 下 `/`、`/question`、`/reading`、`/result` 均为 `200 text/html` + `Cache-Control: no-cache` + `nosniff`；`/assets/*` 为 `public, max-age=31536000, immutable`；`/static/tarot/*` 为 `max-age=3600`；`/index.html` 为 `307 → /`。
+- 交互坑已固化进用例：选牌后必须等落位提交，pending 期间再点下一张会被 `BUSY` 静默拒绝；最后一张翻完直接跳结果页，不能等该槽位 `is-revealed`。
+- 线上发布未执行：按用户要求暂缓首次 `wrangler deploy`，生产地址与生产域验收待发布后回填。
+
+步骤 8 的响应式与样式收口保持不变：
 
 - 样式单位：新增 `src/styles/rpx.scss` 暴露 `rpx()` 与全局唯一的 `--rpx-unit`（`min(100vw / 750, 0.64px)`），`mixins.scss` 只做转发；四个页面、牌组件、结果组件里的裸 `rpx` 全部改写为 `rpx()`，`tokens.scss` 的间距、圆角、阴影改为 `rpx()`，并新增 `--radius-pill` / `--page-gutter`。全局 `box-sizing`、`touch-action: manipulation`、`-webkit-tap-highlight-color`、焦点可见性与安全区变量在 `main.scss` 收口。
 - 响应式：`<768px` 单列（内容随视口缩放，480px 后 rpx 封顶）；`768–1023px` 单列居中（首页/结果/读牌 max 720px，问题页 max 560px）；`≥1024px` 首页双栏、问题页表单/指引双栏、读牌 1040px 外层与 960px 舞台（约 14 张牌）、结果页 1.1fr/0.9fr 双栏且右栏 sticky 内部滚动。参考实现唯一的 `@media (max-height: 700px)` 保留在首页，矮屏优先露出「开始探索」。桌面布局以 00 §3.10 为准；01 §10.3 的舞台 960px/结果页左右对调描述与之冲突，按 00 执行。
@@ -16,7 +24,7 @@
 
 启动链路已按架构文档 §7.1 定序：`createApp` → `app.use(pinia)` → `bootstrapReadingStore(useReadingStore(pinia))` → `app.use(router)` → `await router.isReady()` → `mount('#app')`。恢复点唯一且同步，**一次冷启动只读一次活动槽**，且早于路由安装——守卫因此总能读到已恢复的 session。
 
-下一步进入迁移计划「步骤 9」：全量回归、Cloudflare 部署与发布验收。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
+下一步：首次部署与生产域验收（待用户确认）。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
 
 ## 开发与验证
 
@@ -27,11 +35,13 @@ npm run type-check        # 应用 + 构建配置 + E2E 三个 tsconfig
 npm run lint              # ESLint（依赖方向与全局限制规则）
 npm run test              # node 单测 + happy-dom 组件测试
 npm run test:e2e          # Playwright；首次需 npx playwright install chromium
-PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 本机无 Playwright 浏览器时的 Edge 回退
+PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 无自带 Chromium 时的 Edge 回退，验收以自带 Chromium 为准
 npm run build             # 类型检查 + vite build → dist/
+npm run audit:artifacts   # 扫描产物中的实验标记、密钥与调试残留
+npm run deploy:dry        # 部署预演，不真发布
 ```
 
-E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；截图落在 `test-results/step8/`，详细断言见 `e2e/responsive.spec.ts`。
+E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；响应式截图落在 `test-results/step8/`，断言分别见 `e2e/responsive.spec.ts`、`e2e/full-reading.spec.ts`、`e2e/reload-restore.spec.ts`、`e2e/route-guards.spec.ts`。
 
 ## 文档
 
@@ -72,6 +82,8 @@ npm run deploy         # wrangler deploy
 
 `npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`，`/assets/*` 才是 `immutable`。
 
+当前部署状态：本地验收与 `deploy:dry` 已完成，首次真实部署**尚未执行**（按用户要求暂缓）。发布后需按迁移计划步骤 9 与部署文档第 14 章逐路径核生产域响应头，并回填生产地址。
+
 生产地址：**待首次部署后回填**（默认域形如 `https://tarot-web.<account-subdomain>.workers.dev`，建议绑定自有域，理由见部署文档第 12 章）。
 
 ## 仓库结构
@@ -90,7 +102,7 @@ src/
   router/             路由表与守卫胶水
   styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
-e2e/                  Playwright 四视口响应式验收（跑在 wrangler dev 上）
+e2e/                  Playwright：三条步骤 9 链路 + 四视口响应式（跑在 wrangler dev 上）
 scripts/              产物扫描 audit-web-artifacts.mjs
 public/               静态资源（含 _headers、favicon.ico 与占位牌面）
 tsconfig.json         应用代码（含 .vue）
