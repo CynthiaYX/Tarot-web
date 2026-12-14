@@ -1,5 +1,9 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { ImageCardAssetLoader, createRuntimeCardAssetAdapter } from './runtime'
+import {
+  ImageCardAssetLoader,
+  createRuntimeCardAssetAdapter,
+  resolveCardAssetBaseUrl,
+} from './runtime'
 import { CardAssetLoadError } from './card-assets'
 import { createCardAssetManifest } from '@/content/tarot/asset-manifest'
 import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
@@ -202,6 +206,32 @@ describe('ImageCardAssetLoader', () => {
 })
 
 describe('createRuntimeCardAssetAdapter', () => {
+  it('defaults to self-hosted artwork under the site base path', () => {
+    // 仓库不带 CDN：变量未定义时必须走这条，否则线上永远是占位牌面。
+    expect(resolveCardAssetBaseUrl({})).toBe('/static/tarot')
+    expect(resolveCardAssetBaseUrl({ BASE_URL: '/' })).toBe('/static/tarot')
+    expect(resolveCardAssetBaseUrl({ BASE_URL: '/tarot/' })).toBe('/tarot/static/tarot')
+    expect(resolveCardAssetBaseUrl({ BASE_URL: '/tarot' })).toBe('/tarot/static/tarot')
+    // 显式空串是「关掉 CDN」的开关，不能和「没配」混为一谈。
+    expect(resolveCardAssetBaseUrl({ VITE_TAROT_ASSET_BASE_URL: '' })).toBe('')
+    expect(
+      resolveCardAssetBaseUrl({ VITE_TAROT_ASSET_BASE_URL: 'https://cdn.example.com/a' }),
+    ).toBe('https://cdn.example.com/a')
+  })
+
+  it('loads the real self-hosted paths by default', async () => {
+    installImage({ width: 640, height: 1024 })
+    const adapter = createRuntimeCardAssetAdapter({})
+    const firstCardId = TAROT_CARD_DEFINITIONS[0]?.id
+    if (!firstCardId) throw new Error('card definitions missing')
+
+    const [state] = await adapter.preload([firstCardId])
+
+    expect(state?.status).toBe('ready')
+    expect(state?.source).toBe('cdn')
+    expect(state?.src).toMatch(/^\/static\/tarot\/.+\/tarot\/major\/00-the-fool\.webp$/u)
+  })
+
   it('uses the bundled placeholder without touching Image when the CDN is unconfigured', async () => {
     const { created } = installImage({})
     const adapter = createRuntimeCardAssetAdapter({ VITE_TAROT_ASSET_BASE_URL: '' })

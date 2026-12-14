@@ -1,4 +1,5 @@
 import type { CardId } from '@/domain/tarot'
+import { TAROT_ASSET_RELEASE } from './asset-release'
 import { TAROT_CARD_DEFINITIONS } from './cards'
 import { TAROT_CONTENT_VERSION } from './metadata'
 
@@ -18,12 +19,12 @@ export interface CardAssetManifestEntry {
 export const TAROT_ASSET_MANIFEST_VERSION =
   'tarot-assets-v0.1-draft' as const
 
-// These values describe the draft CDN contract, not a claim that formal
-// artwork or production hashes have already been approved.
-export const DRAFT_CARD_ASSET_HASH = 'draft-unreviewed' as const
-export const DRAFT_CARD_ASSET_WIDTH = 640 as const
-export const DRAFT_CARD_ASSET_HEIGHT = 1024 as const
-export const DRAFT_CARD_ASSET_FORMAT: CardAssetFormat = 'webp'
+// 发布事实由 `npm run assets:build` 生成到 asset-release.ts：
+// 文件内容一变 hash 就变，因此这里不需要第二个版本的"草稿哈希"。
+export const DRAFT_CARD_ASSET_HASH = TAROT_ASSET_RELEASE.hash
+export const DRAFT_CARD_ASSET_WIDTH = TAROT_ASSET_RELEASE.width
+export const DRAFT_CARD_ASSET_HEIGHT = TAROT_ASSET_RELEASE.height
+export const DRAFT_CARD_ASSET_FORMAT: CardAssetFormat = TAROT_ASSET_RELEASE.format
 
 function encodePathSegment(value: string): string {
   return encodeURIComponent(value)
@@ -36,8 +37,20 @@ function encodeImageKey(imageKey: string): string {
 export function normalizeAssetBaseUrl(value: string | undefined): string {
   if (!value?.trim()) return ''
 
+  const trimmed = value.trim()
+
+  // 站点自托管素材（默认走这里）：根相对路径随 VITE_BASE_PATH 变换，
+  // 不需要也不应该写死域名。`//host` 是协议相对 URL，会被当成外站，拒绝。
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//')) return ''
+    if (/[\\?#]/u.test(trimmed)) return ''
+    if (trimmed.split('/').includes('..')) return ''
+
+    return trimmed.replace(/\/+$/, '')
+  }
+
   try {
-    const url = new URL(value.trim())
+    const url = new URL(trimmed)
     if (
       (url.protocol !== 'https:' && url.protocol !== 'http:') ||
       url.username ||

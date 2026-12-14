@@ -112,22 +112,46 @@ export class ImageCardAssetLoader implements CardAssetLoader {
 
 export interface RuntimeAssetEnvironment {
   readonly VITE_TAROT_ASSET_BASE_URL?: string
+  /** Vite 的 `BASE_URL`，随 `VITE_BASE_PATH` 变化，形如 `/` 或 `/tarot/`。 */
+  readonly BASE_URL?: string
+}
+
+export function resolveCardAssetBaseUrl(
+  environment: RuntimeAssetEnvironment,
+): string | undefined {
+  const configured = environment.VITE_TAROT_ASSET_BASE_URL
+
+  // 三种状态必须分清，否则「没配」会被误当成「关掉」：
+  //   undefined（变量未定义）→ 站点自托管，跟随 BASE_URL 的根相对路径；
+  //   ''（显式空串）        → 视作未配置 CDN，退回骨架占位；
+  //   'https://…' 或 '/x'   → 用它。
+  if (configured === undefined) {
+    const siteBase = environment.BASE_URL ?? '/'
+    return `${siteBase.endsWith('/') ? siteBase : `${siteBase}/`}static/tarot`
+  }
+
+  return configured
 }
 
 const defaultRuntimeAssetEnvironment: RuntimeAssetEnvironment = {
   VITE_TAROT_ASSET_BASE_URL: import.meta.env.VITE_TAROT_ASSET_BASE_URL,
+  BASE_URL: import.meta.env.BASE_URL,
 }
 
 /**
- * 装配牌面适配器。`baseUrl` 为空时 manifest 的 `url` 就是空串，
- * `CardAssetAdapter` 会走 `unconfigured` → 骨架占位（页面显示「开发占位牌面」），
- * 连一次图片请求都不会发出。
+ * 装配牌面适配器。
+ *
+ * 默认（未设置 `VITE_TAROT_ASSET_BASE_URL`）用站点自托管的
+ * `${BASE_URL}static/tarot` —— 78 张 WebP 由 `npm run assets:build`
+ * 打进 `public/static/tarot/<contentVersion>/<hash>/`，因此开箱即有牌面。
+ * 显式把它设成空串才会退回「未配置」：manifest 的 `url` 为空，
+ * `CardAssetAdapter` 走 `unconfigured` → 骨架占位，连一次请求都不发。
  */
 export function createRuntimeCardAssetAdapter(
   environment: RuntimeAssetEnvironment = defaultRuntimeAssetEnvironment,
 ): CardAssetAdapter {
   return new CardAssetAdapter({
-    manifest: createCardAssetManifest(environment.VITE_TAROT_ASSET_BASE_URL),
+    manifest: createCardAssetManifest(resolveCardAssetBaseUrl(environment)),
     loader: new ImageCardAssetLoader(),
   })
 }

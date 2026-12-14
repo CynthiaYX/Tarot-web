@@ -27,6 +27,9 @@ playwright-report/
 test-results/
 blob-report/
 
+# 牌面素材中间产物（原图归档、临时 WebP、总览截图），约 300 MB，不入库
+output/
+
 # Editor / IDE
 .idea/
 .vscode/

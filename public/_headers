@@ -10,7 +10,14 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
-# public/ 下的占位资源：无哈希，只能短缓存
+# public/static/tarot 根部的占位资源：无哈希，只能短缓存
 /static/tarot/*
   ! Cache-Control
   Cache-Control: public, max-age=3600
+
+# 版本化牌面 <内容版本>/<内容哈希>/…：路径本身含内容哈希，可永久缓存。
+# 每条规则只允许一个 `*`，所以前两段用命名占位符（匹配除 / 之外的任意字符），
+# 末尾留一个 splat。宽规则必须写在前，窄规则才能用 `! Cache-Control` 覆盖它。
+/static/tarot/:contentVersion/:contentHash/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
