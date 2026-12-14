@@ -980,7 +980,7 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 **完成门槛**：上述 5 组断言全绿；免责声明与内容状态声明原文渲染。
 
-**未验证边界**：正式牌面到位后的视觉验收（素材缺失，见第 8 章）。
+**未验证边界**：正式牌面到位后的视觉验收（素材缺失，见第 8 章）——**已在步骤 9 之后补齐**：78 张 RWS 牌面入库并经 `e2e/tarot-assets.spec.ts` 验收，总览图人工逐张核对。
 
 ### 步骤 8：响应式、动效与文案收口
 
@@ -1045,12 +1045,12 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | 10 | 免责声明与内容状态声明原文呈现 | 必过 |
 | 11 | 产物无实验标记、绝对路径、密钥、环境变量泄漏 | 必过 |
 | 12 | 未知路径回落到首页 | 必过 |
-| 13 | 正式牌面与授权 | **阻塞（未完成）** |
+| 13 | 牌面接入与授权 | **牌面已完成**（78 张公有领域 RWS 1910 扫描件，640×1024 WebP，12.08 MB，经 `e2e/tarot-assets.spec.ts` 验收）；**牌义审核与字体/音效授权仍待** |
 | 14 | Safari / Firefox 一致性 | 待验 |
 | 15 | 真机触屏手感 | 待验 |
 | 16 | 生产域下 `/question`、`/reading`、`/result` 直链刷新均渲染正确视图（非 404、非空白） | 必过 |
-| 17 | 生产域下 `/assets/*` 响应头含 `immutable`；`/`、`/question`、`/reading`、`/result` 四条页面路径均含 `no-cache` | 必过 |
-| 18 | 生产域下缺失牌面地址返回占位而非报错页；文字解读不受影响 | 必过 |
+| 17 | 生产域下 `/assets/*` 与版本化牌面目录 `/static/tarot/<版本>/<哈希>/*` 均含 `immutable`；`/`、`/question`、`/reading`、`/result` 四条页面路径均含 `no-cache` | 必过 |
+| 18 | 生产域下缺失牌面地址返回占位而非报错页；文字解读不受影响（牌面已真实加载，此条为兜底回归） | 必过 |
 | 19 | 回滚演练：能列出并切回上一版本，HTML 与 assets 一同回退 | 建议 |
 
 > 16–19 的验证命令见 `02-cloudflare-deployment.md` 第 9 章与第 14 章。
@@ -1059,8 +1059,8 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 | # | 风险 / 边界 | 影响 | 处理 |
 | --- | --- | --- | --- |
-| 1 | **78 张牌面素材缺失** | 首版只能验证占位与降级路径，不能声称「视觉完成」 | `src/static/tarot/` 仅有 `card-back.png/svg`、`card-skeleton.svg`、`card-error.svg`；`output/visual-selection/` 仅 4 张样牌。首版沿用 `unconfigured` 占位；素材到位后只替换资源，不改代码 |
-| 2 | **内容 `draft-unreviewed`** | 牌义为开发草稿，授权未定 | 免责声明与内容状态声明必须原样保留；不得在 UI 中暗示已审核 |
+| 1 | **牌面已接入，剩余是体积与授权** | 78 张 WebP 共 12,079,402 B 随 `dist` 上传（102 个文件 / 15.76 MB），首屏不加载但整站体积上升 | 已按方案 A 落地：`public/static/tarot/<内容版本>/<内容哈希>/`（路径含内容哈希 → `immutable`，替换素材自动换 URL）；根部 4 个占位资源保留为降级路径。`output/tarot-sources/` 约 300 MB 原图仍 gitignored，不入库 |
+| 2 | **内容 `draft-unreviewed`** | 牌义为开发草稿，授权未定 | 免责声明与内容状态声明必须原样保留；不得在 UI 中暗示已审核。牌面已接入后声明改为「当前牌义为原创开发草稿，字体、音效、牌义审核及相关授权尚未完成。」（删去已不成立的「正式牌面」，见业务文档 §1.4） |
 | 3 | **`session-725a28d1-dfc2-4a60-bd64-d519979cb67d` 不可读** | 该会话可能含额外决策 | `session_trace` / `session_search` 均返回 outside caller workspace；本文以参考仓库 + 业务文档为唯一事实源。若用户补充该会话内容，需回看第 3、4 章 |
 | 4 | 微信真机体验无法等价复现 | 滚动惯性、图片解码尺寸语义 | 明确列为未验证边界；以 Chromium 桌面/移动模拟为准 |
 | 5 | 全响应式桌面是**新增工作量** | 参考实现零断点，331 处 rpx 需全量改写 | 单列为步骤 8，估算占比约 20–25%，不混入「1:1 迁移」 |
@@ -1082,7 +1082,7 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | 2 | 目标仓库现有 1 个初始化 commit（`ce1b46c`），业务代码尚未开始 | 实测跟踪文件仅 6 个文档/配置；本轮的架构与部署文档为新增，不自行提交 |
 | 3 | 首版保持单牌阵、单活动牌局、无后端 | 业务文档 §13.1 明确本期不做 |
 | 4 | 桌面适配以 Chromium 为基准，其余浏览器记为待验 | 无多浏览器测试预算声明 |
-| 5 | 牌面资源即使缺位，也可通过占位把业务流程完整验收 | 参考实现已具备 `unconfigured` 降级分支 |
+| 5 | 牌面资源即使缺位，也可通过占位把业务流程完整验收 | 参考实现已具备 `unconfigured` 降级分支；实际已接入 78 张公有领域牌面，该降级路径作为兜底保留 |
 | 6 | 托管方固定为 Cloudflare（用户明确要求） | 部署形态不再是开放问题，`02-cloudflare-deployment.md` 已定版 |
 
 ### 9.2 待确认
@@ -1094,7 +1094,7 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 1. 是否绑自有域、用哪个域？（影响大陆可达性与 README 里的地址）
 2. 是否启用 Workers Builds 的分支预览（preview builds）？
 3. 参考会话 `session-725a28d1` 是否需要补充其结论？
-4. 78 张正式牌面进 `dist/` 还是走 R2 自定义域？（两条路代码都支持，见 `02-cloudflare-deployment.md` §7.1）
+4. ~~78 张正式牌面进 `dist/` 还是走 R2 自定义域？~~ **已定：进 `dist/` 自托管**（本版落地，实测 12.08 MB / 102 个文件）；迁 R2 只需改 `VITE_TAROT_ASSET_BASE_URL`，见 `02-cloudflare-deployment.md` §7.1。
 
 ---
 

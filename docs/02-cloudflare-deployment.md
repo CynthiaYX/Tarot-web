@@ -22,7 +22,7 @@
 | SPA 回退 | `assets.not_found_handling: "single-page-application"` |
 | 部署路径 | 根路径 `/`，`vite base = '/'`，`createWebHistory` |
 | 配置文件 | `wrangler.jsonc`（不用 `wrangler.toml`） |
-| 缓存 | 默认 `Cache-Control: public, max-age=0, must-revalidate` + `ETag`；`_headers` 用一条 `/*` 把全部 HTML（含 SPA 回退产物）改为 `no-cache`，`/assets/*` 覆盖为 immutable，`/static/tarot/*` 为 1 小时 |
+| 缓存 | 默认 `Cache-Control: public, max-age=0, must-revalidate` + `ETag`；`_headers` 用一条 `/*` 把全部 HTML（含 SPA 回退产物）改为 `no-cache`，`/assets/*` 与版本化牌面目录 `/static/tarot/:contentVersion/:contentHash/*` 为 immutable，`/static/tarot/*`（根部占位图）为 1 小时 |
 | CI/CD | Workers Builds 连接 Git；Build `npm run build`，Deploy `npx wrangler deploy` |
 | Node | `.nvmrc: 24`（Builds 镜像默认 24.22.1，同时预装 22.23.4） |
 | 回滚 | 版本回滚，保留最近 100 个 / 30 天 |
@@ -203,13 +203,20 @@ Vite 会把 `public/` 下的文件原样复制到 `dist/`，所以 `public/_head
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
-# public/ 下的占位资源：无哈希，只能短缓存
+# public/static/tarot 根部的占位资源：无哈希，只能短缓存
 /static/tarot/*
   ! Cache-Control
   Cache-Control: public, max-age=3600
+
+# 版本化牌面 <内容版本>/<内容哈希>/…：路径本身含内容哈希，可永久缓存。
+# 每条规则只允许一个 `*`，所以前两段用命名占位符（匹配除 / 之外的任意字符），
+# 末尾留一个 splat。宽规则必须写在前，窄规则才能用 `! Cache-Control` 覆盖它。
+/static/tarot/:contentVersion/:contentHash/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
 ```
 
-**只有 3 条规则**。安全头与 HTML 的 `no-cache` 合并在同一条 `/*` 里，理由见 §6.3 陷阱 2。
+**只有 4 条规则**。安全头与 HTML 的 `no-cache` 合并在同一条 `/*` 里，理由见 §6.3 陷阱 2。
 
 ### 6.2.1 实测结果（`wrangler dev`，逐路径 `curl -I`）
 
@@ -221,11 +228,15 @@ Vite 会把 `public/` 下的文件原样复制到 `dist/`，所以 `public/_head
 | `/index.html` | **`307` → `Location: /`** | `no-cache`（继承自 `/*`） |
 | `/assets/index-[hash].js` | `200` | `public, max-age=31536000, immutable` |
 | `/assets/does-not-exist.js`（回退成 HTML） | `200` | `public, max-age=31536000, immutable` |
-| `/static/tarot/card-back.png` | `200` | `public, max-age=3600` |
+| `/static/tarot/card-back.png`（根部占位图） | `200` | `public, max-age=3600` |
+| `/static/tarot/<内容版本>/<内容哈希>/tarot/…/*.webp` | `200` | `public, max-age=31536000, immutable` |
+| `/static/tarot/<内容版本>/<内容哈希>/missing.webp`（回退成 HTML） | `200` | `public, max-age=31536000, immutable` |
 
-三条安全头在上述**所有**路径上都命中（含 `/assets/*` 与 `/static/tarot/*`）——因为 `/*` 是叠加而非覆盖，`! Cache-Control` 只 detach 了缓存头，安全头保留。
+三条安全头在上述**所有**路径上都命中（含 `/assets/*` 与 `/static/tarot/**`）——因为 `/*` 是叠加而非覆盖，`! Cache-Control` 只 detach 了缓存头，安全头保留。
 
-### 6.3 四个必须知道的 `_headers` 陷阱
+最后一行的反直觉后果与 `/assets/does-not-exist.js` 完全同构：SPA 回退把不存在的版本化路径也返回 `200 + index.html`，并继承 `immutable`。图片路径写错由 `Image.onerror` / `decode()` 判定（§5.1），不靠状态码，因此不影响正确性，但**不要为了排查缓存问题去请求一个不存在的牌面 URL 并期待 404**。
+
+### 6.3 五个必须知道的 `_headers` 陷阱
 
 1. **覆盖 `Cache-Control` 必须先 detach**。官方明确：同名头重复出现时会被逗号 join 成 `public, max-age=604800, public, max-age=0` 这种冲突指令，按 RFC 9111 缓存会取第一个值或当作过期，**不报错、照样服务**，最难查。所以每条覆盖都要 `! Cache-Control` 在前。
 2. **规则按文件顺序应用，`!` 只移除「前面已加的」，且路径匹配是「精确路径」而非前缀**。这两点合起来决定了一个高频错误：
@@ -234,13 +245,17 @@ Vite 会把 `public/` 下的文件原样复制到 `dist/`，所以 `public/_head
 
    `must-revalidate` 本身不算灾难（仍会回源校验），但语义不如 `no-cache` 明确，且它与「HTML 永不被缓存」这条版本偏斜防线（§11.3）不是同一个保证。**所以 HTML 的 `no-cache` 必须挂在 `/*` 上**，宽规则写在窄规则前面，窄规则用 `!` detach 覆盖。
 3. **`/index.html` 的规则是死规则**。`html_handling` 默认 `auto-trailing-slash`，`GET /index.html` 会先被 **`307` 重定向到 `/`**（实测），自定义头无从附加。想管 HTML 缓存只能写 `/*`，不要为 `/index.html` 单开一段。
-4. **上限是 100 条规则，每行 2000 字符**（含空格）。超了不会报错，静默失效。
+4. **每个路径模式里只允许一个 `*`**。`/static/tarot/*/*/*` 这种写法是无效的，也不会报错——要么整条规则被丢弃，要么只按第一段匹配。多段目录必须用命名占位符：`/static/tarot/:contentVersion/:contentHash/*`（占位符匹配除 `/` 外任意字符，每个占位符在同一模式里只能出现一次，且不需要在头值里引用）。这条是给版本化牌面目录加长缓存时踩到的。
+5. **上限是 100 条规则，每行 2000 字符**（含空格）。超了不会报错，静默失效。
 
 ### 6.4 为什么 `/assets/*` 可以是 immutable
 
 Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文件名即内容指纹。文件变了 → 名字变了 → 旧 URL 永远不会被重新请求。
 
-**唯一的例外**：`public/` 下的文件不带哈希（`/static/tarot/card-back.png` 等），所以它们不能 immutable，只能短缓存（上面用 1 小时）。
+**`public/` 下同样可以 immutable，只要路径里带内容哈希**。`public/static/tarot/` 因此分成两层：
+
+- `<内容版本>/<内容哈希>/…`（78 张牌面）——路径即内容指纹，与 `/assets/*` 同理，可 `max-age=31536000, immutable`；
+- 根部的 `card-back.png` / `card-skeleton.svg` / `card-error.svg` / `card-back.svg`（4 个占位资源）——**不带**哈希，只能短缓存（上面用 1 小时），否则换图后一年内看不到新图。
 
 ---
 
@@ -248,18 +263,18 @@ Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文
 
 | 限制 | Free | Paid | 本项目预估 |
 | --- | --- | --- | --- |
-| 每版本静态资产文件数 | **20,000** | 100,000 | 首版 < 100（4 个占位资源 + 若干 chunk） |
+| 每版本静态资产文件数 | **20,000** | 100,000 | 实测 **102**（78 张牌面 + 4 个占位资源 + 17 个 `assets/` chunk + 3 个根文件） |
 | 单文件大小 | **25 MiB** | 25 MiB | 最大是 JS 主 chunk，预计 < 300 KB |
-| `_headers` 规则数 | 100 | 100 | 3 |
+| `_headers` 规则数 | 100 | 100 | 4 |
 | `_headers` 单行长度 | 2,000 字符 | 2,000 字符 | 远低于 |
 | `_redirects` 动态重定向 | 100 | 100 | 0（不用 `_redirects`） |
 | `_redirects` 总数 | 2,100 | 2,100 | 0 |
 | 版本保留 | 30 天 / 最近 100 个 | 同 | — |
 | Worker 数量 | 100 | 500 | 1 |
 
-**78 张正式牌面到位后的预估**：每张按 150 KB 计 ≈ 12 MB，78 个文件。文件数仍是量级安全（< 200），但**总体积会显著推高首次加载**——这不是部署限制问题，是体验问题。处理方案见 §7.1。
+**78 张牌面已到位，实测**：`dist/` 共 **102 个文件、15,757,434 B**，其中 78 张 WebP 合计 12,079,402 B（单张约 150 KB，最大 < 25 MiB 单文件上限的两个数量级以下）。文件数仍是量级安全（102 ≪ 20,000），但**总体积会显著推高首次加载**——这不是部署限制问题，是体验问题（首屏只按需取当次抽到的 3 张，其余惰性加载）。处理方案见 §7.1。
 
-### 7.1 牌面资源上量后的策略（预案，本期不做）
+### 7.1 牌面资源上量后的策略（已采用方案 A）
 
 | 方案 | 做法 | 代价 |
 | --- | --- | --- |
@@ -267,7 +282,9 @@ Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文
 | B. 走 R2 + 自定义域 | `VITE_TAROT_ASSET_BASE_URL` 指向 R2 公开桶 | 需要额外配置；但解耦部署与素材，可独立更新牌面 |
 | C. 先转 WebP/AVIF | 构建前压缩 | 体积降 50–70%，画质损失可控 |
 
-`card-assets.ts` 的 `VITE_TAROT_ASSET_BASE_URL` 设计已经支持 B：**留空走占位，填值走 CDN**，代码不改。这是首版必须保持该变量存在的理由。
+**现状（方案 A 已落地）**：78 张 WebP 由 `npm run assets:build` 打进 `public/static/tarot/<内容版本>/<内容哈希>/`，随 `dist` 一起上传，默认运行时直接指向它，无需任何环境变量。
+
+`card-assets.ts` 的 `VITE_TAROT_ASSET_BASE_URL` 设计已经支持 B：值为空串走占位，填 URL 或根相对路径走 CDN/子路径，代码不改。这是该变量必须保留的理由——将来把素材挪到 R2 只需改构建变量，不动代码。
 
 ---
 
@@ -292,7 +309,7 @@ Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文
 | 名称 | 值 |
 | --- | --- |
 | `VITE_APP_NAME` | `塔罗自我探索` |
-| `VITE_TAROT_ASSET_BASE_URL` | （首版留空） |
+| `VITE_TAROT_ASSET_BASE_URL` | （**不设置**；设成空串会把 78 张牌面全部关掉） |
 | `VITE_TAROT_ANIMATION_MODE` | `full` |
 | `VITE_BASE_PATH` | `/` |
 
@@ -441,7 +458,7 @@ npx wrangler rollback <version-id>   # 或 dashboard → Deployments → Rollbac
 | --- | --- | --- |
 | 首屏 JS（gzip 后） | < 150 KB | 不引 UI 库、不引动画库、`domain`/`content` 是纯 TS 无依赖 |
 | 首屏 CSS | < 40 KB | SCSS 编译后单文件；不引 Tailwind |
-| 首屏请求数 | ≤ 6 | 4 个占位资源中只有 `card-back` 在首屏 |
+| 首屏请求数 | ≤ 6 | 首屏只有 `card-back` 一个占位资源；78 张牌面走 `<img>` 惰性加载，仅当次抽到的 3 张进关键路径 |
 | LCP（本地模拟 3G） | < 2.5s | 上述体积即可达成，无需 code splitting |
 
 **明确不做**：路由级动态 `import()`、预加载提示、Service Worker。理由：四页共用同一个 Pinia store 与同一份牌组，拆包只会增加往返；SW 会与「刷新恢复」的语义冲突（缓存旧 HTML 导致用户看到旧版本）。
@@ -469,7 +486,7 @@ X-Frame-Options: DENY
 
 需要 `style-src 'unsafe-inline'`，因为 Vue 的 `:style` 绑定会生成内联样式。
 
-**首版不启用的理由**：`VITE_TAROT_ASSET_BASE_URL` 将来可能指向 R2 自定义域，`img-src` 需要同步调整；过早启用 CSP 只会在接素材时制造一次线上故障。**启用时机 = 牌面资源定稿之后**。
+**首版不启用的理由**：`VITE_TAROT_ASSET_BASE_URL` 将来可能指向 R2 自定义域，`img-src` 需要同步调整；过早启用 CSP 只会在接素材时制造一次线上故障。**启用时机 = 牌面资源定稿之后**——牌面已于本版定稿并随站点自托管（`img-src 'self'` 即可覆盖，无需 `https:` 白名单），故 CSP 现在可以随时单独启用；是否启用仍属未决项（§16 第 3 条）。
 
 ### 13.3 无密钥、无后端
 
@@ -487,11 +504,11 @@ X-Frame-Options: DENY
 | 部署成功但仍显示旧页面 | HTML 被缓存 | 检查 `_headers` 的 `! Cache-Control` 是否在前；强制刷新确认 |
 | 部署后白屏一瞬 | 版本偏斜（§11.3） | 刷新即恢复；避免连续快速部署 |
 | JS 全部 404 | `vite base` 与部署路径不一致 | 根路径部署时 `base` 必须是 `/`；子路径时 `base` 与 `assets.base_path` 都要改 |
-| 牌面全部显示占位 | `VITE_TAROT_ASSET_BASE_URL` 为空 | 首版预期行为（`unconfigured`） |
+| 牌面全部显示「开发占位牌面」 | `VITE_TAROT_ASSET_BASE_URL` 被**显式设成空串**（不是未设置） | 先看 `dist/static/tarot/<版本>/<哈希>/` 是否真有 78 个 `.webp`；再确认构建变量里没有空值（未设置才是自托管，空串等于关掉牌面） |
 | 牌面全部显示错误占位 | 路径 404 但被 SPA 回退成 200 HTML | 检查 `dist/static/tarot/` 是否真的有文件；确认 loader 不用 `fetch().ok` 判断 |
 | `_headers` 不生效 | 文件放在 `src/` 而非 `public/` | 必须在 `public/_headers`，构建后检查 `dist/_headers` 存在 |
 | 只有首页 `no-cache`，`/question` `/reading` `/result` 是 `must-revalidate` | 把 HTML 规则写成了精确路径 `/` 而非 `/*` | 见 §6.2 与 §6.3 陷阱 2：HTML 的 `no-cache` 必须挂在 `/*` 上 |
-| `_headers` 部分生效 | 规则超过 100 条或行超 2000 字符 | 精简；超限静默失效 |
+| `_headers` 部分生效 | 规则超过 100 条、行超 2000 字符，或某条路径写了多个 `*` | 精简；超限与非法模式都静默失效，见 §6.3 陷阱 4 |
 | 构建报 `EBADENGINE` | Node 版本不符（尤其 Node 25） | `.nvmrc` 改 24；CI 检查 Detect 日志 |
 | 429 Too Many Requests | 配了 `run_worker_first` 且 Free 额度耗尽 | 删除 `run_worker_first` |
 | `wrangler: command not found` | 未装依赖或未用 npx | `npm ci` 后 `npx wrangler` |
@@ -519,8 +536,8 @@ X-Frame-Options: DENY
 | --- | --- | --- |
 | 1 | 是否绑自有域、用什么域 | 未定；默认域可先用，上线前需决定（影响 §12 的大陆可达性） |
 | 2 | 是否启用 preview builds（分支预览） | 未定；单人开发可关，多人协作建议开 |
-| 3 | CSP 何时启用 | 定在牌面资源定稿后（§13.2） |
-| 4 | 78 张正式牌面进 `dist` 还是走 R2 | 未定；两条路代码都支持（`VITE_TAROT_ASSET_BASE_URL`） |
+| 3 | CSP 何时启用 | 前置条件已满足（牌面定稿且自托管），启用与否待定（§13.2） |
+| 4 | 牌面走 `dist` 还是 R2 | **已选 A：进 `dist` 自托管**（本版落地、实测 12.08 MB）；迁 R2 只需改 `VITE_TAROT_ASSET_BASE_URL`，代码不改 |
 | 5 | 大陆访问优化 | 不做；如实记录为已知限制 |
 | 6 | Cloudflare Access（访问限制） | 不做；业务文档 §13.1 无用户体系 |
 

@@ -188,17 +188,25 @@ Tarot-web/
 ├─ .nvmrc
 ├─ public/
 │  ├─ _headers               # 缓存与安全头，规则见 02 §6.2
-│  └─ static/tarot/           # 4 个占位资源，原样保留路径 /static/tarot/*
-│     ├─ card-back.png
+│  └─ static/tarot/           # 78 张牌面 + 4 个占位资源
+│     ├─ card-back.png        # 占位资源：无哈希，max-age=3600
 │     ├─ card-back.svg
 │     ├─ card-skeleton.svg
-│     └─ card-error.svg
+│     ├─ card-error.svg
+│     └─ tarot-content-v0.1-draft/sha256-2a52f43067d8f8d0/
+│        └─ tarot/{major,minor/major…}/*.webp   # 78 张 640×1024，路径含内容哈希 → immutable
 ├─ scripts/
-│  └─ audit-web-artifacts.mjs # 产物扫描
+│  ├─ audit-web-artifacts.mjs # 产物扫描
+│  ├─ fetch-tarot-assets.mjs  # 抓 78 张原图到 output/（gitignored）
+│  ├─ build-tarot-assets.mjs  # 转码 640×1024 WebP + 生成 asset-release.ts
+│  ├─ tarot-asset-map.mjs     # 牌标识 → Commons 文件名的唯一映射
+│  └─ overview-tarot-assets.mjs # 出 13×6 总览图供人工核对
 ├─ e2e/
-│  ├─ fresh-run.spec.ts
+│  ├─ full-reading.spec.ts
 │  ├─ reload-restore.spec.ts
-│  └─ direct-link-guard.spec.ts
+│  ├─ route-guards.spec.ts
+│  ├─ responsive.spec.ts
+│  └─ tarot-assets.spec.ts    # 78 张牌面 + 缓存头验收
 └─ src/
    ├─ main.ts
    ├─ App.vue
@@ -397,7 +405,15 @@ export class CardAssetLoadError extends Error {
 export function createCardAssetManifest(baseUrl: string): readonly CardAssetManifestEntry[]
 ```
 
-默认 `timeoutMs = 8000`；缓存键 `` `${contentVersion}:${hash}:${cardId}` ``（仅内存）；`VITE_TAROT_ASSET_BASE_URL` 为空串时 manifest 为 `unconfigured`，渲染骨架占位并显示「开发占位牌面」。
+默认 `timeoutMs = 8000`；缓存键 `` `${contentVersion}:${hash}:${cardId}` ``（仅内存）。
+
+`VITE_TAROT_ASSET_BASE_URL` 的三种状态必须分清（`resolveCardAssetBaseUrl`，`src/adapters/assets/runtime.ts`）：
+
+| 取值 | manifest 的 `url` | 表现 |
+| --- | --- | --- |
+| **未定义**（默认） | `${BASE_URL}static/tarot/…`，随 `VITE_BASE_PATH` 变化 | 站点自托管，78 张牌面开箱即用 |
+| **空串** `''` | `''` → `unconfigured` | 渲染骨架占位并显示「开发占位牌面」，一张图都不请求 |
+| `https://…` / `/x` | 直用该前缀 | CDN 或自定义子路径 |
 
 **错误分类在网页端必须重写**（详见 `02` §6）：Cloudflare 的 SPA 回退会把「不存在的图片路径」也返回 200 + `index.html`，**所以不能靠 HTTP 状态码判 404**。判定顺序：
 
@@ -1094,8 +1110,12 @@ export default tseslint.config(
 # 应用名（document.title 与首页标题）
 VITE_APP_NAME=塔罗自我探索
 
-# 牌面资源根地址。留空 = 未配置，走骨架占位（首版默认留空）
-VITE_TAROT_ASSET_BASE_URL=
+# 牌面资源根地址。
+#   - 不设置这一行（默认）= 用站点自托管的 /static/tarot（随 VITE_BASE_PATH 变化）
+#   - 留空字符串       = 视为未配置，退回骨架占位，一张图都不请求
+#   - https://… 或 /x  = 用你指定的 CDN 前缀
+# 注意别为了"照抄模板"把它设成空串，那会把已入库的 78 张牌面全部关掉。
+# VITE_TAROT_ASSET_BASE_URL=https://cdn.example.com/tarot-assets
 
 # full | reduced | off；仅开发环境生效，生产恒为 full
 VITE_TAROT_ANIMATION_MODE=full
@@ -1175,7 +1195,7 @@ blob-report/
 | 类型检查 | `npm run type-check` | 三个 project（`tsconfig.json` / `tsconfig.node.json` / `tsconfig.e2e.json`）都 0 error |
 | 单元测试 | `npm run test:unit` | 全绿，覆盖领域/内容/功能/Store |
 | 组件测试 | `npm run test:component` | 全绿，覆盖 6 组件 + 4 视图 |
-| E2E | `npm run test:e2e` | 3 条链路全过（仅 chromium） |
+| E2E | `npm run test:e2e` | 5 个 spec 全过（仅 chromium）：全新开局、刷新恢复、直链守卫、四视口响应式、78 张牌面与缓存头 |
 | 产物扫描 | `npm run audit:artifacts` | 零命中 |
 
 **E2E 门的前置条件**（只此一条，写下来免得踩）：首次需 `npx playwright install chromium`（浏览器不在 `npm ci` 里）；`npm run test:e2e` 会通过 `webServer.command = npm run preview:assets` 自己构建并起 `wrangler dev`，无需手工先跑 `npm run build`。CI 上浏览器缓存键用 `npx playwright install --with-deps chromium` 的版本号。
@@ -1189,7 +1209,7 @@ blob-report/
 | Store | node | 恢复 10 种策略；`confirmed` 缺失被拒；仓储异常 → 对应 `recoveryStatus` |
 | 组件 | happy-dom | `off` 模式仍发语义事件；`CardAssetView` 三态；`QuestionForm` 插槽；`TarotDeck` 中心牌反推 |
 | 视图 | happy-dom | 4 页在 4 种 `recoveryStatus` 下的渲染 |
-| E2E | chromium | ① 全新开局走完到结果页 ② 中途刷新恢复到正确阶段（`shuffling`/`spreading` 不重播）③ 直链 `/reading`（无牌局）与 `/result`（未完成）被正确重定向 + 提示 |
+| E2E | chromium | ① 全新开局走完到结果页 ② 中途刷新恢复到正确阶段（`shuffling`/`spreading` 不重播）③ 直链 `/reading`（无牌局）与 `/result`（未完成）被正确重定向 + 提示 ④ 四视口无横向溢出 ⑤ 78 条牌面 URL 均返回 `image/webp`、结果页三张牌 `naturalWidth === 640`、三条路径的 `Cache-Control` 各自正确 |
 
 ### 14.3 产物扫描（`scripts/audit-web-artifacts.mjs`）
 
@@ -1233,7 +1253,7 @@ blob-report/
 
 | # | 风险 | 影响 | 处理 |
 | --- | --- | --- | --- |
-| 1 | **78 张正式牌面缺失** | 首版只能验证占位与降级，不能称「视觉完成」 | 沿用 `unconfigured` 占位；素材到位只换 `public/static/tarot/`，不改代码 |
+| 1 | **牌义审核与授权未完成** | 牌义仍是开发草稿，UI 不得暗示已审核 | 免责声明与内容状态声明原样保留；78 张牌面已于本版接入并通过验收（公有领域 RWS 1910 扫描件），剩余风险转为牌义、字体、音效的审核与授权 |
 | 2 | 内容 `draft-unreviewed` | 牌义为开发草稿，授权未定 | 免责声明与内容状态声明原样保留；UI 不得暗示已审核 |
 | 3 | Node 25 / 23 不受 Vitest 5 支持 | 本地/CI 可能出现莫名失败 | `engines` 写成 `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0` 直接拒装；`.nvmrc` 钉 24；CI 显式指定 Node 版本 |
 | 4 | Pinia 4 的 `@vue/devtools-api` 强制 peer | 漏装则 `npm install` 失败 | 已显式列入 devDependencies |

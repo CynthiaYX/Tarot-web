@@ -27,6 +27,8 @@
 
 下一步：按部署文档 §12 决定是否绑定自有域并做大陆可达性验证。内容仍是 `draft-unreviewed` 草稿，牌义质量与授权不在迁移验收范围内。
 
+牌面已接入：78 张公有领域 RWS 牌面（1910 年扫描件，绘者 Pamela Colman Smith）经 `npm run assets:build` 转成 640×1024 WebP，落在 `public/static/tarot/tarot-content-v0.1-draft/sha256-2a52f43067d8f8d0/`，合计 12,079,402 B。默认运行时直接指向这里（未设置 `VITE_TAROT_ASSET_BASE_URL` 即自托管）；把它设成**空串**才会退回骨架占位。原图约 300 MB 只留在 gitignored 的 `output/tarot-sources/`，不入库。
+
 ## 开发与验证
 
 ```bash
@@ -42,7 +44,16 @@ npm run audit:artifacts   # 扫描产物中的实验标记、密钥与调试残�
 npm run deploy:dry        # 部署预演，不真发布
 ```
 
-E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；响应式截图落在 `test-results/step8/`，断言分别见 `e2e/responsive.spec.ts`、`e2e/full-reading.spec.ts`、`e2e/reload-restore.spec.ts`、`e2e/route-guards.spec.ts`。
+牌面素材（只在换素材或重新生成清单时才需要，产物已入库）：
+
+```bash
+npm run assets:fetch      # 抓 78 张原图到 output/tarot-sources/（gitignored，可续传）
+npm run assets:build      # 转码 640×1024 WebP → public/static/tarot/ 并生成 asset-release.ts
+npm run assets:overview   # 出 13×6 总览图到 output/，供人工核对错牌/混版
+npm run assets:all        # fetch + build + overview
+```
+
+E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；响应式截图落在 `test-results/step8/`，断言分别见 `e2e/responsive.spec.ts`、`e2e/full-reading.spec.ts`、`e2e/reload-restore.spec.ts`、`e2e/route-guards.spec.ts`、`e2e/tarot-assets.spec.ts`（后者验 78 条牌面 URL 的 `Content-Type`、结果页三张牌 `naturalWidth === 640`，以及牌面/占位图/页面三条路径的 `Cache-Control`）。
 
 ## 文档
 
@@ -81,13 +92,15 @@ npm run deploy:dry     # 预演，不真发布
 npm run deploy         # wrangler deploy
 ```
 
-`npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`，`/assets/*` 才是 `immutable`。
+`npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`；`/assets/*` 与版本化牌面目录 `/static/tarot/<内容版本>/<内容哈希>/*` 是 `public, max-age=31536000, immutable`；`/static/tarot/` 根部的占位图（`card-back.png` 等，无哈希）只有 `max-age=3600`。
 
 当前部署状态：**已上线**。`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`（23 个静态资产，无 Worker 脚本，100% 流量）。
 
 生产地址：**https://tarot-web.447019859.workers.dev**（默认 `workers.dev` 域；本账号无自有域，未绑定自定义域）。
 
 生产验收：因本机大陆网络无法直连默认域，使用境外节点（api.hackertarget.com / check-host.net）远程核验——`/`、`/question`、`/reading`、`/result` 均 `200 text/html` + `Cache-Control: no-cache` + 安全头；`/assets/index-*.js` 为 `public, max-age=31536000, immutable`；`/static/tarot/card-back.png` 为 `max-age=3600`；`/index.html` 为 `307 → /`；`/assets/does-not-exist.js` 命中 SPA 回退返回 `200 text/html`（`_headers` 通配规则使回退也带 immutable，已知语义）。check-host 伊朗、乌克兰等至少 3 个节点返回 `200`。
+
+上述是**上一版（23 个静态资产，无牌面）**的生产记录。牌面接入后的缓存头结论以本地 `wrangler dev` 实测为准：版本化牌面目录为 `public, max-age=31536000, immutable`，根部占位图为 `public, max-age=3600`，页面仍为 `no-cache`；由 `e2e/tarot-assets.spec.ts` 的「缓存头按路径分清」用例持续守住。重新发布后应按同样方法补一次生产核验。
 
 回滚：`wrangler deployments list` 查看版本，`wrangler rollback [version-id]` 回滚（详见部署文档 §9/§13）。
 
@@ -107,9 +120,9 @@ src/
   router/             路由表与守卫胶水
   styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
-e2e/                  Playwright：三条步骤 9 链路 + 四视口响应式（跑在 wrangler dev 上）
-scripts/              产物扫描 audit-web-artifacts.mjs
-public/               静态资源（含 _headers、favicon.ico 与占位牌面）
+e2e/                  Playwright：全新开局 / 刷新恢复 / 直链守卫 / 四视口响应式 / 78 张牌面与缓存头（跑在 wrangler dev 上）
+scripts/              产物扫描 audit-web-artifacts.mjs；牌面 fetch / build / overview / 牌名映射四个脚本
+public/               静态资源（_headers、favicon.ico、78 张版本化牌面与 4 个占位图）
 tsconfig.json         应用代码（含 .vue）
 tsconfig.node.json    构建配置（vite/vitest）
 tsconfig.e2e.json     E2E 用例
@@ -128,7 +141,7 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 内容状态声明
 
-> 当前牌义为原创开发草稿，正式牌面、字体、音效、牌义审核及相关授权尚未完成。
+> 当前牌义为原创开发草稿，字体、音效、牌义审核及相关授权尚未完成。
 
 详见行为契约第 1 章「产品定位与表达边界」，其中四类禁止表达（确定预测未来、判断第三方内心、高风险领域决策、逆位妖魔化）为硬约束。
 
