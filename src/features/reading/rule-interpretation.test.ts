@@ -9,6 +9,8 @@ import {
 } from '@/domain/tarot'
 import {
   TAROT_CONTENT_VERSION,
+  TAROT_DISCLAIMER,
+  TAROT_READING_COPY,
   TAROT_SCHEMA_VERSION,
   TAROT_THREAD_DEFINITIONS,
   THREE_CARD_SPREAD,
@@ -159,6 +161,52 @@ describe('RuleInterpretationProvider', () => {
     expect(result.actions[0]).not.toMatch(/记录一个/)
   })
 
+  it.each<QuestionCategory>(['relationship', 'personal-growth', 'decision'])(
+    'uses authored %s text for every slot, action, caution and reflection without falling back',
+    (category) => {
+      const ids = ['major-03-the-empress', 'minor-wands-queen', 'major-17-the-star']
+      const orientations = ['reversed', 'reversed', 'upright'] as const
+      const drawnCards = drawn(ids, orientations)
+      const result = new RuleInterpretationProvider().interpret(
+        input(drawnCards, '这一点此刻值得怎样观察？', category),
+      )
+      const expected = ids.map((id, index) => {
+        const item = card(id)
+        const orientation = orientations[index]!
+        const topic = item.domainMeanings.find((meaning) => meaning.category === category)
+        expect(topic).toBeDefined()
+        return { item, orientation, meaning: topic![orientation] }
+      })
+      expect(result.title).toBe(TAROT_READING_COPY.topics[category].title)
+      result.cards.forEach((reading, index) => {
+        const { item, orientation, meaning } = expected[index]!
+        expect(reading.positionName).toBe(THREE_CARD_SPREAD.positions[index]!.name)
+        expect(reading.cardName).toBe(item.name)
+        expect(reading.orientation).toBe(orientation)
+        expect(reading.keywords).toEqual([...item.keywords])
+        expect(reading.interpretation).toContain(meaning.core)
+        expect(reading.interpretation).not.toContain(item[orientation].core)
+        expect(reading.interpretation).not.toContain(
+          item.domainMeanings.find((entry) => entry.category === 'career')![orientation].core,
+        )
+      })
+      expect(result.actions).toEqual([expected[2]!.meaning.practice])
+      expect(result.cautions).toEqual([expected[1]!.meaning.imbalance])
+      expect(result.reflectionQuestions).toEqual(expected.map(({ meaning }) => meaning.reflectionQuestion))
+      expect(new Set(result.reflectionQuestions).size).toBe(3)
+      expect(result.disclaimer).toBe(TAROT_DISCLAIMER)
+      expect(result.source).toBe('rules')
+      expect(validateReadingResult(result, {
+        spread: THREE_CARD_SPREAD,
+        drawnCards,
+        schemaVersion: TAROT_SCHEMA_VERSION,
+        contentVersion: TAROT_CONTENT_VERSION,
+        engineVersion: TAROT_ENGINE_VERSION,
+        disclaimer: result.disclaimer,
+      })).toBe(result)
+    },
+  )
+
   it('separates cards without shared threads and never invents support or tension', () => {
     const base = [card('major-00-the-fool'), card('major-21-the-world'), card('major-04-the-emperor')]
     const isolated = base.map((item, index) => {
@@ -217,12 +265,21 @@ describe('RuleInterpretationProvider', () => {
   })
 
   it('rejects a topic that is not fully authored instead of falling back to general', () => {
-    const provider = new RuleInterpretationProvider()
+    const ids = ['major-00-the-fool', 'major-01-the-magician', 'major-02-the-high-priestess']
+    const drawnCards = drawn(ids)
+    const incompleteCards = ids.map((id) => {
+      const item = card(id)
+      return {
+        ...item,
+        domainMeanings: item.domainMeanings.filter((meaning) => meaning.category !== 'decision'),
+      }
+    })
+    const provider = new RuleInterpretationProvider({ cards: incompleteCards })
     expect(() =>
-      provider.interpret(input(drawn(['major-00-the-fool', 'major-01-the-magician', 'major-02-the-high-priestess']), '这段关系里我需要看见什么？', 'relationship')),
+      provider.interpret(input(drawnCards, '面对这个选择，我可以怎样梳理优先级？', 'decision')),
     ).toThrowError(ReadingEngineError)
     try {
-      provider.interpret(input(drawn(['major-00-the-fool', 'major-01-the-magician', 'major-02-the-high-priestess']), '这段关系里我需要看见什么？', 'relationship'))
+      provider.interpret(input(drawnCards, '面对这个选择，我可以怎样梳理优先级？', 'decision'))
     } catch (error) {
       expect((error as ReadingEngineError).code).toBe('CONTENT_NOT_FOUND')
     }

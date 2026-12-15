@@ -27,7 +27,7 @@
 
 下一步：按部署文档 §12 决定是否绑定自有域并做大陆可达性验证。
 
-当前牌义版本为 `tarot-content-v0.2`、引擎版本为 `tarot-engine-v2`，状态为 `editorial-draft`（离线原创中文编辑稿）；牌义审核与字体、音效等授权仍不视为已完成。当前开放「综合」「事业」两个主题，其他主题仅在完整覆盖后开放，绝不回退到通用牌义。每张牌的正逆位均有人工撰写的核心释义、失度表现、可尝试的实践和反思问题；综合解读只使用作者显式标注、被至少两张牌当前方向共享的线索，不虚构先后、因果或冲突。旧内容或旧规则生成的牌局会安全清除并提示重新开始。
+当前牌义版本为 `tarot-content-v0.3`、引擎版本为 `tarot-engine-v2`，状态为 `editorial-draft`（离线原创中文编辑稿）；牌义审核与字体、音效等授权仍不视为已完成。当前开放「综合」「事业」「关系」「个人成长」「选择」五个主题，其他未定义或未完整覆盖的主题绝不回退到通用牌义。每张牌的正逆位均有人工撰写的核心释义、失度表现、可尝试的实践和反思问题；综合解读只使用作者显式标注、被至少两张牌当前方向共享的线索，不虚构先后、因果或冲突。旧内容或旧规则生成的牌局会安全清除并提示重新开始。
 
 牌面已接入：78 张公有领域 RWS 牌面（1910 年扫描件，绘者 Pamela Colman Smith）经 `npm run assets:build` 转成 640×1024 WebP，落在 `public/static/tarot/tarot-content-v0.1-draft/sha256-2a52f43067d8f8d0/`，合计 12,079,402 B。默认运行时直接指向这里（未设置 `VITE_TAROT_ASSET_BASE_URL` 即自托管）；把它设成**空串**才会退回骨架占位。原图约 300 MB 只留在 gitignored 的 `output/tarot-sources/`，不入库。
 
@@ -112,7 +112,7 @@ npm run deploy         # wrangler deploy
 docs/                 四份文档（本仓库当前唯一实质内容）
 src/
   domain/tarot/       领域模型与状态机（零平台依赖纯 TS，从参考实现原样移植）
-  content/tarot/      78 张牌定义、人工双主题牌义、牌阵与解读文案（无旧模板与运行时扩写）
+  content/tarot/      78 张牌定义、人工五主题牌义、牌阵与解读文案（无旧模板与运行时扩写）
   features/reading/   流程编排、规则解牌、问题安全、路由判定（同上）
   stores/             Pinia：reading / app
   adapters/           平台端口实现：random(WebCrypto) / storage(localStorage) / assets(Image)

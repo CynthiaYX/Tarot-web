@@ -5,7 +5,7 @@ import { mountWebComponent } from '@/test/component/harness'
 import QuestionView from '@/views/QuestionView.vue'
 import { useReadingStore } from '@/stores/reading'
 import { READING_ROUTES } from '@/features/reading/routes'
-import type { ReadingSession } from '@/domain/tarot'
+import type { QuestionCategory, ReadingSession } from '@/domain/tarot'
 
 function session(
   phase: ReadingSession['phase'],
@@ -15,7 +15,7 @@ function session(
   return {
     sessionId: 'session-question-1',
     schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.2-editorial-draft',
+    contentVersion: 'tarot-content-v0.3-editorial-draft',
     engineVersion: 'tarot-engine-v2',
     phase,
     question: { category: 'general', text: questionText },
@@ -83,34 +83,67 @@ describe('QuestionView', () => {
     )
   })
 
-  it('opens only categories with complete authored coverage and refreshes examples without overwriting the draft', async () => {
+  it('opens all five categories in the authored order and refreshes examples without overwriting the draft', async () => {
     const { wrapper } = await mountPage()
     const input = wrapper.get('[data-testid="question-input"]')
 
     expect(wrapper.findAll('[data-testid^="question-category-"]').map((button) =>
       button.attributes('data-testid'),
-    ).sort()).toEqual(['question-category-career', 'question-category-general'])
-    expect(wrapper.find('[data-testid="question-category-relationship"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="question-category-decision"]').exists()).toBe(false)
+    )).toEqual([
+      'question-category-relationship',
+      'question-category-career',
+      'question-category-personal-growth',
+      'question-category-decision',
+      'question-category-general',
+    ])
+    expect(wrapper.get('[data-testid="question-category-general"]').classes()).toContain(
+      'selected',
+    )
 
     await input.setValue('我自己写下的问题')
-    await wrapper.get('[data-testid="question-category-career"]').trigger('click')
+    await wrapper.get('[data-testid="question-category-relationship"]').trigger('click')
 
     expect((input.element as HTMLTextAreaElement).value).toBe('我自己写下的问题')
     expect(
       wrapper.findAll('[data-testid^="question-example-"]').map(
         (button) => button.attributes('data-testid'),
       ),
-    ).toEqual(['question-example-career', 'question-example-general'])
+    ).toEqual([
+      'question-example-relationship',
+      'question-example-career',
+      'question-example-personal-growth',
+    ])
+    expect(wrapper.get('[data-testid="question-category-relationship"]').classes()).toContain(
+      'selected',
+    )
 
+    await wrapper.get('[data-testid="question-category-general"]').trigger('click')
     await wrapper.get('[data-testid="question-example-general"]').trigger('click')
     expect((input.element as HTMLTextAreaElement).value).toBe(
       '此刻我最值得留意的内在需求和下一步是什么？',
     )
-    expect(wrapper.get('[data-testid="question-category-career"]').classes()).toContain(
-      'selected',
-    )
   })
+
+  it.each<QuestionCategory>(['relationship', 'personal-growth', 'decision'])(
+    'submits a new %s session with the selected category',
+    async (category) => {
+      const { wrapper, router, pinia } = await mountPage()
+      const readingStore = useReadingStore(pinia)
+
+      await enterQuestion(wrapper)
+      await wrapper.get(`[data-testid="question-category-${category}"]`).trigger('click')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+
+      expect(readingStore.commitSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          phase: 'ready',
+          question: { category, text: '我可以观察哪些事实和选择？' },
+        }),
+      )
+      expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
+    },
+  )
 
   it('shows the version-outdated recovery notice before the submit button', async () => {
     const { wrapper } = await mountPage({

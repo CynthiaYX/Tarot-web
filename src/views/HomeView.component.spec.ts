@@ -25,7 +25,7 @@ function session(
   return {
     sessionId: 'session-home-1',
     schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.2',
+    contentVersion: 'tarot-content-v0.3',
     engineVersion: 'tarot-engine-v2',
     phase,
     question: { category: 'general', text: '我该如何面对此刻的犹豫？' },

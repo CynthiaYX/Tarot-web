@@ -42,19 +42,18 @@ describe('tarot content registry', () => {
     expect(TAROT_THREAD_DEFINITIONS).toHaveLength(9)
   })
 
-  it('provides authored career meanings for every card and keeps general separate', () => {
+  it('provides authored topic meanings for every card, orientation and topic', () => {
+    const topics = ['career', 'relationship', 'personal-growth', 'decision'] as const
     for (const card of TAROT_CARD_DEFINITIONS) {
-      expect(card.domainMeanings.map((meaning) => meaning.category)).toEqual([
-        'career',
-      ])
+      expect(card.domainMeanings.map((meaning) => meaning.category)).toEqual(topics)
+      expect(new Set(card.domainMeanings.map((meaning) => meaning.category)).size).toBe(4)
       for (const orientation of ['upright', 'reversed'] as const) {
         const general = resolveMeaningBlock(card, 'general', orientation)
-        const career = resolveMeaningBlock(card, 'career', orientation)
         expect(general).toBe(card[orientation])
-        expect(career).toBeDefined()
-        expect(career).not.toBe(general)
-        for (const meaning of [general, career]) {
+        for (const topic of topics) {
+          const meaning = resolveMeaningBlock(card, topic, orientation)
           expect(meaning).toBeDefined()
+          expect(meaning).not.toBe(general)
           expect(meaning?.core.trim().length).toBeGreaterThan(10)
           expect(meaning?.imbalance.trim().length).toBeGreaterThan(10)
           expect(meaning?.practice.trim().length).toBeGreaterThan(10)
@@ -62,22 +61,36 @@ describe('tarot content registry', () => {
           expect(meaning?.threads.length).toBeGreaterThan(0)
         }
       }
-      expect(resolveMeaningBlock(card, 'relationship', 'upright')).toBeUndefined()
-      expect(resolveMeaningBlock(card, 'personal-growth', 'reversed')).toBeUndefined()
-      expect(resolveMeaningBlock(card, 'decision', 'upright')).toBeUndefined()
     }
   })
 
-  it('opens only fully covered topics', () => {
+  it('opens all five topics and hides any topic missing a card or direction', () => {
     expect(getAvailableQuestionCategories(TAROT_CARD_DEFINITIONS)).toEqual([
       'general',
       'career',
+      'relationship',
+      'personal-growth',
+      'decision',
     ])
     const incomplete = TAROT_CARD_DEFINITIONS.map((card, index) =>
       index === 0 ? { ...card, domainMeanings: [] } : card,
     )
     expect(getAvailableQuestionCategories(incomplete)).toEqual(['general'])
     expect(getAvailableQuestionCategories([])).toEqual(['general'])
+    const missingOneDirection = TAROT_CARD_DEFINITIONS.map((card, index) =>
+      index === 77
+        ? {
+            ...card,
+            domainMeanings: card.domainMeanings.map((meaning) =>
+              meaning.category === 'decision'
+                ? { ...meaning, reversed: { ...meaning.reversed, practice: '  ' } }
+                : meaning,
+            ),
+          }
+        : card,
+    )
+    expect(getAvailableQuestionCategories(missingOneDirection)).not.toContain('decision')
+    expect(getAvailableQuestionCategories(missingOneDirection)).toContain('relationship')
   })
 
   it('rejects empty text, malformed threads and duplicate domain topics', () => {
@@ -111,7 +124,7 @@ describe('tarot content registry', () => {
       ],
     }
     expect(validateTarotCardDefinitions([duplicated])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].domainMeanings[1].category' }),
+      expect.objectContaining({ path: 'cards[0].domainMeanings[4].category' }),
     )
 
     const oldVersion = { ...target, contentVersion: 'tarot-content-v0.1-draft' }
@@ -120,19 +133,44 @@ describe('tarot content registry', () => {
     )
   })
 
-  it('rejects duplicated authored text across cards and directions', () => {
+  it('rejects duplicated authored text across cards, directions and topics', () => {
     const [first, second, ...rest] = TAROT_CARD_DEFINITIONS
-    const careerCore = first!.domainMeanings[0]!.upright.core
+    const relationshipCore = first!.domainMeanings.find(
+      (meaning) => meaning.category === 'relationship',
+    )!.upright.core
     const duplicated = [
       first!,
       {
         ...second!,
-        reversed: { ...second!.reversed, core: `  ${careerCore}\n` },
+        upright: { ...second!.upright, core: `  ${relationshipCore}\n` },
       },
       ...rest,
     ]
     expect(validateTarotCardDefinitions(duplicated)).toContainEqual(
-      expect.objectContaining({ path: 'cards[1].reversed.core' }),
+      expect.objectContaining({ path: 'cards[1].upright.core' }),
+    )
+    const growthPractice = first!.domainMeanings.find(
+      (meaning) => meaning.category === 'personal-growth',
+    )!.reversed.practice
+    const duplicatedTopic = TAROT_CARD_DEFINITIONS.map((card, index) =>
+      index === 1
+        ? {
+            ...card,
+            domainMeanings: card.domainMeanings.map((meaning) =>
+              meaning.category === 'decision'
+                ? {
+                    ...meaning,
+                    reversed: { ...meaning.reversed, practice: growthPractice },
+                  }
+                : meaning,
+            ),
+          }
+        : card,
+    )
+    expect(validateTarotCardDefinitions(duplicatedTopic)).toContainEqual(
+      expect.objectContaining({
+        path: 'cards[1].domainMeanings[3].reversed.practice',
+      }),
     )
   })
 
@@ -161,7 +199,7 @@ describe('tarot content registry', () => {
 describe('tarot content metadata and spread', () => {
   it('exposes new metadata and disclaimer without legacy templates', () => {
     expect(TAROT_CONTENT_METADATA.schemaVersion).toBe('tarot-schema-v1')
-    expect(TAROT_CONTENT_METADATA.contentVersion).toBe('tarot-content-v0.2')
+    expect(TAROT_CONTENT_METADATA.contentVersion).toBe('tarot-content-v0.3')
     expect(TAROT_CONTENT_METADATA.status).toBe('editorial-draft')
     expect(TAROT_DISCLAIMER).toContain('自我探索')
     expect(TAROT_DISCLAIMER).toContain('不能替代')

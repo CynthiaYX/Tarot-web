@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { QUESTION_CATEGORY_OPTIONS, QUESTION_MAX_LENGTH, validateQuestionDraft } from './question-form'
+import { COPY } from '@/content/copy'
 
 describe('question draft validation', () => {
   it('normalizes controls and whitespace before validating the length', () => {
@@ -31,6 +32,15 @@ describe('question draft validation', () => {
     for (const option of QUESTION_CATEGORY_OPTIONS) {
       expect(validateQuestionDraft(option.value, option.example).ok).toBe(true)
     }
+  })
+
+  it('rejects a known category outside the available set with generic guidance', () => {
+    const result = validateQuestionDraft('relationship', '我可以观察哪些选择？', ['general', 'career'])
+    expect(result.ok).toBe(false)
+    expect(result.category).toBeNull()
+    expect(result.error).toBe(COPY.question.errors.categoryUnavailable)
+    expect(result.error).toContain('当前可用的主题')
+    expect(result.error).not.toContain('事业')
   })
 
   it('applies the contract safety order and stops at the first matching class', () => {

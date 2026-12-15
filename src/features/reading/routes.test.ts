@@ -7,7 +7,7 @@ function session(phase: ReadingSession['phase'], result: ReadingSession['result'
   return {
     sessionId: 'session-test',
     schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.2',
+    contentVersion: 'tarot-content-v0.3',
     engineVersion: 'tarot-engine-v2',
     phase,
     question: { category: 'general', text: '一个安全的探索问题' },

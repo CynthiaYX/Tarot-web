@@ -141,4 +141,23 @@ describe('QuestionForm with gated categories', () => {
       'question-example-general',
     ])
   })
+
+  it('keeps the five-category order when every category is available', () => {
+    const wrapper = mount(QuestionForm, {
+      props: { category: 'general', text: '' },
+    })
+
+    expect(wrapper.findAll('[data-testid^="question-category-"]').map((button) => button.attributes('data-testid'))).toEqual([
+      'question-category-relationship',
+      'question-category-career',
+      'question-category-personal-growth',
+      'question-category-decision',
+      'question-category-general',
+    ])
+    expect(wrapper.findAll('[data-testid^="question-example-"]').map((button) => button.attributes('data-testid'))).toEqual([
+      'question-example-general',
+      'question-example-relationship',
+      'question-example-career',
+    ])
+  })
 })

@@ -1,5 +1,5 @@
 export const TAROT_SCHEMA_VERSION = 'tarot-schema-v1' as const
-export const TAROT_CONTENT_VERSION = 'tarot-content-v0.2' as const
+export const TAROT_CONTENT_VERSION = 'tarot-content-v0.3' as const
 export const TAROT_CONTENT_STATUS = 'editorial-draft' as const
 export const TAROT_SPREAD_VERSION = 'spread-v1' as const
 /** 牌面静态素材的发布目录版本；与牌义内容版本相互独立。 */

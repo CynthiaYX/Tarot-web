@@ -76,7 +76,7 @@ export const COPY = {
     ],
     errors: {
       category: '请选择一个探索主题。',
-      categoryUnavailable: '这个探索主题的专属牌义还没有完整开放，请先选择综合或事业主题。',
+      categoryUnavailable: '这个探索主题的专属牌义还没有完整开放，请选择当前可用的主题。',
       empty: '请先写下一个想探索的问题。',
       tooLong: (max: number) => `问题请控制在 ${max} 个字符以内。`,
       navigation: '牌局已保存，但页面暂时无法打开，请从首页继续。',
