@@ -8,7 +8,12 @@ import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { COPY, TAROT_DISCLAIMER } from '@/content/copy'
-import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
+import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
+import {
+  getAvailableQuestionCategories,
+  type QuestionCategory,
+  type QuestionSafetyAssessment,
+} from '@/domain/tarot'
 
 /**
  * 提问页：把用户的问题交给阅读流程。
@@ -26,6 +31,9 @@ import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
 const router = useRouter()
 const readingStore = useReadingStore()
 
+const availableCategories = getAvailableQuestionCategories(
+  TAROT_CARD_DEFINITIONS,
+)
 const category = ref<QuestionCategory>('general')
 const text = ref('')
 const isSubmitting = ref(false)
@@ -35,7 +43,8 @@ const safetyAssessment = ref<QuestionSafetyAssessment | null>(null)
 const recoveryErrorMessage = computed(() => {
   if (
     readingStore.recoveryStatus === 'storage-failed' ||
-    readingStore.recoveryStatus === 'invalid-cleared'
+    readingStore.recoveryStatus === 'invalid-cleared' ||
+    readingStore.recoveryStatus === 'version-outdated'
   ) {
     return readingStore.recoveryMessage
   }
@@ -62,7 +71,11 @@ async function submit(): Promise<void> {
   if (isSubmitting.value) return
 
   errorMessage.value = null
-  const validation = validateQuestionDraft(category.value, text.value)
+  const validation = validateQuestionDraft(
+    category.value,
+    text.value,
+    availableCategories,
+  )
   safetyAssessment.value = validation.assessment
 
   if (!validation.ok || !validation.category) {
@@ -107,6 +120,7 @@ async function submit(): Promise<void> {
       :disabled="isSubmitting"
       :error-message="errorMessage"
       :safety-assessment="safetyAssessment"
+      :available-categories="availableCategories"
       @update:category="updateCategory"
       @update:text="updateText"
       @submit="submit"

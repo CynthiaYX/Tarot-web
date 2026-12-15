@@ -15,8 +15,8 @@ function session(
   return {
     sessionId: 'session-question-1',
     schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.1-draft',
-    engineVersion: 'tarot-engine-v1',
+    contentVersion: 'tarot-content-v0.2-editorial-draft',
+    engineVersion: 'tarot-engine-v2',
     phase,
     question: { category: 'general', text: questionText },
     spreadId: 'situation-obstacle-advice',
@@ -83,30 +83,46 @@ describe('QuestionView', () => {
     )
   })
 
-  it('refreshes examples on category changes without overwriting the draft', async () => {
+  it('opens only categories with complete authored coverage and refreshes examples without overwriting the draft', async () => {
     const { wrapper } = await mountPage()
     const input = wrapper.get('[data-testid="question-input"]')
 
+    expect(wrapper.findAll('[data-testid^="question-category-"]').map((button) =>
+      button.attributes('data-testid'),
+    ).sort()).toEqual(['question-category-career', 'question-category-general'])
+    expect(wrapper.find('[data-testid="question-category-relationship"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="question-category-decision"]').exists()).toBe(false)
+
     await input.setValue('我自己写下的问题')
-    await wrapper.get('[data-testid="question-category-decision"]').trigger('click')
+    await wrapper.get('[data-testid="question-category-career"]').trigger('click')
 
     expect((input.element as HTMLTextAreaElement).value).toBe('我自己写下的问题')
     expect(
       wrapper.findAll('[data-testid^="question-example-"]').map(
         (button) => button.attributes('data-testid'),
       ),
-    ).toEqual([
-      'question-example-decision',
-      'question-example-relationship',
-      'question-example-career',
-    ])
+    ).toEqual(['question-example-career', 'question-example-general'])
 
-    await wrapper.get('[data-testid="question-example-career"]').trigger('click')
+    await wrapper.get('[data-testid="question-example-general"]').trigger('click')
     expect((input.element as HTMLTextAreaElement).value).toBe(
-      '我可以从哪些方面重新整理近期的工作方向？',
+      '此刻我最值得留意的内在需求和下一步是什么？',
     )
-    expect(wrapper.get('[data-testid="question-category-decision"]').classes()).toContain(
+    expect(wrapper.get('[data-testid="question-category-career"]').classes()).toContain(
       'selected',
+    )
+  })
+
+  it('shows the version-outdated recovery notice before the submit button', async () => {
+    const { wrapper } = await mountPage({
+      recoveryStatus: 'version-outdated',
+      recoveryMessage: '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+    })
+
+    expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain(
+      '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+    )
+    expect(wrapper.text().indexOf('解读内容或规则已更新')).toBeLessThan(
+      wrapper.text().indexOf('开始探索'),
     )
   })
 

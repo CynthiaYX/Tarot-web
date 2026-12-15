@@ -25,8 +25,8 @@ function session(
   return {
     sessionId: 'session-home-1',
     schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.1-draft',
-    engineVersion: 'tarot-engine-v1',
+    contentVersion: 'tarot-content-v0.2',
+    engineVersion: 'tarot-engine-v2',
     phase,
     question: { category: 'general', text: '我该如何面对此刻的犹豫？' },
     spreadId: 'situation-obstacle-advice',
@@ -107,6 +107,22 @@ describe('HomeView', () => {
 
     expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain('已安全清除')
     expect(wrapper.text()).toContain('不会影响其他本地数据')
+  })
+
+  it('版本失效时首页显示规则更新提示', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: {
+        reading: {
+          session: null,
+          recoveryStatus: 'version-outdated',
+          recoveryMessage: '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain('旧版牌局不能沿用')
+    expect(wrapper.find('[data-testid="home-continue"]').exists()).toBe(false)
   })
 
   it('系统偏好减少动态效果时，首页三牌视觉切换到 reduced 模式', async () => {

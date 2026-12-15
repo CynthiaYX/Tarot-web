@@ -40,7 +40,11 @@ const isCompleted = computed(() => readingStore.currentSession?.phase === 'compl
 const continueLabel = computed(() =>
   isCompleted.value ? COPY.home.viewResult : COPY.home.continue,
 )
-const showRecoveryNote = computed(() => readingStore.recoveryStatus === 'invalid-cleared')
+const showRecoveryNote = computed(
+  () =>
+    readingStore.recoveryStatus === 'invalid-cleared' ||
+    readingStore.recoveryStatus === 'version-outdated',
+)
 
 async function goTo(route: string): Promise<boolean> {
   try {

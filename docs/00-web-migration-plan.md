@@ -136,7 +136,7 @@
 | 4 | 十个阶段的分阶段详述 | 页面交互 |
 | 5 | 抽牌映射、牌阵、78 张牌组、正逆位、洗牌公平性、单一活动牌局 | 领域规则 |
 | 6 | 主题、四类安全拦截、问题规范化 | 合规核心 |
-| 7 | 规则解牌（组合信号、模板、措辞中和、自检） | 解牌引擎 |
+| 7 | 规则解牌（人工牌义、主题完整覆盖、显式共享线索对照、自检） | 解牌引擎 |
 | 8 | 结果页信息架构（9 个区块顺序固定） | 结果页 |
 | 9 | 快照稳定性、恢复策略、非法快照、阶段事实合法性表、路由守卫 | 恢复与守卫 |
 | 10 | 异常与降级总表 | 验收点 |
@@ -153,20 +153,21 @@
 | 2 | **两处可定业务行为：都不做，完全保持小程序现有行为** | 首页「开始一次新探索」不加覆盖确认框；`selecting → ready` 的「重来一次」不放出入口（见 4.3） |
 | 3 | **交付位置：`docs/00-web-migration-plan.md`（单文件）** | 本文档 |
 
-### 2.5 版本契约（必须沿用的当前值）
+### 2.5 版本契约（当前值；牌义与引擎已于 v0.2 升级）
 
 | 项 | 当前值 | 来源 |
 | --- | --- | --- |
 | 数据契约版本 | `tarot-schema-v1` | `src/content/tarot/metadata.ts` |
-| 牌义内容版本 | `tarot-content-v0.1-draft` | 同上 |
-| 内容审核状态 | `draft-unreviewed` | 同上 |
+| 牌义内容版本 | `tarot-content-v0.2` | 同上 |
+| 内容审核状态 | `editorial-draft` | 同上 |
 | 牌阵版本 | `spread-v1` | 同上 |
-| 解牌引擎版本 | `tarot-engine-v1` | `src/domain/tarot/versions.ts` |
-| 文案模板版本 | `template-v1` | 业务文档 14.2 |
+| 解牌引擎版本 | `tarot-engine-v2` | `src/domain/tarot/versions.ts` |
+| 文案模板版本 | 已退役（无需匹配此版本；固定引导文案在 `src/content/tarot/reading-copy.ts`） | 业务文档 14.2 |
 | 资源清单版本 | `tarot-assets-v0.1-draft` | `src/content/tarot/asset-manifest.ts` |
+| 牌面素材发布版本 | `tarot-content-v0.1-draft`（与牌义版本独立） | `src/content/tarot/metadata.ts`、`asset-release.ts` |
 | 本地存储键 | `tarot.active-session.v1` | `src/adapters/storage/active-session.ts:8` |
 
-网页端可以定义自己的版本号体系，但**必须同样具备「版本不匹配即不兼容」的判定**，否则旧牌局会用新牌义重算出用户没见过的解读。
+网页端可以定义自己的版本号体系，但**必须同样具备「版本不匹配即不兼容」的判定**，否则旧牌局会用新牌义重算出用户没见过的解读。当前旧快照不自动迁移：清除并提示「解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。」。牌面 URL 的目录版本升级不影响 78 张牌的 `cardId`；不要改动已发布素材路径。
 
 ## 3. 技术架构确认（A 部分）
 
@@ -198,14 +199,14 @@
 ```text
 src/
 ├─ domain/tarot/          # 原样移植：类型、状态机、随机、校验、结果契约
-├─ content/tarot/         # 原样移植：78 张牌、牌阵、模板、元数据、资源清单
+├─ content/tarot/         # 78 张牌、三牌阵、通用/事业人工牌义、受控线索目录、元数据、资源清单
 ├─ features/reading/      # 原样移植：流程编排、路由判定、安全、解牌、资源状态、断点窗口
 ├─ stores/                # 原样移植：app、reading（仅替换依赖注入类型）
 ├─ adapters/
 │  ├─ random/web-crypto.ts    # 重写：Web Crypto 随机源
 │  ├─ storage/local-session.ts# 重写：localStorage 仓储
 │  └─ assets/image-loader.ts  # 重写：Image/decode 加载器
-├─ components/            # 模板标签改写：home / reading / tarot-deck
+├─ components/            # Vue 视图组件：home / reading / tarot-deck
 ├─ views/                 # 重写：HomeView / QuestionView / ReadingView / ResultView
 ├─ router/                # 重写：路由表与守卫胶水
 ├─ styles/                # 重写：令牌、rpx 函数、断点
@@ -663,18 +664,19 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 - 实时校验（边写边提示）与提交校验（严格顺序、命中即停）**分离实现**，不得合并成一个函数。
 - `QUESTION_MAX_LENGTH = 200`；`normalizeQuestionText` 先规范化再计数。
-- 主题 5 个：`relationship / career / personal-growth / decision / general`，默认 `general`；主题只影响牌义主题化选择、结果标题、示例排序，**不影响**牌序与正逆位。
+- 类型枚举保留 5 个主题：`relationship / career / personal-growth / decision / general`，但问题页**只显示、只接受已完整覆盖的主题**（当前 `general` / `career`），默认 `general`；未开放主题即使直接提交也失败，不回退通用牌义。主题只影响牌义读取、结果标题/开场与示例排序，**不影响**牌序与正逆位。
 - 拦截文案与建议改写句以业务文档 §6、§11 为准。
 
 ### 4.10 规则解牌契约（见业务文档 §7）
 
 输出结构 `ReadingResult` 必须包含：标题、摘要、三张逐牌解读（牌位名 → 牌面 → 关键词 → 解读文字）、综合解读、可以尝试、不妨留意、留给自己的问题、说明、版本信息。
 
-生成流程（顺序不可变）：组合信号分析 → 模板选择 → 各段文本生成 → 措辞中和 → 结构自检。
+生成流程：输入与牌位校验 → 问题安全边界 → 主题完整覆盖门控 → 读取当前主题、当前方向的人工牌义 → 依据作者显式标注、被至少两张牌当前方向共享的 `threads` 生成综合对照（没有就明确不建立联系）→ 取建议牌位 `practice`、阻碍牌位 `imbalance` 与逐牌 `reflectionQuestion` → 严格结果自检。
 
 硬要求：
 
-- 措辞中和必须消除确定性、命令式、灾难性表达。
+- 表达边界按业务文档第 1 章执行；牌义逐条人工撰写，不按花色/等级套模板，不运行时改写、扩写或回退通用牌义。问题按纯文本字面展示。
+- 综合解读只使用显式 `threads`，不得凭关键词、花色、正则或大牌数推断支持、冲突、因果。旧组合信号、四套模板、`support/tension/major-focus/base`、`template-v1` 与固定回退套话全部退役。
 - 自检失败 → 视为解牌失败 → 保留牌局、提示「本地规则解读暂时无法完成：{原因}」并提供重试。
 - 解牌确定性：同一快照重算必须得到相同结果（保证 `interpreting` 阶段恢复时重算无副作用）。
 - 端口 `ReadingEngine` 保留，为未来 AI 增强留口；**本期只实现 `RuleInterpretationProvider`**，不接任何模型。
@@ -842,7 +844,7 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 
 **完成门槛**：领域/内容层零 Vue/Pinia/路由/浏览器引用（`grep` 校验）；上述测试全绿。
 
-**未验证边界**：内容仍为 `draft-unreviewed` 草稿，牌义质量与授权不在本轮验收范围。
+**历史未验证边界（当时）**：迁移首版内容为未审核草稿；当前已改为 `editorial-draft` 的离线原创编辑稿，牌义审核与授权仍待完成。
 
 ### 步骤 2：适配器重写（随机 / 存储 / 资源）
 
@@ -1060,7 +1062,7 @@ question → ready → shuffling → cutting → spreading → selecting → pla
 | # | 风险 / 边界 | 影响 | 处理 |
 | --- | --- | --- | --- |
 | 1 | **牌面已接入，剩余是体积与授权** | 78 张 WebP 共 12,079,402 B 随 `dist` 上传（102 个文件 / 15.76 MB），首屏不加载但整站体积上升 | 已按方案 A 落地：`public/static/tarot/<内容版本>/<内容哈希>/`（路径含内容哈希 → `immutable`，替换素材自动换 URL）；根部 4 个占位资源保留为降级路径。`output/tarot-sources/` 约 300 MB 原图仍 gitignored，不入库 |
-| 2 | **内容 `draft-unreviewed`** | 牌义为开发草稿，授权未定 | 免责声明与内容状态声明必须原样保留；不得在 UI 中暗示已审核。牌面已接入后声明改为「当前牌义为原创开发草稿，字体、音效、牌义审核及相关授权尚未完成。」（删去已不成立的「正式牌面」，见业务文档 §1.4） |
+| 2 | **内容 `editorial-draft`** | 牌义为离线原创编辑稿，持续校订；审核与授权未定 | 免责声明与内容状态声明继续展示（「当前牌义为离线原创中文编辑稿，供自我反思参考，不是确定预测；牌义仍在持续校订。」）；不得在 UI 中暗示已审核。仅综合、事业主题完整覆盖并开放，其余主题不可选、不可提交、不回退通用牌义。 |
 | 3 | **`session-725a28d1-dfc2-4a60-bd64-d519979cb67d` 不可读** | 该会话可能含额外决策 | `session_trace` / `session_search` 均返回 outside caller workspace；本文以参考仓库 + 业务文档为唯一事实源。若用户补充该会话内容，需回看第 3、4 章 |
 | 4 | 微信真机体验无法等价复现 | 滚动惯性、图片解码尺寸语义 | 明确列为未验证边界；以 Chromium 桌面/移动模拟为准 |
 | 5 | 全响应式桌面是**新增工作量** | 参考实现零断点，331 处 rpx 需全量改写 | 单列为步骤 8，估算占比约 20–25%，不混入「1:1 迁移」 |

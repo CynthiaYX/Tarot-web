@@ -29,12 +29,14 @@ interface QuestionFormProps {
   readonly disabled?: boolean
   readonly errorMessage?: string | null
   readonly safetyAssessment?: QuestionSafetyAssessment | null
+  readonly availableCategories?: readonly QuestionCategory[]
 }
 
 const props = withDefaults(defineProps<QuestionFormProps>(), {
   disabled: false,
   errorMessage: null,
   safetyAssessment: null,
+  availableCategories: () => QUESTION_CATEGORY_OPTIONS.map((option) => option.value),
 })
 
 const emit = defineEmits<{
@@ -47,11 +49,17 @@ const normalizedTextLength = computed(
   () => normalizeQuestionText(props.text).length,
 )
 
+const availableOptions = computed(() =>
+  QUESTION_CATEGORY_OPTIONS.filter((option) =>
+    props.availableCategories.includes(option.value),
+  ),
+)
+
 const exampleOptions = computed(() => {
-  const selected = QUESTION_CATEGORY_OPTIONS.filter(
+  const selected = availableOptions.value.filter(
     (option) => option.value === props.category,
   )
-  const remaining = QUESTION_CATEGORY_OPTIONS.filter(
+  const remaining = availableOptions.value.filter(
     (option) => option.value !== props.category,
   )
   return [...selected, ...remaining].slice(0, 3)
@@ -121,7 +129,7 @@ function submit(): void {
           aria-labelledby="question-category-label"
         >
           <button
-            v-for="option in QUESTION_CATEGORY_OPTIONS"
+            v-for="option in availableOptions"
             :key="option.value"
             type="button"
             class="category-option"

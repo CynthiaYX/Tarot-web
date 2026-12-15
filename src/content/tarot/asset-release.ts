@@ -1,7 +1,7 @@
 /**
  * 牌面发布清单（由 npm run assets:build 生成，请勿手动编辑）。
  *
- * version 跟随 TAROT_CONTENT_VERSION，hash 由每张图的 sha256 派生，
+ * version 跟随 TAROT_ASSET_VERSION，hash 由每张图的 sha256 派生，
  * 因此文件内容一变，URL 就变，CDN 的 immutable 缓存不会读到旧图。
  *
  * 来源：Wikimedia Commons, Category:Rider-Waite tarot deck,

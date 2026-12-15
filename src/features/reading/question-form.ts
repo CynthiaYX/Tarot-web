@@ -35,6 +35,7 @@ function isQuestionCategory(value: unknown): value is QuestionCategory {
 export function validateQuestionDraft(
   category: unknown,
   text: unknown,
+  allowedCategories: readonly QuestionCategory[] = QUESTION_CATEGORIES,
 ): QuestionDraftValidation {
   const normalizedText = normalizeQuestionText(
     typeof text === "string" ? text : "",
@@ -48,6 +49,16 @@ export function validateQuestionDraft(
       normalizedText,
       assessment,
       error: COPY.question.errors.category,
+    };
+  }
+
+  if (!allowedCategories.includes(category)) {
+    return {
+      ok: false,
+      category: null,
+      normalizedText,
+      assessment,
+      error: COPY.question.errors.categoryUnavailable,
     };
   }
 

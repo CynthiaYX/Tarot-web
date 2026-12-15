@@ -59,8 +59,8 @@ function createResult(overrides: Partial<ReadingResult> = {}): ReadingResult {
     disclaimer: TAROT_DISCLAIMER,
     versionMetadata: {
       schemaVersion: 'tarot-schema-v1',
-      contentVersion: 'tarot-content-v0.1-draft',
-      engineVersion: 'tarot-engine-v1',
+      contentVersion: 'tarot-content-v0.2',
+      engineVersion: 'tarot-engine-v2',
     },
     ...overrides,
   }
@@ -167,7 +167,7 @@ describe('ReadingResultView', () => {
       TAROT_CONTENT_NOTICE,
     )
     expect(wrapper.get('[data-testid="result-version"]').text()).toBe(
-      'tarot-schema-v1 · tarot-content-v0.1-draft · tarot-engine-v1',
+      'tarot-schema-v1 · tarot-content-v0.2 · tarot-engine-v2',
     )
   })
 

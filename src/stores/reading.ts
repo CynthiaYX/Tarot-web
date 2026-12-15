@@ -34,6 +34,7 @@ export type ReadingRecoveryStatus =
   | 'empty'
   | 'restored'
   | 'invalid-cleared'
+  | 'version-outdated'
   | 'interpretation-pending'
   | 'storage-failed'
 
@@ -145,8 +146,13 @@ export const useReadingStore = defineStore('reading', () => {
       if (error instanceof InvalidActiveSessionSnapshotError) {
         session.value = null
         resetResourceAvailability()
-        recoveryStatus.value = 'invalid-cleared'
-        recoveryMessage.value = COPY.errors.snapshotCorrupted
+        if (error.reason === 'invalid-version') {
+          recoveryStatus.value = 'version-outdated'
+          recoveryMessage.value = COPY.errors.versionOutdated
+        } else {
+          recoveryStatus.value = 'invalid-cleared'
+          recoveryMessage.value = COPY.errors.snapshotCorrupted
+        }
         return null
       }
 

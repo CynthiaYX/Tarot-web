@@ -1,7 +1,7 @@
 import type { CardId } from '@/domain/tarot'
 import { TAROT_ASSET_RELEASE } from './asset-release'
 import { TAROT_CARD_DEFINITIONS } from './cards'
-import { TAROT_CONTENT_VERSION } from './metadata'
+import { TAROT_ASSET_VERSION } from './metadata'
 
 export type CardAssetFormat = 'webp' | 'png' | 'jpg'
 
@@ -93,7 +93,7 @@ export function createCardAssetManifest(
   return TAROT_CARD_DEFINITIONS.map((card) => {
     const entry = {
       cardId: card.id,
-      contentVersion: TAROT_CONTENT_VERSION,
+      contentVersion: TAROT_ASSET_VERSION,
       hash: DRAFT_CARD_ASSET_HASH,
       width: DRAFT_CARD_ASSET_WIDTH,
       height: DRAFT_CARD_ASSET_HEIGHT,

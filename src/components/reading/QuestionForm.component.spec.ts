@@ -119,3 +119,26 @@ describe('QuestionForm', () => {
     expect(disabled.emitted('submit')).toBeUndefined()
   })
 })
+
+describe('QuestionForm with gated categories', () => {
+  it('renders only available categories and their example ordering', async () => {
+    const wrapper = mount(QuestionForm, {
+      props: { category: 'general', text: '', availableCategories: ['general', 'career'] },
+    })
+
+    expect(wrapper.findAll('[data-testid^="question-category-"]').map((button) => button.attributes('data-testid')).sort()).toEqual([
+      'question-category-career',
+      'question-category-general',
+    ])
+    expect(wrapper.findAll('[data-testid^="question-example-"]').map((button) => button.attributes('data-testid'))).toEqual([
+      'question-example-general',
+      'question-example-career',
+    ])
+
+    await wrapper.setProps({ category: 'career' })
+    expect(wrapper.findAll('[data-testid^="question-example-"]').map((button) => button.attributes('data-testid'))).toEqual([
+      'question-example-career',
+      'question-example-general',
+    ])
+  })
+})

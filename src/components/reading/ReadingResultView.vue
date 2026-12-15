@@ -425,6 +425,10 @@ function assetFor(cardId: CardId): CardAssetState {
   margin-top: rpx(12);
 }
 
+.section-copy {
+  white-space: pre-line;
+}
+
 .version-copy {
   margin: 0;
   color: var(--color-text-muted);

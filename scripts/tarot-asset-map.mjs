@@ -148,12 +148,12 @@ export function parseCommonsTitle(title) {
 }
 
 /** 从内容层读取内容版本，避免脚本里再抄一份字符串。 */
-export async function readContentVersion(root = process.cwd()) {
+export async function readAssetVersion(root = process.cwd()) {
   const path = join(root, 'src', 'content', 'tarot', 'metadata.ts')
   const source = await readFile(path, 'utf8')
-  const match = /TAROT_CONTENT_VERSION = '([^']+)'/u.exec(source)
+  const match = /TAROT_ASSET_VERSION = '([^']+)'/u.exec(source)
   if (!match?.[1]) {
-    throw new Error(`无法从 ${path} 读取 TAROT_CONTENT_VERSION`)
+    throw new Error(`无法从 ${path} 读取 TAROT_ASSET_VERSION`)
   }
   return match[1]
 }

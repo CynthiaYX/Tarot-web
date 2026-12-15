@@ -432,6 +432,36 @@ describe('reading store persistence and recovery', () => {
     )
   })
 
+  it('maps an outdated snapshot version to version-outdated copy and clears it', () => {
+    const fixture = createTestStore()
+    fixture.storage.values.set(
+      ACTIVE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...createSession(),
+        schemaVersion: 'tarot-schema-v1',
+        contentVersion: 'tarot-content-v0.1-draft',
+        engineVersion: 'tarot-engine-v1',
+      }),
+    )
+
+    expect(fixture.store.restoreActiveSession()).toBeNull()
+    expect(fixture.store.currentSession).toBeNull()
+    expect(fixture.store.recoveryStatus).toBe('version-outdated')
+    expect(fixture.store.recoveryMessage).toBe(
+      '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+    )
+    expect(fixture.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+
+    const oldContent = createTestStore()
+    oldContent.storage.values.set(
+      ACTIVE_SESSION_STORAGE_KEY,
+      JSON.stringify({ ...createSession(), contentVersion: 'tarot-content-v0.1-draft' }),
+    )
+    expect(oldContent.store.restoreActiveSession()).toBeNull()
+    expect(oldContent.store.recoveryStatus).toBe('version-outdated')
+    expect(oldContent.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+  })
+
   it('maps a pending interpretation to the interpretation-pending status and copy', () => {
     const fixture = createTestStore()
     fixture.repository.save(createInterpretingSession())

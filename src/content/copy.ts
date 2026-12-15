@@ -76,6 +76,7 @@ export const COPY = {
     ],
     errors: {
       category: '请选择一个探索主题。',
+      categoryUnavailable: '这个探索主题的专属牌义还没有完整开放，请先选择综合或事业主题。',
       empty: '请先写下一个想探索的问题。',
       tooLong: (max: number) => `问题请控制在 ${max} 个字符以内。`,
       navigation: '牌局已保存，但页面暂时无法打开，请从首页继续。',
@@ -180,6 +181,7 @@ export const COPY = {
   },
   errors: {
     snapshotCorrupted: '上次活动牌局快照已损坏，已安全清除，请重新开始。',
+    versionOutdated: '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
     interpretationPending: '活动牌局等待本地规则引擎重新生成解读。',
     storageUnavailable: '本地存储暂时不可用，请稍后重试。',
     noActiveSession: '当前没有可以恢复的活动牌局。',

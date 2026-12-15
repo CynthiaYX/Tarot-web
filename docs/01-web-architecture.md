@@ -136,7 +136,7 @@ engines.node: "^22.19.0 || ^24.0.0 || >=26.0.0"
 | 层 | 目录 | 职责 | 允许依赖 |
 | --- | --- | --- | --- |
 | 领域层 | `src/domain/tarot` | 类型、状态机事实校验、随机算法、结果契约、错误码 | 仅自身 |
-| 内容层 | `src/content/tarot` | 78 张牌定义、三牌阵、文案模板、元数据、资源清单 | 领域层 |
+| 内容层 | `src/content/tarot` | 78 张牌定义、三牌阵、原创人工通用/主题牌义、受控线索目录、解读固定引导文案、元数据、资源清单 | 领域层 |
 | 功能层 | `src/features/reading` | 流程编排、路由判定（纯函数）、安全评估、规则解牌、断点窗口 | 领域层、内容层 |
 | 状态层 | `src/stores` | Pinia store：活动牌局、恢复状态、资源可用性；依赖注入装配 | 领域层、功能层、适配器（注入） |
 | 适配层 | `src/adapters` | 平台能力的实现：随机、存储、资源加载 | 领域层（仅端口类型） |
@@ -211,13 +211,14 @@ Tarot-web/
    ├─ main.ts
    ├─ App.vue
    ├─ env.d.ts
-   ├─ domain/tarot/           # 原样移植（10 ts + 3 test）
+   ├─ domain/tarot/           # 独立移植（11 ts + 测试）
    │  ├─ types.ts  session.ts  reading.ts  result.ts  random.ts
    │  ├─ interpretation.ts  meaning.ts  errors.ts  versions.ts  index.ts
    │  └─ *.test.ts
-   ├─ content/tarot/          # 原样移植（7 ts + 2 test）
-   │  ├─ cards.ts  validation.ts  templates.ts  spreads.ts
-   │  ├─ metadata.ts  asset-manifest.ts  index.ts
+   ├─ content/tarot/          # 原创内容与结构校验（非原样移植）
+   │  ├─ cards.ts  major-cards-*.ts  minor-*-cards.ts  draft.ts
+   │  ├─ threads.ts  reading-copy.ts  validation.ts  spreads.ts
+   │  ├─ metadata.ts  asset-manifest.ts  asset-release.ts  index.ts
    │  └─ *.test.ts
    ├─ features/reading/       # 原样移植（11 ts + 8 test）
    │  ├─ reading-flow.ts  rule-interpretation.ts  question-form.ts
@@ -438,7 +439,7 @@ export interface ReadingEngineInput {
 }
 ```
 
-本期只有一个实现 `RuleInterpretationProvider`（原 `rule-interpretation.ts`，654 行，原样复制）。端口保留是为了行为契约 §13.3 的 AI 增强契约——但**本期不接线**。
+本期只有本地实现 `RuleInterpretationProvider`（`rule-interpretation.ts`）。端口保留是为了行为契约 §13.3 的 AI 增强契约——但**本期不接线**。引擎版本为 `tarot-engine-v2`，读取人工牌义并按显式共享的 `threads` 生成综合对照；旧模板、关键词扩写、等级插句、冲突轴线与运行时措辞替换均已删除。详细规则以业务文档 §7 为准。
 
 解牌必须是确定性的：同一 `(question, spread, drawnCards)` 必须产出逐字相同的结果，便于测试断言与「刷新后重新解牌」的一致性。
 
@@ -1253,8 +1254,8 @@ blob-report/
 
 | # | 风险 | 影响 | 处理 |
 | --- | --- | --- | --- |
-| 1 | **牌义审核与授权未完成** | 牌义仍是开发草稿，UI 不得暗示已审核 | 免责声明与内容状态声明原样保留；78 张牌面已于本版接入并通过验收（公有领域 RWS 1910 扫描件），剩余风险转为牌义、字体、音效的审核与授权 |
-| 2 | 内容 `draft-unreviewed` | 牌义为开发草稿，授权未定 | 免责声明与内容状态声明原样保留；UI 不得暗示已审核 |
+| 1 | **牌义审核与授权未完成** | 牌义为离线原创中文编辑稿（`editorial-draft`），并非已审核定稿；审核与授权未完成，UI 不得暗示已审核 | 免责声明与内容状态声明原样保留；78 张牌面为公有领域 RWS 1910 扫描件；仅综合、事业主题完整覆盖并开放，其余主题隐藏且拒绝提交；牌义、字体、音效的审核与授权仍属未完成边界 |
+| 2 | 内容 `editorial-draft` | 牌义持续校订；通用与事业的独立人工文本可能仍有编辑质量问题 | 当前内容版本 `tarot-content-v0.2`、引擎 `tarot-engine-v2`；旧牌局清除并提示重新开始；人工审稿与外部授权不因测试全绿而视为完成 |
 | 3 | Node 25 / 23 不受 Vitest 5 支持 | 本地/CI 可能出现莫名失败 | `engines` 写成 `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0` 直接拒装；`.nvmrc` 钉 24；CI 显式指定 Node 版本 |
 | 4 | Pinia 4 的 `@vue/devtools-api` 强制 peer | 漏装则 `npm install` 失败 | 已显式列入 devDependencies |
 | 5 | TypeScript 生态漂移（Volar 锁 `<7`） | 误升 TS 7 会直接崩 | 版本钉死 + §2.5 升级前置检查 |

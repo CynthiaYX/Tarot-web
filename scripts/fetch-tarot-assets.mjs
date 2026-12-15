@@ -8,7 +8,7 @@ import {
   COMMONS_SOURCE_PAGE,
   expectedImageKeys,
   parseCommonsTitle,
-  readContentVersion,
+  readAssetVersion,
   stripHtml,
 } from './tarot-asset-map.mjs'
 
@@ -216,7 +216,7 @@ async function downloadAll(entries, sourceDir) {
 
 async function main() {
   const root = process.cwd()
-  const contentVersion = await readContentVersion(root)
+  const contentVersion = await readAssetVersion(root)
   const sourceDir = join(root, 'output', 'tarot-sources', contentVersion)
   const provenancePath = join(root, 'output', 'tarot-sources', 'provenance.json')
 

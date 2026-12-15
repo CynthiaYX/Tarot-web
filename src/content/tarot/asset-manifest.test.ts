@@ -7,7 +7,7 @@ import {
   createCardAssetUrl,
   normalizeAssetBaseUrl,
 } from './asset-manifest'
-import { TAROT_CONTENT_VERSION } from './metadata'
+import { TAROT_ASSET_VERSION, TAROT_CONTENT_VERSION } from './metadata'
 
 describe('tarot card asset manifest', () => {
   it('creates one stable draft entry for every tarot card', () => {
@@ -23,7 +23,7 @@ describe('tarot card asset manifest', () => {
       expect(entry.imageKey).toBe(
         TAROT_CARD_DEFINITIONS.find((card) => card.id === entry.cardId)?.imageKey,
       )
-      expect(entry.contentVersion).toBe(TAROT_CONTENT_VERSION)
+      expect(entry.contentVersion).toBe(TAROT_ASSET_VERSION)
       expect(entry.hash).toBe(DRAFT_CARD_ASSET_HASH)
       expect(entry.width).toBeGreaterThan(0)
       expect(entry.height).toBeGreaterThan(0)
@@ -39,8 +39,9 @@ describe('tarot card asset manifest', () => {
     const fool = manifest.find((entry) => entry.cardId === 'major-00-the-fool')
 
     expect(fool?.url).toBe(
-      `https://cdn.example.com/tarot-assets/${TAROT_CONTENT_VERSION}/${DRAFT_CARD_ASSET_HASH}/tarot/major/00-the-fool.webp`,
+      `https://cdn.example.com/tarot-assets/${TAROT_ASSET_VERSION}/${DRAFT_CARD_ASSET_HASH}/tarot/major/00-the-fool.webp`,
     )
+    expect(TAROT_ASSET_VERSION).not.toBe(TAROT_CONTENT_VERSION)
     expect(fool?.url).not.toContain('question')
     expect(fool?.url).not.toContain('session')
     expect(fool?.url).not.toContain('upright')
@@ -66,7 +67,7 @@ describe('tarot card asset manifest', () => {
     const manifest = createCardAssetManifest('/static/tarot')
     const fool = manifest.find((entry) => entry.cardId === 'major-00-the-fool')
 
-    expect(fool?.url).toBe(`/static/tarot/${TAROT_CONTENT_VERSION}/${DRAFT_CARD_ASSET_HASH}/tarot/major/00-the-fool.webp`)
+    expect(fool?.url).toBe(`/static/tarot/${TAROT_ASSET_VERSION}/${DRAFT_CARD_ASSET_HASH}/tarot/major/00-the-fool.webp`)
   })
 
   it('rejects unsafe or malformed base URLs', () => {
@@ -84,7 +85,7 @@ describe('tarot card asset manifest', () => {
     expect(normalizeAssetBaseUrl('/static\\tarot')).toBe('')
     expect(
       createCardAssetUrl('https://cdn.example.com', {
-        contentVersion: TAROT_CONTENT_VERSION,
+        contentVersion: TAROT_ASSET_VERSION,
         hash: DRAFT_CARD_ASSET_HASH,
         imageKey: 'tarot/major/00-the-fool',
         format: 'webp',

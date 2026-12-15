@@ -14,6 +14,20 @@ export type QuestionCategory =
   | 'decision'
   | 'general'
 
+export type TopicCategory = Exclude<QuestionCategory, 'general'>
+
+/** 牌义作者显式标注的可对照线索，不从花色或关键词自动推断。 */
+export type MeaningThread =
+  | 'direction'
+  | 'courage'
+  | 'clarity'
+  | 'boundary'
+  | 'rest'
+  | 'collaboration'
+  | 'self-trust'
+  | 'resources'
+  | 'adaptation'
+
 export type ReadingPhase =
   | 'question'
   | 'ready'
@@ -27,17 +41,20 @@ export type ReadingPhase =
   | 'completed'
 
 export interface MeaningBlock {
-  readonly keywords: readonly string[]
+  /** 面向当前主题与方向的一句核心解读。 */
   readonly core: string
-  readonly emotions: readonly string[]
-  readonly opportunities: readonly string[]
-  readonly shadows: readonly string[]
-  readonly suggestions: readonly string[]
-  readonly reflectionQuestions: readonly string[]
+  /** 这份能量受阻、失衡或过度时的具体表现。 */
+  readonly imbalance: string
+  /** 一个具体、可执行的尝试。 */
+  readonly practice: string
+  /** 只属于这张牌与这个方向的反思问题，以问号结尾。 */
+  readonly reflectionQuestion: string
+  /** 显式主题线索，用于判断哪些牌确实共享可对照的议题。 */
+  readonly threads: readonly MeaningThread[]
 }
 
 export interface DomainMeaning {
-  readonly category: QuestionCategory
+  readonly category: TopicCategory
   readonly upright: MeaningBlock
   readonly reversed: MeaningBlock
 }
@@ -49,11 +66,11 @@ export interface TarotCardDefinition {
   readonly suit: Suit
   readonly rank: string | number | null
   readonly imageKey: string
+  /** 只用于结果页的短标签，不用于语义推断。 */
   readonly keywords: readonly string[]
   readonly upright: MeaningBlock
   readonly reversed: MeaningBlock
   readonly domainMeanings: readonly DomainMeaning[]
-  readonly tags: readonly string[]
   readonly contentVersion: string
 }
 
