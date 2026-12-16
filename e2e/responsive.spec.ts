@@ -49,6 +49,36 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(metrics.bodyScrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
 }
 
+async function expectCelestialBackdrop(page: Page, quiet: boolean) {
+  const backdrop = page.getByTestId('celestial-backdrop')
+  await expect(backdrop).toHaveCount(1)
+  await expect(backdrop).toBeVisible()
+  await expect(backdrop).toHaveClass(quiet ? /is-quiet/ : /^(?!.*is-quiet).*mode-/)
+  expect(
+    await backdrop.evaluate((node) => {
+      const style = getComputedStyle(node)
+      const rect = node.getBoundingClientRect()
+      return {
+        position: style.position,
+        pointerEvents: style.pointerEvents,
+        ariaHidden: node.getAttribute('aria-hidden'),
+        coversViewport:
+          Math.abs(rect.x) <= 1 &&
+          Math.abs(rect.y) <= 1 &&
+          Math.abs(rect.width - document.documentElement.clientWidth) <= 1 &&
+          Math.abs(rect.height - document.documentElement.clientHeight) <= 1,
+        hasGradient: style.backgroundImage.includes('linear-gradient'),
+      }
+    }),
+  ).toEqual({
+    position: 'fixed',
+    pointerEvents: 'none',
+    ariaHidden: 'true',
+    coversViewport: true,
+    hasGradient: true,
+  })
+}
+
 async function boxOf(locator: Locator): Promise<Box> {
   const box = await locator.boundingBox()
   expect(box, '目标元素应具有可见布局框').not.toBeNull()
@@ -343,6 +373,7 @@ for (const viewport of VIEWPORTS) {
           await seedSession(page, entry.session)
           await page.goto(entry.route)
           await expect(page.locator('body')).toBeVisible()
+          await expectCelestialBackdrop(page, entry.slug !== 'home')
           await expectNoHorizontalOverflow(page)
           await expectFontFloor(page, 13)
           await expectTouchTargets(page)

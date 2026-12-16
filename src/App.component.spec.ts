@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { h, nextTick } from 'vue'
+import { flushPromises } from '@vue/test-utils'
 import { mountWebComponent } from '@/test/component/harness'
 import App from '@/App.vue'
 import Toast from '@/components/ui/Toast.vue'
@@ -38,6 +39,34 @@ describe('App shell', () => {
 
     expect(wrapper.findComponent(Toast).exists()).toBe(true)
     expect(wrapper.findComponent(ConfirmDialog).exists()).toBe(true)
+  })
+
+  it('星图只挂载一次；进入流程页保持同一节点并切换为低亮度', async () => {
+    const { wrapper, router } = await mountWebComponent(App, {
+      routes: STUB_ROUTES,
+      initialRoute: '/',
+    })
+
+    const backdrop = wrapper.get('[data-testid="celestial-backdrop"]')
+    const element = backdrop.element
+    expect(wrapper.findAll('[data-testid="celestial-backdrop"]')).toHaveLength(1)
+    expect(backdrop.attributes('aria-hidden')).toBe('true')
+    expect(backdrop.classes()).not.toContain('is-quiet')
+    expect(backdrop.findAll('[data-sky-edge]')).toHaveLength(4)
+    expect(wrapper.find('.app-shell__main [data-testid="celestial-backdrop"]').exists()).toBe(false)
+
+    await router.push('/question')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="celestial-backdrop"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="celestial-backdrop"]').element).toBe(element)
+    expect(wrapper.get('[data-testid="celestial-backdrop"]').classes()).toContain('is-quiet')
+
+    await router.push('/')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="celestial-backdrop"]').element).toBe(element)
+    expect(wrapper.get('[data-testid="celestial-backdrop"]').classes()).not.toContain('is-quiet')
   })
 
   it('showToast 后提示条出现，且不接管焦点', async () => {

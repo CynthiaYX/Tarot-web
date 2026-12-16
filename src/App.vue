@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { computed } from 'vue'
+import { RouterView, useRoute } from 'vue-router'
+import CelestialBackdrop from '@/components/layout/CelestialBackdrop.vue'
 import Toast from '@/components/ui/Toast.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import { useAnimationMode } from '@/features/reading/use-animation-mode'
 
 /**
  * 应用外壳。
@@ -9,10 +12,17 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
  * 刻意**没有导航栏**：与小程序端保持一致，页面之间只通过业务按钮流转
  * （00 §7 的入口约束）。全局的提示条与确认框在这里挂一次，让四个视图共用同一个实例。
  */
+const route = useRoute()
+const animationMode = useAnimationMode()
+const isHome = computed(() => route.name === 'home')
 </script>
 
 <template>
   <div class="app-shell">
+    <CelestialBackdrop
+      :animation-mode="animationMode"
+      :quiet="!isHome"
+    />
     <main class="app-shell__main">
       <RouterView />
     </main>
@@ -23,14 +33,20 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 
 <style scoped>
 .app-shell {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  background: var(--color-background);
 }
 
 .app-shell__main {
+  position: relative;
+  z-index: 1;
   flex: 1;
+  min-width: 0;
   padding:
     calc(1.5rem + env(safe-area-inset-top, 0px))
     max(1rem, env(safe-area-inset-right, 0px))

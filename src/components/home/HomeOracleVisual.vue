@@ -6,6 +6,7 @@ import { BUNDLED_TAROT_ASSET_PATHS } from '@/features/reading/view-runtime'
 defineProps<{
   readonly variant: 'default' | 'compact'
   readonly animationMode: AnimationMode
+  readonly highlighted?: boolean
 }>()
 
 const spreadPositions = THREE_CARD_SPREAD.positions
@@ -15,7 +16,11 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 <template>
   <div
     class="oracle-visual"
-    :class="[`variant-${variant}`, `mode-${animationMode}`]"
+    :class="[
+      `variant-${variant}`,
+      `mode-${animationMode}`,
+      { 'is-highlighted': highlighted },
+    ]"
     :data-testid="`home-oracle-${variant}`"
   >
     <div class="celestial-stage">
@@ -108,15 +113,17 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 
 .ambient-glow {
   position: absolute;
-  inset: rpx(28);
+  inset: rpx(20);
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(216, 179, 106, 0.2),
-    rgba(96, 74, 117, 0.2) 42%,
+    rgba(240, 199, 119, 0.29),
+    rgba(116, 83, 149, 0.25) 42%,
     transparent 72%
   );
-  filter: blur(rpx(4));
+  filter: blur(rpx(5));
+  opacity: 0.78;
+  transition: opacity 480ms ease, scale 480ms ease;
 }
 
 .orbit {
@@ -143,10 +150,11 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 .orbit-inner {
   width: rpx(174);
   height: rpx(174);
-  border-color: rgba(216, 179, 106, 0.3);
+  border-color: rgba(216, 179, 106, 0.34);
   box-shadow:
-    inset 0 0 rpx(32) rgba(96, 74, 117, 0.12),
-    0 0 rpx(28) rgba(216, 179, 106, 0.08);
+    inset 0 0 rpx(32) rgba(96, 74, 117, 0.15),
+    0 0 rpx(28) rgba(216, 179, 106, 0.1);
+  transition: border-color 420ms ease, box-shadow 420ms ease;
 }
 
 .marker {
@@ -311,9 +319,26 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 1;
   width: rpx(176);
   height: rpx(172);
   transform: translate(-50%, -50%);
+
+  &::before {
+    position: absolute;
+    inset: rpx(-18) rpx(-46);
+    z-index: -1;
+    border-radius: 50%;
+    background: radial-gradient(
+      ellipse at center,
+      rgba(245, 205, 128, 0.36),
+      rgba(146, 99, 172, 0.17) 38%,
+      transparent 70%
+    );
+    opacity: 0.55;
+    transition: opacity 480ms ease;
+    content: '';
+  }
 }
 
 .oracle-card {
@@ -324,9 +349,15 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   width: rpx(82);
   height: rpx(132);
   border-radius: rpx(8);
-  box-shadow: 0 rpx(18) rpx(30) rgba(5, 2, 9, 0.4);
+  box-shadow:
+    0 rpx(18) rpx(30) rgba(5, 2, 9, 0.48),
+    0 0 0 rpx(1) rgba(221, 180, 111, 0.08);
   object-fit: contain;
   transform-origin: 50% 90%;
+  transition:
+    translate 460ms cubic-bezier(0.2, 0.72, 0.25, 1),
+    filter 420ms ease,
+    box-shadow 420ms ease;
 }
 
 .card-left {
@@ -355,6 +386,7 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
     0 0 rpx(12) rgba(246, 230, 185, 0.9),
     0 0 rpx(32) rgba(216, 179, 106, 0.65);
   transform: translateX(-50%);
+  transition: transform 420ms ease;
 }
 
 .spread-labels {
@@ -362,9 +394,10 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   justify-content: center;
   align-items: center;
   margin-top: -0.125rem;
-  color: rgba(216, 179, 106, 0.88);
-  font-size: var(--font-size-sm);
-  letter-spacing: 0.14em;
+  color: rgba(232, 199, 136, 0.94);
+  font-size: var(--font-size-label);
+  letter-spacing: 0.17em;
+  text-shadow: 0 0 rpx(16) rgba(216, 179, 106, 0.28);
 }
 
 .spread-separator {
@@ -445,8 +478,51 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   height: rpx(5);
 }
 
+.is-highlighted {
+  .ambient-glow {
+    opacity: 1;
+    scale: 1.08;
+  }
+
+  .orbit-inner {
+    border-color: rgba(247, 218, 158, 0.78);
+    box-shadow:
+      inset 0 0 rpx(40) rgba(126, 87, 157, 0.24),
+      0 0 rpx(38) rgba(235, 193, 117, 0.24);
+  }
+
+  .card-fan::before {
+    opacity: 1;
+  }
+
+  .card-center {
+    translate: 0 rpx(-8);
+    filter: brightness(1.13) saturate(1.06) drop-shadow(0 rpx(12) rpx(20) rgba(236, 190, 111, 0.34));
+  }
+
+  .center-spark {
+    transform: translateX(-50%) scale(1.35);
+  }
+}
+
 .mode-full .orbit-outer {
   animation: orbit-spin 26s linear infinite;
+}
+
+.mode-full .ambient-glow {
+  animation: ambient-breathe 8.5s ease-in-out infinite alternate;
+}
+
+.mode-full .card-left {
+  animation: card-deal-left 1.08s cubic-bezier(0.2, 0.76, 0.24, 1) 100ms both;
+}
+
+.mode-full .card-center {
+  animation: card-arrive 920ms cubic-bezier(0.2, 0.76, 0.24, 1) both;
+}
+
+.mode-full .card-right {
+  animation: card-deal-right 1.08s cubic-bezier(0.2, 0.76, 0.24, 1) 100ms both;
 }
 
 .mode-full .orbit-middle {
@@ -477,12 +553,49 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   animation: reduced-pulse 5s ease-in-out infinite alternate;
 }
 
+.mode-reduced.is-highlighted {
+  .ambient-glow {
+    scale: 1;
+  }
+
+  .card-center {
+    translate: 0 0;
+  }
+
+  .center-spark {
+    transform: translateX(-50%);
+  }
+}
+
 .mode-off .orbit,
 .mode-off .card-fan,
 .mode-off .star,
 .mode-off .ambient-glow,
 .mode-off .center-spark {
   animation: none;
+}
+
+.mode-off {
+  .ambient-glow,
+  .orbit-inner,
+  .card-fan::before,
+  .oracle-card,
+  .center-spark {
+    transition: none;
+  }
+
+  &.is-highlighted .ambient-glow {
+    scale: 1;
+  }
+
+  &.is-highlighted .card-center {
+    translate: 0 0;
+    filter: brightness(1.08);
+  }
+
+  &.is-highlighted .center-spark {
+    transform: translateX(-50%);
+  }
 }
 
 @keyframes orbit-spin {
@@ -500,6 +613,50 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   }
   to {
     transform: translate(-50%, -50%) rotate(0deg);
+  }
+}
+
+@keyframes ambient-breathe {
+  from {
+    opacity: 0.68;
+    scale: 0.96;
+  }
+  to {
+    opacity: 0.94;
+    scale: 1.04;
+  }
+}
+
+@keyframes card-arrive {
+  from {
+    opacity: 0.58;
+    transform: translateX(rpx(-41)) translateY(rpx(9)) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(rpx(-41));
+  }
+}
+
+@keyframes card-deal-left {
+  from {
+    opacity: 0.18;
+    transform: translateX(rpx(-45)) rotate(-3deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(rpx(-76)) rotate(-13deg);
+  }
+}
+
+@keyframes card-deal-right {
+  from {
+    opacity: 0.18;
+    transform: translateX(rpx(-37)) rotate(3deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(rpx(-6)) rotate(13deg);
   }
 }
 

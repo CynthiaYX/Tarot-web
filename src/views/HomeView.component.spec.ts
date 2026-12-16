@@ -141,5 +141,28 @@ describe('HomeView', () => {
     expect(wrapper.get('[data-testid="home-oracle-default"]').classes()).toContain(
       'mode-reduced',
     )
+    expect(wrapper.get('.home-view').classes()).toContain('animation-still')
+  })
+
+  it('悬停或聚焦开始按钮时点亮牌阵，离开后恢复', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: { reading: { session: null, recoveryStatus: 'empty' } },
+    })
+
+    const oracle = wrapper.get('.home-view__oracle')
+    const start = wrapper.get('[data-testid="home-start"]')
+    expect(wrapper.find('[data-testid="celestial-backdrop"]').exists()).toBe(false)
+    expect(oracle.classes()).not.toContain('is-highlighted')
+
+    await start.trigger('focus')
+    expect(oracle.classes()).toContain('is-highlighted')
+    await start.trigger('blur')
+    expect(oracle.classes()).not.toContain('is-highlighted')
+
+    await start.trigger('pointerenter')
+    expect(oracle.classes()).toContain('is-highlighted')
+    await start.trigger('pointerleave')
+    expect(oracle.classes()).not.toContain('is-highlighted')
   })
 })

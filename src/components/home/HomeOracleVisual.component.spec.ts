@@ -36,4 +36,14 @@ describe('HomeOracleVisual component', () => {
     )
     expect(wrapper.find('[data-testid="home-spread-labels"]').exists()).toBe(false)
   })
+
+  it('exposes the start-button wake-up state without changing the cards', async () => {
+    const { wrapper } = await mountWebComponent(HomeOracleVisual, {
+      props: { variant: 'default', animationMode: 'full', highlighted: true },
+    })
+
+    const visual = wrapper.get('[data-testid="home-oracle-default"]')
+    expect(visual.classes()).toContain('is-highlighted')
+    expect(visual.findAll('.oracle-card')).toHaveLength(3)
+  })
 })

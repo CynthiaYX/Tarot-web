@@ -434,9 +434,7 @@ onBeforeUnmount(() => {
 .page {
   min-height: 100vh;
   min-height: 100dvh;
-  background:
-    radial-gradient(circle at 50% 0, rgba(96, 74, 117, 0.34), transparent 42%),
-    var(--color-background);
+  background: transparent;
   color: var(--color-text);
 }
 

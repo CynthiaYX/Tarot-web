@@ -29,6 +29,13 @@ const animationMode = useAnimationMode()
 const appName = import.meta.env.VITE_APP_NAME || COPY.common.appName
 const navigationMessage = ref<string | null>(null)
 const busy = ref(false)
+const ctaEngaged = ref(false)
+// 只在句内第一处停顿分组，仍使用同一份文案；窄屏不会把「下一步」或「未来的」拆开。
+const introPhrases =
+  COPY.home.intro.match(/[^。]+。?/g)?.flatMap((sentence) => {
+    const pause = sentence.search(/[，、]/)
+    return pause < 0 ? [sentence] : [sentence.slice(0, pause + 1), sentence.slice(pause + 1)]
+  }) ?? [COPY.home.intro]
 
 const hasActiveSession = computed(() => readingStore.hasActiveSession)
 const questionText = computed(() => readingStore.currentSession?.question.text ?? '')
@@ -93,76 +100,103 @@ async function onStartNew(): Promise<void> {
 </script>
 
 <template>
-  <section class="home-view">
-    <div class="home-view__copy home-view__copy--lead">
-      <p class="home-view__eyebrow">{{ COPY.home.eyebrow }}</p>
-      <h1 class="home-view__title">{{ appName }}</h1>
-      <p class="home-view__subtitle">{{ COPY.home.subtitle }}</p>
-    </div>
-    <HomeOracleVisual
-      class="home-view__oracle"
-      :variant="hasActiveSession ? 'compact' : 'default'"
-      :animation-mode="animationMode"
-    />
-
-    <div class="home-view__copy home-view__copy--body">
-      <p class="home-view__intro">{{ COPY.home.intro }}</p>
-
-      <RecoveryNotice
-        :message="readingStore.recoveryMessage"
-        :status="readingStore.recoveryStatus"
+  <section class="home-page">
+    <div
+      class="home-view"
+      :class="{
+        'is-awake': ctaEngaged,
+        'animation-still': animationMode !== 'full',
+      }"
+    >
+      <div class="home-view__copy home-view__copy--lead">
+        <p class="home-view__eyebrow">{{ COPY.home.eyebrow }}</p>
+        <h1 class="home-view__title">{{ appName }}</h1>
+        <p class="home-view__subtitle">{{ COPY.home.subtitle }}</p>
+      </div>
+      <HomeOracleVisual
+        class="home-view__oracle"
+        :variant="hasActiveSession ? 'compact' : 'default'"
+        :animation-mode="animationMode"
+        :highlighted="ctaEngaged"
       />
 
-      <article
-        v-if="hasActiveSession"
-        class="home-view__session"
-        data-testid="home-session"
-      >
-        <p class="home-view__session-title">{{ COPY.home.sessionTitle }}</p>
-        <p class="home-view__session-phase">{{ activePhaseLabel }}</p>
-        <p class="home-view__session-question">{{ questionText }}</p>
-        <button
-          class="home-view__button home-view__button--ghost"
-          type="button"
-          data-testid="home-continue"
-          :disabled="busy"
-          @click="onContinue"
+      <div class="home-view__copy home-view__copy--body">
+        <p class="home-view__intro">
+          <span
+            v-for="(phrase, index) in introPhrases"
+            :key="index"
+            class="home-view__intro-phrase"
+          >{{ phrase }}</span>
+        </p>
+
+        <RecoveryNotice
+          :message="readingStore.recoveryMessage"
+          :status="readingStore.recoveryStatus"
+        />
+
+        <article
+          v-if="hasActiveSession"
+          class="home-view__session"
+          data-testid="home-session"
         >
-          {{ continueLabel }}
+          <p class="home-view__session-title">{{ COPY.home.sessionTitle }}</p>
+          <p class="home-view__session-phase">{{ activePhaseLabel }}</p>
+          <p class="home-view__session-question">{{ questionText }}</p>
+          <button
+            class="home-view__button home-view__button--ghost"
+            type="button"
+            data-testid="home-continue"
+            :disabled="busy"
+            @click="onContinue"
+          >
+            {{ continueLabel }}
+          </button>
+        </article>
+
+        <button
+          class="home-view__button home-view__button--primary"
+          type="button"
+          data-testid="home-start"
+          :disabled="busy"
+          @pointerenter="ctaEngaged = true"
+          @pointerleave="ctaEngaged = false"
+          @focus="ctaEngaged = true"
+          @blur="ctaEngaged = false"
+          @click="onStartNew"
+        >
+          {{ COPY.home.start }}
         </button>
-      </article>
 
-      <button
-        class="home-view__button home-view__button--primary"
-        type="button"
-        data-testid="home-start"
-        :disabled="busy"
-        @click="onStartNew"
-      >
-        {{ COPY.home.start }}
-      </button>
+        <p
+          v-if="navigationMessage"
+          class="home-view__warning"
+          role="alert"
+          data-testid="home-navigation-message"
+        >
+          {{ navigationMessage }}
+        </p>
 
-      <p
-        v-if="navigationMessage"
-        class="home-view__warning"
-        role="alert"
-        data-testid="home-navigation-message"
-      >
-        {{ navigationMessage }}
-      </p>
-
-      <p
-        v-if="showRecoveryNote"
-        class="home-view__note"
-      >
-        {{ COPY.home.note }}
-      </p>
+        <p
+          v-if="showRecoveryNote"
+          class="home-view__note"
+        >
+          {{ COPY.home.note }}
+        </p>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped lang="scss">
+.home-page {
+  position: relative;
+  min-height: 100%;
+  isolation: isolate;
+}
+
 .home-view {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 0.875rem;
@@ -170,7 +204,7 @@ async function onStartNew(): Promise<void> {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 0.5rem 0 1rem;
+  padding: 3.25rem 0 1.5rem;
 }
 
 .home-view__copy {
@@ -178,18 +212,36 @@ async function onStartNew(): Promise<void> {
 }
 
 .home-view__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
   margin: 0;
   color: var(--color-accent);
   font-size: var(--font-size-xs);
   letter-spacing: 0.16em;
   text-transform: uppercase;
+
+  &::before {
+    display: block;
+    flex: none;
+    width: 1.55rem;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(216, 179, 106, 0.12), rgba(237, 203, 141, 0.9));
+    content: '';
+  }
 }
 
 .home-view__title {
   margin: 0;
+  color: #faf5ff;
   font-size: var(--font-size-title);
   line-height: 1.25;
   letter-spacing: 0.03em;
+  background: linear-gradient(180deg, #fffaf1 6%, #f0e5f8 63%, #d9c7eb 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-wrap: balance;
 }
 
 .home-view__subtitle {
@@ -204,6 +256,11 @@ async function onStartNew(): Promise<void> {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.7;
+  text-wrap: pretty;
+}
+
+.home-view__intro-phrase {
+  display: inline-block;
 }
 
 .home-view__oracle {
@@ -244,7 +301,11 @@ async function onStartNew(): Promise<void> {
 }
 
 .home-view__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   align-self: stretch;
+  gap: 0.6rem;
   min-height: var(--touch-target);
   padding: 0.625rem 1.25rem;
   border-radius: var(--radius-md);
@@ -253,22 +314,107 @@ async function onStartNew(): Promise<void> {
   font-size: var(--font-size-base);
   line-height: 1.5;
   cursor: pointer;
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.72, 0.25, 1),
+    box-shadow 280ms ease,
+    border-color 280ms ease,
+    background-color 280ms ease;
 
   &--primary {
-    border-color: var(--color-accent);
-    background-color: var(--color-accent);
-    color: var(--color-background);
-    font-weight: 600;
+    border-color: rgba(246, 221, 164, 0.9);
+    background: linear-gradient(135deg, #efdaa0 0%, #d8b36a 52%, #c69b54 100%);
+    color: #1c1226;
+    font-weight: 700;
+    box-shadow:
+      0 0.55rem 1.45rem rgba(4, 2, 9, 0.34),
+      0 0 1.65rem rgba(216, 179, 106, 0.1),
+      inset 0 1px 0 rgba(255, 249, 226, 0.48);
+
+    &::after {
+      font-size: 0.74em;
+      font-weight: 400;
+      line-height: 1;
+      opacity: 0.72;
+      transition: transform 380ms cubic-bezier(0.2, 0.72, 0.25, 1), opacity 280ms ease;
+      content: '✦';
+    }
   }
 
   &--ghost {
     background: none;
     color: var(--color-text);
+
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        border-color: rgba(216, 179, 106, 0.72);
+        background-color: rgba(216, 179, 106, 0.06);
+      }
+    }
+  }
+
+  &:focus-visible {
+    outline-color: #f5d894;
+    outline-offset: 4px;
   }
 
   &:disabled {
     opacity: 0.6;
     cursor: progress;
+  }
+}
+
+@media (hover: hover) {
+  .home-view__button--primary:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: #fbe7b7;
+    box-shadow:
+      0 0.8rem 1.9rem rgba(4, 2, 9, 0.42),
+      0 0 2.2rem rgba(235, 197, 125, 0.3),
+      inset 0 1px 0 rgba(255, 251, 236, 0.58);
+
+    &::after {
+      opacity: 1;
+      transform: rotate(90deg) scale(1.12);
+    }
+  }
+}
+
+.home-view__button--primary:focus-visible:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0.8rem 1.9rem rgba(4, 2, 9, 0.42),
+    0 0 2.2rem rgba(235, 197, 125, 0.3),
+    inset 0 1px 0 rgba(255, 251, 236, 0.58);
+
+  &::after {
+    opacity: 1;
+    transform: rotate(90deg) scale(1.12);
+  }
+}
+
+// reduced / off 只保留明暗与描边反馈；按钮和星芒都不位移、不旋转。
+.animation-still {
+  .home-view__button,
+  .home-view__button--primary::after {
+    transition: none;
+  }
+
+  @media (hover: hover) {
+    .home-view__button--primary:hover:not(:disabled) {
+      transform: none;
+
+      &::after {
+        transform: none;
+      }
+    }
+  }
+
+  .home-view__button--primary:focus-visible:not(:disabled) {
+    transform: none;
+
+    &::after {
+      transform: none;
+    }
   }
 }
 
@@ -292,11 +438,11 @@ async function onStartNew(): Promise<void> {
 @media (min-width: 1024px) and (orientation: landscape) {
   .home-view {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
     align-content: center;
     align-items: center;
-    column-gap: 2.5rem;
-    row-gap: 1.25rem;
+    column-gap: clamp(2rem, 3vw, 4.5rem);
+    row-gap: clamp(0.9rem, 1.6vh, 1.25rem);
     min-height: 100dvh;
     max-width: 1200px;
     padding: 2rem var(--page-gutter);
@@ -313,12 +459,14 @@ async function onStartNew(): Promise<void> {
     grid-row: 1;
     grid-column: 1;
     align-self: end;
+    gap: clamp(0.56rem, 0.9vh, 0.75rem);
   }
 
   .home-view__copy--body {
     grid-row: 2;
     grid-column: 1;
     align-self: start;
+    gap: clamp(0.9rem, 1.35vh, 1.15rem);
   }
 
   .home-view__oracle {
@@ -326,26 +474,42 @@ async function onStartNew(): Promise<void> {
     grid-column: 2;
     align-self: center;
     justify-self: center;
-    --rpx-unit: 1px;
+    --rpx-unit: clamp(1.21px, calc(0.85px + 0.045vw), 1.56px);
     margin: 0;
   }
 
-  // 有活动牌局时星轨切到 compact 子集；桌面右栏给它独立的设计尺寸，
-  // 不沿用手机的小尺寸，否则右半屏会显得空旷。
+  // 有活动牌局时，紧凑星轨仍保留独立的设计尺寸，不沿用手机的缩小比例。
   .home-view__oracle.variant-compact {
-    --rpx-unit: 1.45px;
+    // 紧凑版少的是外围星点与位置标签，不是主角的体量；视觉直径与默认版接近。
+    --rpx-unit: clamp(2.12px, calc(1.49px + 0.079vw), 2.74px);
   }
 
   .home-view__eyebrow {
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-label);
+    letter-spacing: 0.22em;
+
+    &::before {
+      width: 1.9rem;
+    }
+  }
+
+  .home-view__title {
+    font-size: clamp(2.75rem, calc(1.8vw + 1.5rem), 3.5rem);
+    line-height: 1.14;
+    letter-spacing: 0.035em;
+    text-shadow: 0 0 2.5rem rgba(183, 152, 214, 0.14);
   }
 
   .home-view__subtitle {
-    font-size: var(--font-size-lg);
+    font-size: clamp(1.125rem, calc(0.55vw + 0.7rem), 1.3rem);
+    line-height: 1.58;
   }
 
   .home-view__intro {
-    font-size: var(--font-size-base);
+    max-width: 34rem;
+    font-size: clamp(1rem, calc(0.38vw + 0.66rem), 1.125rem);
+    line-height: 1.82;
+    text-wrap: balance;
   }
 
   .home-view__button {
@@ -354,39 +518,63 @@ async function onStartNew(): Promise<void> {
     min-width: 10.5rem;
   }
 
+  .home-view__button--primary {
+    min-width: 12.25rem;
+    padding: 0.8rem 1.65rem;
+    border-radius: 0.82rem;
+  }
+
   .home-view__button--ghost {
     align-self: stretch;
     width: 100%;
   }
 }
 
-// 全高清横屏：左栏文字更集中，右栏星轨放大到约 450px 的视觉重心；
-// 有历史牌局时，继续入口收成状态卡里的一枚次要按钮，不与「开始新探索」争主次。
-@media (min-width: 1600px) and (orientation: landscape) {
+@media (min-width: 1024px) and (max-width: 1399px) and (orientation: landscape) {
   .home-view {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
-    column-gap: 4.5rem;
-    row-gap: 0.875rem;
+    padding-inline: clamp(2.5rem, 7vw, 5rem);
+  }
+}
+
+@media (min-width: 1600px) and (max-width: 1799px) and (orientation: landscape) {
+  .home-view__button--primary {
+    min-width: 12.75rem;
+    padding-block: 0.86rem;
+    font-size: 1.0625rem;
+  }
+}
+
+// 大横屏：左栏标题更有分量，右栏三牌成为整幅星图的视觉重心。
+@media (min-width: 1800px) and (orientation: landscape) {
+  .home-view {
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+    column-gap: clamp(2.5rem, 3.6vw, 4.5rem);
+    row-gap: 1rem;
     max-width: 1440px;
     padding: 2.25rem var(--page-gutter);
   }
 
   .home-view__copy--lead {
-    gap: 0.75rem;
+    gap: 0.72rem;
   }
 
   .home-view__copy--body {
-    gap: 1.125rem;
+    gap: 1.18rem;
   }
 
   .home-view__eyebrow {
-    font-size: var(--font-size-label);
-    letter-spacing: 0.22em;
+    font-size: 0.875rem;
+    letter-spacing: 0.27em;
+
+    &::before {
+      width: 2.3rem;
+    }
   }
 
   .home-view__title {
-    font-size: 3rem;
-    letter-spacing: 0.045em;
+    font-size: clamp(3.5rem, 3.35vw, 4.25rem);
+    line-height: 1.12;
+    letter-spacing: 0.04em;
   }
 
   .home-view__subtitle {
@@ -395,17 +583,24 @@ async function onStartNew(): Promise<void> {
   }
 
   .home-view__intro {
-    max-width: 36rem;
+    max-width: 35rem;
     font-size: 1.0625rem;
-    line-height: 1.8;
+    line-height: 1.85;
   }
 
   .home-view__oracle {
-    --rpx-unit: 1.38px;
+    --rpx-unit: 1.84px;
   }
 
   .home-view__oracle.variant-compact {
-    --rpx-unit: 2.4px;
+    --rpx-unit: 3.23px;
+  }
+
+  .home-view__button--primary {
+    min-width: 13rem;
+    min-height: 3.25rem;
+    padding: 0.84rem 1.8rem;
+    font-size: 1.0625rem;
   }
 
   .home-view__session {
@@ -416,7 +611,7 @@ async function onStartNew(): Promise<void> {
     max-width: 34rem;
     padding: 1rem 1.125rem;
     background:
-      linear-gradient(135deg, rgba(96, 74, 117, 0.24), transparent 64%),
+      linear-gradient(135deg, rgba(105, 78, 132, 0.26), transparent 64%),
       var(--color-surface);
   }
 
@@ -443,27 +638,42 @@ async function onStartNew(): Promise<void> {
     font-size: var(--font-size-sm);
   }
 
-  .home-view__button--primary {
-    min-width: 11.5rem;
-    padding: 0.75rem 1.5rem;
-  }
-
   .home-view__warning,
   .home-view__note {
-    max-width: 36rem;
+    max-width: 35rem;
   }
 }
 
-// 矮桌面优先保证入口可见：只收缩垂直留白与装饰舞台，不再触碰正文与按钮尺寸。
+// 矮桌面优先保证入口可见：收缩垂直留白与装饰舞台，不压缩正文与按钮。
 @media (min-width: 1024px) and (orientation: landscape) and (max-height: 700px) {
   .home-view {
-    row-gap: 0.75rem;
-    min-height: auto;
+    row-gap: 0.72rem;
+    min-height: 100dvh;
     padding-block: 1.25rem;
   }
 
+  .home-view__copy--body {
+    gap: 0.8rem;
+  }
+
+  .home-view__button--primary {
+    min-height: var(--touch-target);
+    padding-block: 0.6rem;
+  }
+
   .home-view__oracle {
-    --rpx-unit: 0.82px;
+    --rpx-unit: clamp(0.98px, calc(0.66px + 0.034vw), 1.22px);
+  }
+
+  .home-view__oracle.variant-compact {
+    --rpx-unit: clamp(1.72px, calc(1.32px + 0.048vw), 2.15px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-view__button,
+  .home-view__button--primary::after {
+    transition: none;
   }
 }
 </style>
