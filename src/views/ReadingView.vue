@@ -41,6 +41,8 @@ const flowSnapshot = shallowRef<ReadingFlowSnapshot | null>(null)
 const routeMessage = ref<string | null>(null)
 const runtimeMessage = ref<string | null>(null)
 const randomDegraded = ref(false)
+// CARD_SELECTED 在进入 Flow 前就需要同步上锁，避免 prepareRandom 的等待窗口吞掉第二次点击。
+const selectionBusy = ref(false)
 const tarotDeckRef = ref<{ retryAnimationEvent: () => void } | null>(null)
 let flow: ReadingFlow | null = null
 
@@ -71,6 +73,9 @@ const nextRevealLabel = computed(() => {
     THREE_CARD_SPREAD.positions.find((position) => position.id === positionId)?.name ?? ''
   )
 })
+const selectionLocked = computed(
+  () => selectionBusy.value || Boolean(flowSnapshot.value?.pendingDrawnCard),
+)
 const errorMessage = computed(
   () =>
     flowSnapshot.value?.errorMessage ??
@@ -187,6 +192,17 @@ async function retryInterpretation(): Promise<void> {
 }
 
 async function handleDeckEvent(event: TarotDeckRendererEvent): Promise<void> {
+  if (event.type === 'CARD_SELECTED') {
+    if (selectionLocked.value) return
+    selectionBusy.value = true
+    try {
+      await runFlowAction((activeFlow) => activeFlow.handleRendererEvent(event))
+    } finally {
+      selectionBusy.value = false
+    }
+    return
+  }
+
   await runFlowAction(async (activeFlow) => {
     const isPlacement = event.type === 'CARD_PLACEMENT_FINISHED'
     // 重复的落位回调不能再次触发失败的翻牌转换。
@@ -228,149 +244,173 @@ onBeforeUnmount(() => {
   // 渲染器持有瞬时动画状态；重新进入时从最后一次稳定提交重建。
   flow = null
   flowSnapshot.value = null
+  selectionBusy.value = false
 })
 </script>
 
 <template>
-  <div
-    class="page"
-    :class="{ 'page-revealing': currentPhase === 'revealing' }"
-  >
+  <div class="page">
     <div class="page-scroll">
       <div
         v-if="displaySession"
         class="content"
       >
-        <div class="page-heading">
-          <span class="eyebrow">{{ COPY.reading.eyebrow }}</span>
-          <h1
-            class="title"
-            data-testid="reading-phase"
+        <div class="content__controls">
+          <div class="page-heading">
+            <span class="eyebrow">{{ COPY.reading.eyebrow }}</span>
+            <h1
+              class="title"
+              data-testid="reading-phase"
+            >
+              {{ phaseLabel }}
+            </h1>
+            <p class="subtitle">{{ currentStageDescription }}</p>
+          </div>
+
+          <RecoveryNotice
+            class="reading-notice"
+            :message="recoveryMessage"
+            :status="recoveryStatus"
+          />
+
+          <div class="question-card">
+            <span class="card-label">{{ COPY.reading.questionLabel }}</span>
+            <p class="question-copy">{{ questionSummary }}</p>
+          </div>
+
+          <p
+            v-if="randomDegraded"
+            class="random-notice"
+            data-testid="random-mode-notice"
           >
-            {{ phaseLabel }}
-          </h1>
-          <p class="subtitle">{{ currentStageDescription }}</p>
-        </div>
+            {{ COPY.reading.randomDegraded }}
+          </p>
 
-        <RecoveryNotice
-          :message="recoveryMessage"
-          :status="recoveryStatus"
-        />
+          <div
+            v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage)"
+            class="control-panel"
+          >
+            <button
+              v-if="currentPhase === 'ready'"
+              type="button"
+              class="primary-button"
+              data-testid="start-shuffle"
+              :disabled="flowSnapshot?.busy"
+              @click="startShuffle"
+            >
+              {{ COPY.reading.controls.startShuffle }}
+            </button>
 
-        <div class="question-card">
-          <span class="card-label">{{ COPY.reading.questionLabel }}</span>
-          <p class="question-copy">{{ questionSummary }}</p>
-        </div>
+            <template v-else-if="currentPhase === 'cutting'">
+              <p class="control-hint">{{ COPY.reading.controls.cuttingHint }}</p>
+              <button
+                type="button"
+                class="secondary-button"
+                :disabled="flowSnapshot?.busy"
+                @click="requestReshuffle"
+              >
+                {{ COPY.reading.controls.reshuffle }}
+              </button>
+            </template>
 
-        <p
-          v-if="randomDegraded"
-          class="random-notice"
-          data-testid="random-mode-notice"
-        >
-          {{ COPY.reading.randomDegraded }}
-        </p>
+            <template v-else-if="currentPhase === 'spreading'">
+              <p class="control-hint">{{ COPY.reading.controls.spreadingHint }}</p>
+            </template>
 
-        <TarotDeck
-          v-if="hasFlow"
-          ref="tarotDeckRef"
-          :session="displaySession"
-          :spread="THREE_CARD_SPREAD"
-          :pending-drawn-card="flowSnapshot?.pendingDrawnCard ?? null"
-          :animation-mode="animationMode"
-          :assets="assetsByCardId"
-          @event="handleDeckEvent"
-        />
+            <template v-else-if="currentPhase === 'selecting'">
+              <p class="control-hint">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
+              <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
+            </template>
 
-        <div
-          v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage)"
-          class="control-panel"
-        >
+            <template v-else-if="currentPhase === 'interpreting'">
+              <p class="control-hint">{{ COPY.reading.controls.interpretingHint }}</p>
+              <button
+                type="button"
+                class="secondary-button"
+                :disabled="flowSnapshot?.busy"
+                data-testid="retry-interpretation"
+                @click="retryInterpretation"
+              >
+                {{ COPY.reading.controls.retryInterpretation }}
+              </button>
+            </template>
+
+            <p
+              v-if="errorMessage"
+              class="error-message"
+              data-testid="session-error"
+            >
+              {{ errorMessage }}
+            </p>
+            <button
+              v-if="currentPhase === 'placed' && hasFlow && errorMessage"
+              type="button"
+              class="secondary-button"
+              data-testid="retry-start-reveal"
+              :disabled="flowSnapshot?.busy"
+              @click="retryStartReveal"
+            >
+              {{ COPY.reading.controls.retryReveal }}
+            </button>
+            <button
+              v-if="flowSnapshot?.errorMessage && (currentPhase === 'shuffling' || currentPhase === 'spreading')"
+              type="button"
+              class="secondary-button"
+              data-testid="retry-current-animation"
+              @click="retryCurrentAnimation"
+            >
+              {{ COPY.reading.controls.retryAnimation }}
+            </button>
+          </div>
+
           <button
             v-if="currentPhase === 'ready'"
             type="button"
-            class="primary-button"
-            data-testid="start-shuffle"
-            :disabled="flowSnapshot?.busy"
-            @click="startShuffle"
+            class="text-button"
+            @click="goQuestion"
           >
-            {{ COPY.reading.controls.startShuffle }}
+            {{ COPY.reading.controls.backToQuestion }}
           </button>
 
-          <template v-else-if="currentPhase === 'cutting'">
-            <p class="control-hint">{{ COPY.reading.controls.cuttingHint }}</p>
-            <button
-              type="button"
-              class="secondary-button"
-              :disabled="flowSnapshot?.busy"
-              @click="requestReshuffle"
+          <div
+            v-if="currentPhase === 'revealing'"
+            class="control-panel reveal-panel"
+          >
+            <p class="control-hint">
+              {{ COPY.reading.controls.revealHint(nextRevealLabel) }}
+            </p>
+            <p
+              v-if="errorMessage"
+              class="error-message"
+              data-testid="session-error"
             >
-              {{ COPY.reading.controls.reshuffle }}
-            </button>
-          </template>
-
-          <template v-else-if="currentPhase === 'spreading'">
-            <p class="control-hint">{{ COPY.reading.controls.spreadingHint }}</p>
-          </template>
-
-          <template v-else-if="currentPhase === 'selecting'">
-            <p class="control-hint">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
-            <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
-          </template>
-
-          <template v-else-if="currentPhase === 'interpreting'">
-            <p class="control-hint">{{ COPY.reading.controls.interpretingHint }}</p>
-            <button
-              type="button"
-              class="secondary-button"
-              :disabled="flowSnapshot?.busy"
-              data-testid="retry-interpretation"
-              @click="retryInterpretation"
-            >
-              {{ COPY.reading.controls.retryInterpretation }}
-            </button>
-          </template>
-
-          <p
-            v-if="errorMessage"
-            class="error-message"
-            data-testid="session-error"
-          >
-            {{ errorMessage }}
-          </p>
-          <button
-            v-if="currentPhase === 'placed' && hasFlow && errorMessage"
-            type="button"
-            class="secondary-button"
-            data-testid="retry-start-reveal"
-            :disabled="flowSnapshot?.busy"
-            @click="retryStartReveal"
-          >
-            {{ COPY.reading.controls.retryReveal }}
-          </button>
-          <button
-            v-if="flowSnapshot?.errorMessage && (currentPhase === 'shuffling' || currentPhase === 'spreading')"
-            type="button"
-            class="secondary-button"
-            data-testid="retry-current-animation"
-            @click="retryCurrentAnimation"
-          >
-            {{ COPY.reading.controls.retryAnimation }}
-          </button>
+              {{ errorMessage }}
+            </p>
+          </div>
         </div>
 
-        <button
-          v-if="currentPhase === 'ready'"
-          type="button"
-          class="text-button"
-          @click="goQuestion"
-        >
-          {{ COPY.reading.controls.backToQuestion }}
-        </button>
+        <div class="content__stage">
+          <div
+            v-if="hasFlow"
+            class="reading-stage"
+          >
+            <TarotDeck
+              ref="tarotDeckRef"
+              :session="displaySession"
+              :spread="THREE_CARD_SPREAD"
+              :pending-drawn-card="flowSnapshot?.pendingDrawnCard ?? null"
+              :animation-mode="animationMode"
+              :assets="assetsByCardId"
+              :selection-locked="selectionLocked"
+              @event="handleDeckEvent"
+            />
+          </div>
+        </div>
       </div>
 
       <div
         v-else
-        class="content reading-empty"
+        class="reading-empty"
         data-testid="reading-empty"
       >
         <div class="page-heading">
@@ -387,30 +427,10 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-
-    <div
-      v-if="currentPhase === 'revealing'"
-      class="reveal-footer"
-    >
-      <div class="control-panel">
-        <p class="control-hint">
-          {{ COPY.reading.controls.revealHint(nextRevealLabel) }}
-        </p>
-        <p
-          v-if="errorMessage"
-          class="error-message"
-          data-testid="session-error"
-        >
-          {{ errorMessage }}
-        </p>
-      </div>
-    </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-@use '../styles/mixins' as *;
-
 .page {
   min-height: 100vh;
   min-height: 100dvh;
@@ -422,122 +442,126 @@ onBeforeUnmount(() => {
 
 .page-scroll {
   box-sizing: border-box;
-  height: 100vh;
-  height: 100dvh;
-  overflow-y: auto;
+  width: 100%;
 }
 
-.page-revealing {
+// 手机是一张自然流式的长页：页面自身滚动，不再套一层 100dvh 的滚动容器，
+// 也不把翻牌提示钉在固定底栏。牌轨、牌位与提示都在同一文档流里。
+.content {
   display: flex;
-  height: 100vh;
-  height: 100dvh;
   flex-direction: column;
-  overflow: hidden;
-}
-
-.page-revealing .page-scroll {
-  flex: 1;
-  height: 0;
-  min-height: 0;
-}
-
-.content,
-.reveal-footer {
+  gap: 0.875rem;
+  box-sizing: border-box;
   width: 100%;
   max-width: 720px;
-  box-sizing: border-box;
   margin: 0 auto;
+  padding: 0.25rem 0 1rem;
 }
 
-.content {
-  padding: rpx(38) rpx(24) rpx(52);
+.content__controls,
+.content__stage {
+  display: contents;
 }
 
-.page-revealing .content {
-  padding-bottom: rpx(24);
+// 以 order 明确手机端阅读顺序：标题/问题 → 牌轨与牌位 → 操作提示 → 返回。
+.page-heading {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
 }
 
-.reveal-footer {
-  flex-shrink: 0;
-  padding: rpx(16) rpx(24) rpx(24);
-  padding-bottom: calc(rpx(24) + env(safe-area-inset-bottom, 0px));
+.reading-notice {
+  order: 1;
+  min-width: 0;
 }
 
-.reveal-footer .control-panel {
-  margin-top: 0;
+.question-card {
+  order: 2;
+  min-width: 0;
 }
 
-.page-heading,
-.eyebrow,
-.title,
-.subtitle,
-.question-card,
-.card-label,
-.question-copy,
-.control-panel,
-.control-hint,
-.control-subhint,
-.error-message,
 .random-notice {
-  display: block;
+  order: 3;
+}
+
+.reading-stage {
+  order: 4;
+  width: 100%;
+  min-width: 0;
+}
+
+.control-panel {
+  order: 5;
+  min-width: 0;
+}
+
+.text-button,
+.reveal-panel {
+  order: 6;
 }
 
 .eyebrow {
   color: var(--color-accent);
-  font-size: rpx(21);
-  letter-spacing: rpx(4);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .title {
-  margin: rpx(16) 0 0;
+  margin: 0;
   color: var(--color-text);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: rpx(48);
-  line-height: 1.3;
+  font-size: 1.75rem;
+  line-height: 1.25;
 }
 
 .subtitle {
-  margin: rpx(8) 0 0;
+  margin: 0;
   color: var(--color-text-muted);
-  font-size: rpx(24);
-  line-height: 1.7;
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
 }
 
 .question-card {
-  margin: rpx(24) 0;
-  padding: rpx(16) rpx(24);
-  border-left: rpx(5) solid var(--color-accent);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--color-accent);
   border-radius: var(--radius-md);
   background: rgba(33, 22, 44, 0.72);
 }
 
 .card-label {
+  display: block;
   color: var(--color-text-muted);
-  font-size: rpx(21);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 
 .question-copy {
-  margin: rpx(8) 0 0;
+  margin: 0.375rem 0 0;
   color: var(--color-text);
-  font-size: rpx(25);
-  line-height: 1.7;
+  font-size: var(--font-size-label);
+  line-height: 1.65;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .random-notice {
-  margin: 0 0 rpx(20);
-  padding: rpx(12) rpx(18);
-  border: rpx(1) solid var(--color-accent);
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-accent);
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
-  font-size: rpx(21);
+  font-size: var(--font-size-xs);
   line-height: 1.6;
 }
 
 .control-panel {
-  margin-top: rpx(38);
-  padding: rpx(24);
-  border: rpx(1) solid var(--color-border);
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: rgba(33, 22, 44, 0.86);
   text-align: center;
@@ -548,33 +572,37 @@ onBeforeUnmount(() => {
 .error-message {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: rpx(24);
-  line-height: 1.7;
+  font-size: var(--font-size-label);
+  line-height: 1.65;
 }
 
 .control-subhint {
-  margin-top: rpx(8);
-  font-size: rpx(21);
+  margin-top: 0.375rem;
+  font-size: var(--font-size-xs);
 }
 
 .error-message {
-  margin-top: rpx(24);
+  margin-top: 0.75rem;
   color: #f2b6c1;
+  font-size: var(--font-size-sm);
   word-break: break-word;
 }
 
 .primary-button,
 .secondary-button,
 .text-button {
+  min-height: var(--touch-target);
   margin: 0;
+  padding: 0.625rem 1rem;
   border-radius: var(--radius-md);
-  font-size: rpx(28);
-  line-height: 2.8;
+  font: inherit;
+  font-size: var(--font-size-label);
+  line-height: 1.5;
   cursor: pointer;
 }
 
 .primary-button {
-  margin-top: rpx(24);
+  width: 100%;
   border: 0;
   background: var(--color-accent);
   color: var(--color-background);
@@ -582,18 +610,20 @@ onBeforeUnmount(() => {
 }
 
 .secondary-button {
-  margin-top: rpx(24);
-  border: rpx(1) solid var(--color-accent);
+  width: 100%;
+  margin-top: 0.75rem;
+  border: 1px solid var(--color-accent);
   background: transparent;
   color: var(--color-accent);
 }
 
 .text-button {
-  margin-top: rpx(24);
+  align-self: flex-start;
+  padding-inline: 0.25rem;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);
-  font-size: rpx(24);
+  font-size: var(--font-size-sm);
 }
 
 .primary-button:disabled,
@@ -602,24 +632,154 @@ onBeforeUnmount(() => {
   opacity: 0.55;
 }
 
-@media (min-width: 1024px) {
+.reading-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 0 2rem;
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  // 桌面横屏：左栏是问题、阶段与操作，右栏是足够大的牌桌。舞台保持自然高度，
+  // 页面只由外层文档滚动；不再使用 sticky 内层滚动条或溢出隐藏。
   .content {
-    max-width: 1040px;
-    padding: rpx(38) var(--page-gutter) rpx(52);
+    display: grid;
+    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 2.5rem;
+    max-width: 1200px;
+    padding: 1.75rem var(--page-gutter) 2.5rem;
   }
 
-  .page-revealing .content {
-    padding-bottom: rpx(24);
+  .content__controls,
+  .content__stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    min-width: 0;
   }
 
-  .reveal-footer {
-    max-width: 1040px;
-    padding: rpx(16) var(--page-gutter) rpx(24);
-    padding-bottom: calc(rpx(24) + env(safe-area-inset-bottom, 0px));
+  .page-heading {
+    gap: 0.25rem;
+  }
+
+  .eyebrow {
+    font-size: var(--font-size-sm);
+  }
+
+  .title {
+    font-size: 2.125rem;
+  }
+
+  .subtitle {
+    font-size: var(--font-size-label);
   }
 
   .question-card {
-    max-width: 760px;
+    padding: 0.875rem 1rem;
+  }
+
+  .card-label {
+    font-size: var(--font-size-sm);
+  }
+
+  .question-copy {
+    font-size: var(--font-size-base);
+  }
+
+  .control-panel {
+    padding: 0.875rem 1rem;
+  }
+
+  .control-hint {
+    font-size: var(--font-size-base);
+  }
+
+  .control-subhint {
+    font-size: var(--font-size-sm);
+  }
+
+  .primary-button,
+  .secondary-button,
+  .text-button {
+    font-size: var(--font-size-base);
+  }
+
+  .text-button {
+    font-size: var(--font-size-sm);
+  }
+
+  .reading-empty {
+    max-width: 720px;
+    padding: 3rem 1rem 3rem;
+  }
+
+  .reading-empty .primary-button {
+    align-self: flex-start;
+    width: auto;
+    min-width: 12rem;
+  }
+}
+
+@media (min-width: 1024px) and (orientation: landscape) and (max-height: 700px) {
+  .content {
+    padding-block: 1.25rem;
+  }
+}
+
+// 全高清及以上横屏：字仍是固定桌面档，放大的是牌桌几何而非正文。
+// 左栏托住问题与当前步骤，右栏把牌带与三张牌位放大到一屏可操作；
+// 整组在 100dvh 内垂直居中，页面仍只有外层文档一条滚动线。
+@media (min-width: 1600px) and (orientation: landscape) {
+  .page {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page-scroll {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .content {
+    grid-template-columns: 21rem minmax(0, 1fr);
+    column-gap: 2.5rem;
+    max-width: 1500px;
+    margin: auto;
+    padding: 2rem var(--page-gutter) 2.25rem;
+  }
+
+  .content__controls,
+  .content__stage {
+    gap: 1rem;
+  }
+
+  .title {
+    font-size: 2.25rem;
+  }
+
+  .subtitle {
+    font-size: var(--font-size-base);
+  }
+
+  .question-card {
+    padding: 1rem 1.125rem;
+  }
+
+  .control-panel {
+    padding: 1rem 1.125rem;
+  }
+
+  .reading-stage {
+    // 牌组从 0.75px/单位 放大到 1px/单位：三张牌位各至多 300×480，
+    // 牌带高 270px，刻度仍随牌面走，不靠 transform 缩放或恢复内部滚动。
+    --rpx-unit: 1px;
   }
 }
 </style>

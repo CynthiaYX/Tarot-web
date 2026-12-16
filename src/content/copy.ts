@@ -155,8 +155,16 @@ export const COPY = {
   deck: {
     selected: '已选',
     back: '牌背',
+    pagePrevious: '上一组牌',
+    pageNext: '下一组牌',
+    range: (first: number, last: number, total: number) =>
+      `完整可见第 ${first}–${last} 张，共 ${total} 张`,
+    keyboardHint: '方向键移动，回车或空格选牌',
+    cardLabel: (number: number, locked: boolean) =>
+      locked ? `第 ${number} 张牌，已选中` : `第 ${number} 张牌，选择它`,
     spreading: '牌阵正在展开…',
     selecting: '从牌背中选择一张，牌位会按抽牌顺序确定',
+    placing: '正在落位，请稍候…',
     cutBefore: (count: number) => `前 ${count} 张`,
     cutAfter: (count: number) => `后 ${count} 张`,
     cutHint: '拖动滑块选择切点，确认后牌序才会真正旋转',

@@ -361,14 +361,14 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
   display: flex;
   justify-content: center;
   align-items: center;
-  margin-top: rpx(-2);
+  margin-top: -0.125rem;
   color: rgba(216, 179, 106, 0.88);
-  font-size: rpx(21);
-  letter-spacing: rpx(3);
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.14em;
 }
 
 .spread-separator {
-  margin: 0 rpx(13);
+  margin: 0 0.75rem;
   color: rgba(199, 184, 212, 0.55);
 }
 

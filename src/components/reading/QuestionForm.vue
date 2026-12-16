@@ -114,7 +114,7 @@ function submit(): void {
 
     <div class="question-form__fields">
       <section
-        class="form-block"
+        class="form-block question-form__category"
         aria-labelledby="question-category-label"
       >
         <p
@@ -144,7 +144,7 @@ function submit(): void {
         </div>
       </section>
 
-      <section class="form-block">
+      <section class="form-block question-form__input">
         <div class="question-label-row">
           <label
             class="section-label"
@@ -168,7 +168,7 @@ function submit(): void {
       </section>
 
       <section
-        class="form-block example-list"
+        class="form-block question-form__examples example-list"
         aria-labelledby="question-example-label"
       >
         <p
@@ -190,7 +190,7 @@ function submit(): void {
         </button>
       </section>
 
-      <section class="form-block form-actions">
+      <section class="form-block question-form__actions form-actions">
         <slot name="notices" />
         <div
           v-if="errorMessage"
@@ -231,30 +231,54 @@ function submit(): void {
 .question-form {
   display: flex;
   flex-direction: column;
-  gap: rpx(24);
+  gap: 0.875rem;
   width: 100%;
   max-width: 560px;
   box-sizing: border-box;
   margin: 0 auto;
-  padding: 0 0 calc(rpx(24) + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 calc(0.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .form-block {
   flex-shrink: 0;
 }
 
+// 手机上是真正的单列顺序：标题 → 类别 → 输入 → 示例 → 说明 → 提交。
+// display: contents 不改变 DOM / 表单语义，只让内层区块参与表单的排序与间距。
+.question-form__heading {
+  order: 0;
+}
+
+.question-form__guidance {
+  order: 4;
+}
+
 .question-form__fields {
-  display: flex;
-  flex-direction: column;
-  gap: rpx(24);
+  display: contents;
   min-width: 0;
+}
+
+.question-form__category {
+  order: 1;
+}
+
+.question-form__input {
+  order: 2;
+}
+
+.question-form__examples {
+  order: 3;
+}
+
+.question-form__actions {
+  order: 5;
 }
 
 .form-actions {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  margin-top: rpx(8);
+  margin-top: 0;
 }
 
 .section-label,
@@ -267,28 +291,31 @@ function submit(): void {
 .section-label {
   margin: 0;
   color: var(--color-text);
-  font-size: rpx(30);
+  font-size: var(--font-size-label);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .category-grid {
   display: flex;
-  gap: rpx(8);
-  margin-top: rpx(12);
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
 .category-option {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 3rem;
+  min-height: var(--touch-target);
   margin: 0;
-  padding: rpx(14) 0;
+  padding: 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   background: rgba(33, 22, 44, 0.8);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: rpx(25);
-  line-height: 1.4;
+  font-size: var(--font-size-label);
+  line-height: 1.3;
   white-space: nowrap;
   cursor: pointer;
 
@@ -318,23 +345,24 @@ function submit(): void {
 
 .character-count {
   color: var(--color-text-muted);
-  font-size: rpx(22);
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
 .question-input {
   box-sizing: border-box;
   width: 100%;
-  min-height: rpx(144);
-  margin-top: rpx(12);
-  padding: rpx(20);
+  min-height: 7.5rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.875rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: rgba(18, 13, 24, 0.72);
   color: var(--color-text);
   font: inherit;
-  font-size: rpx(28);
-  line-height: 1.7;
+  // 16px 是移动浏览器不触发自动放大的下限。
+  font-size: var(--font-size-base);
+  line-height: 1.65;
   resize: vertical;
 
   &::placeholder {
@@ -356,21 +384,23 @@ function submit(): void {
 .hint-label {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: rpx(23);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 
 .example-button {
   display: block;
   width: 100%;
-  margin-top: rpx(8);
-  padding: rpx(10) rpx(20);
+  min-height: var(--touch-target);
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.875rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   background: rgba(33, 22, 44, 0.8);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: rpx(25);
-  line-height: 1.4;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
   text-align: left;
   cursor: pointer;
 
@@ -391,9 +421,9 @@ function submit(): void {
 }
 
 .form-message {
-  padding: var(--space-sm) var(--space-md);
+  padding: 0.625rem 0.75rem;
   border-radius: var(--radius-md);
-  font-size: rpx(24);
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
@@ -407,12 +437,16 @@ function submit(): void {
 }
 
 .suggestion-button {
-  margin-top: rpx(8);
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  margin-top: 0.25rem;
   padding: 0;
   border: 0;
   background: none;
   color: var(--color-accent);
   font: inherit;
+  line-height: 1.5;
   text-align: left;
   text-decoration: underline;
   cursor: pointer;
@@ -425,16 +459,17 @@ function submit(): void {
 
 .primary-button {
   width: 100%;
+  min-height: 3rem;
   margin: 0;
-  padding: rpx(16) var(--space-md);
+  padding: 0.75rem 1rem;
   border: 0;
   border-radius: var(--radius-md);
   background: var(--color-accent);
   color: var(--color-background);
   font: inherit;
-  font-size: rpx(30);
+  font-size: var(--font-size-base);
   font-weight: 600;
-  line-height: 1.6;
+  line-height: 1.5;
   cursor: pointer;
 
   &:disabled {
@@ -448,30 +483,124 @@ function submit(): void {
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (orientation: landscape) {
   .question-form {
     display: grid;
-    grid-template-columns: minmax(0, 560px) minmax(280px, 1fr);
-    column-gap: var(--space-xl);
+    grid-template-columns: minmax(0, 1.12fr) minmax(18rem, 0.88fr);
+    grid-template-areas:
+      'heading .'
+      'fields guidance';
+    column-gap: 3rem;
+    row-gap: 1.25rem;
     align-items: start;
     max-width: none;
     padding-bottom: 0;
   }
 
   .question-form__heading {
-    grid-row: 1;
-    grid-column: 1 / -1;
+    grid-area: heading;
   }
 
   .question-form__fields {
-    grid-row: 2;
-    grid-column: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    grid-area: fields;
   }
 
   .question-form__guidance {
-    grid-row: 2;
-    grid-column: 2;
+    grid-area: guidance;
+    align-self: start;
     min-width: 0;
+  }
+
+  .category-option {
+    flex: 1 1 calc(20% - 0.5rem);
+    padding-inline: 0.75rem;
+  }
+
+  // 横屏有足够的纵向空间：给自由书写一个明确的大输入区，
+  // 不让表单看起来像一条窄评论框；手机上仍保持 7.5rem 的紧凑高度。
+  .question-input {
+    min-height: 14rem;
+  }
+
+  .example-button {
+    padding: 0.5rem 1rem;
+  }
+
+  .primary-button {
+    min-height: var(--touch-target);
+  }
+}
+
+// 全高清横屏：把宽度留给自由书写，并固定正文与控件字号为桌面可读档。
+// 主按钮收回自身宽度，作为左栏的明确下一步；右栏引导相对字段区垂直居中。
+@media (min-width: 1600px) and (orientation: landscape) {
+  .question-form {
+    grid-template-columns: minmax(0, 1.12fr) minmax(20rem, 0.88fr);
+    column-gap: 4.5rem;
+    row-gap: 1.625rem;
+  }
+
+  .question-form__fields {
+    gap: 1.25rem;
+  }
+
+  .question-form__guidance {
+    align-self: center;
+  }
+
+  .section-label {
+    font-size: var(--font-size-base);
+  }
+
+  .category-grid {
+    gap: 0.625rem;
+    margin-top: 0.625rem;
+  }
+
+  .category-option {
+    padding: 0.625rem 1rem;
+    font-size: var(--font-size-base);
+  }
+
+  .question-input {
+    min-height: 15rem;
+    margin-top: 0.625rem;
+    padding: 1rem 1.125rem;
+    font-size: 1.0625rem;
+    line-height: 1.75;
+  }
+
+  .hint-label {
+    font-size: var(--font-size-sm);
+  }
+
+  .example-button {
+    margin-top: 0.625rem;
+    padding: 0.625rem 1.125rem;
+    font-size: var(--font-size-base);
+    line-height: 1.6;
+  }
+
+  .form-actions {
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+  }
+
+  .primary-button {
+    align-self: flex-start;
+    width: auto;
+    min-width: 12rem;
+    min-height: 3rem;
+    padding: 0.75rem 1.75rem;
+    font-size: var(--font-size-base);
+  }
+
+  .form-message {
+    padding: 0.75rem 1rem;
+    font-size: var(--font-size-base);
   }
 }
 </style>

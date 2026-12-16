@@ -213,37 +213,42 @@ onMounted(() => {
 .result-view {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: 0.75rem;
   box-sizing: border-box;
   width: 100%;
-  max-width: 720px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: var(--space-xl) 0;
+  padding: 0.25rem 0 1rem;
 
   &__message {
     margin: 0;
-    padding: var(--space-sm) var(--space-md);
+    padding: 0.625rem 0.75rem;
     border: 1px solid var(--color-accent);
     border-radius: var(--radius-md);
-    font-size: 0.875rem;
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
   }
 
   &__fallback {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-md);
-    margin-top: 30vh;
+    gap: 1rem;
+    padding-top: 24vh;
     text-align: center;
   }
 
   &__button {
-    padding: var(--space-sm) var(--space-lg);
+    min-height: var(--touch-target);
+    padding: 0.625rem 1.25rem;
     border: 1px solid var(--color-accent);
     border-radius: var(--radius-md);
     background-color: var(--color-accent);
     color: var(--color-background);
-    font-size: 0.9375rem;
+    font: inherit;
+    font-size: var(--font-size-label);
+    line-height: 1.5;
     font-weight: 600;
     cursor: pointer;
 
@@ -254,10 +259,23 @@ onMounted(() => {
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (orientation: landscape) {
   .result-view {
-    max-width: 1200px;
-    padding-inline: var(--page-gutter);
+    gap: 1rem;
+    padding: 1.75rem var(--page-gutter) 2.5rem;
+  }
+
+  .result-view__button {
+    min-width: 10.5rem;
+    font-size: var(--font-size-base);
+  }
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .result-view {
+    max-width: 1500px;
+    padding-top: 2rem;
+    padding-bottom: 2.25rem;
   }
 }
 </style>

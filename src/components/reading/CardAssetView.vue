@@ -88,8 +88,8 @@ function statusLabel(asset: CardAssetState): string {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: rpx(220);
-  border-radius: rpx(18);
+  min-height: 8rem;
+  border-radius: var(--radius-md);
   background: rgba(33, 22, 44, 0.7);
   object-fit: contain;
 }
@@ -99,27 +99,28 @@ function statusLabel(asset: CardAssetState): string {
 }
 
 .card-asset-caption {
-  padding-top: rpx(8);
+  padding-top: 0.5rem;
   text-align: center;
 }
 
 .card-asset-name {
   color: var(--color-text);
-  font-size: rpx(22);
+  font-size: var(--font-size-sm);
   line-height: 1.45;
   word-break: break-word;
 }
 
 .card-asset-orientation {
-  margin-top: rpx(4);
+  margin-top: 0.25rem;
   color: var(--color-accent);
-  font-size: rpx(19);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
 }
 
 .card-asset-status {
-  margin-top: rpx(4);
+  margin-top: 0.25rem;
   color: var(--color-text-muted);
-  font-size: rpx(18);
+  font-size: var(--font-size-xs);
   line-height: 1.4;
 }
 
@@ -128,14 +129,30 @@ function statusLabel(asset: CardAssetState): string {
 }
 
 .card-asset-retry {
-  margin: rpx(8) 0 0;
-  padding: 0 rpx(12);
-  border: rpx(1) solid var(--color-accent);
-  border-radius: rpx(12);
+  min-height: var(--touch-target);
+  margin: 0.5rem 0 0;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-accent);
-  font-size: rpx(19);
-  line-height: 2.1;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
   cursor: pointer;
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .card-asset-name {
+    font-size: var(--font-size-label);
+  }
+
+  .card-asset-orientation {
+    font-size: var(--font-size-sm);
+  }
+
+  .card-asset-retry {
+    font-size: var(--font-size-sm);
+  }
 }
 </style>

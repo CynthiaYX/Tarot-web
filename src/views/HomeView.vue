@@ -165,12 +165,12 @@ async function onStartNew(): Promise<void> {
 .home-view {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: 0.875rem;
   box-sizing: border-box;
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: var(--space-xl) 0;
+  padding: 0.5rem 0 1rem;
 }
 
 .home-view__copy {
@@ -180,38 +180,43 @@ async function onStartNew(): Promise<void> {
 .home-view__eyebrow {
   margin: 0;
   color: var(--color-accent);
-  font-size: 0.75rem;
-  letter-spacing: 0.2em;
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
 .home-view__title {
   margin: 0;
-  font-size: 2rem;
-  letter-spacing: 0.04em;
+  font-size: var(--font-size-title);
+  line-height: 1.25;
+  letter-spacing: 0.03em;
 }
 
 .home-view__subtitle {
   margin: 0;
   color: var(--color-text);
   font-size: 1.0625rem;
+  line-height: 1.6;
 }
 
 .home-view__intro {
   margin: 0;
   color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 
 .home-view__oracle {
-  margin: var(--space-sm) 0;
+  // 星轨是局部装饰：两个布局各用固定设计尺寸，不随窗口宽度缩放。
+  --rpx-unit: 0.68px;
+  margin: 0.25rem 0;
 }
 
 .home-view__session {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-md);
+  gap: 0.625rem;
+  padding: 0.875rem 1rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-surface);
@@ -219,28 +224,34 @@ async function onStartNew(): Promise<void> {
 
 .home-view__session-title {
   margin: 0;
+  font-size: var(--font-size-label);
   font-weight: 600;
 }
 
 .home-view__session-phase {
   margin: 0;
   color: var(--color-accent);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.06em;
 }
 
 .home-view__session-question {
   margin: 0;
   color: var(--color-text-muted);
-  line-height: 1.6;
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .home-view__button {
-  align-self: flex-start;
-  padding: var(--space-sm) var(--space-lg);
+  align-self: stretch;
+  min-height: var(--touch-target);
+  padding: 0.625rem 1.25rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
-  font-size: 0.9375rem;
+  font: inherit;
+  font-size: var(--font-size-base);
+  line-height: 1.5;
   cursor: pointer;
 
   &--primary {
@@ -251,7 +262,6 @@ async function onStartNew(): Promise<void> {
   }
 
   &--ghost {
-    align-self: stretch;
     background: none;
     color: var(--color-text);
   }
@@ -264,41 +274,38 @@ async function onStartNew(): Promise<void> {
 
 .home-view__warning {
   margin: 0;
-  padding: var(--space-sm) var(--space-md);
+  padding: 0.625rem 0.875rem;
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-md);
   color: var(--color-text);
-  font-size: 0.875rem;
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
 }
 
 .home-view__note {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
 }
 
-@media (min-width: 768px) and (max-width: 1023px) {
-  .home-view__oracle {
-    --rpx-unit: min(calc(100vw / 750), 0.8px);
-  }
-}
-
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (orientation: landscape) {
   .home-view {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
     align-content: center;
     align-items: center;
-    column-gap: var(--space-xl);
+    column-gap: 2.5rem;
+    row-gap: 1.25rem;
     min-height: 100dvh;
     max-width: 1200px;
-    padding: var(--space-xl) var(--page-gutter);
+    padding: 2rem var(--page-gutter);
   }
 
   .home-view__copy {
     display: flex;
     flex-direction: column;
-    gap: var(--space-md);
+    gap: 1rem;
     min-width: 0;
   }
 
@@ -319,22 +326,144 @@ async function onStartNew(): Promise<void> {
     grid-column: 2;
     align-self: center;
     justify-self: center;
+    --rpx-unit: 1px;
     margin: 0;
-    --rpx-unit: clamp(1px, 0.11vw, 1.5px);
+  }
+
+  // 有活动牌局时星轨切到 compact 子集；桌面右栏给它独立的设计尺寸，
+  // 不沿用手机的小尺寸，否则右半屏会显得空旷。
+  .home-view__oracle.variant-compact {
+    --rpx-unit: 1.45px;
+  }
+
+  .home-view__eyebrow {
+    font-size: var(--font-size-sm);
+  }
+
+  .home-view__subtitle {
+    font-size: var(--font-size-lg);
+  }
+
+  .home-view__intro {
+    font-size: var(--font-size-base);
+  }
+
+  .home-view__button {
+    align-self: flex-start;
+    width: auto;
+    min-width: 10.5rem;
+  }
+
+  .home-view__button--ghost {
+    align-self: stretch;
+    width: 100%;
   }
 }
 
-// 参考实现唯一的响应式高度规则（index.vue:431 的 .page-empty .hero）：
-// 矮屏优先保证“开始探索”入口可见，视觉退让而不是把按钮推出视口。
-@media (min-width: 1024px) and (max-height: 700px) {
+// 全高清横屏：左栏文字更集中，右栏星轨放大到约 450px 的视觉重心；
+// 有历史牌局时，继续入口收成状态卡里的一枚次要按钮，不与「开始新探索」争主次。
+@media (min-width: 1600px) and (orientation: landscape) {
   .home-view {
-    row-gap: var(--space-md);
-    min-height: auto;
-    padding-block: var(--space-md);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+    column-gap: 4.5rem;
+    row-gap: 0.875rem;
+    max-width: 1440px;
+    padding: 2.25rem var(--page-gutter);
+  }
+
+  .home-view__copy--lead {
+    gap: 0.75rem;
+  }
+
+  .home-view__copy--body {
+    gap: 1.125rem;
+  }
+
+  .home-view__eyebrow {
+    font-size: var(--font-size-label);
+    letter-spacing: 0.22em;
+  }
+
+  .home-view__title {
+    font-size: 3rem;
+    letter-spacing: 0.045em;
+  }
+
+  .home-view__subtitle {
+    font-size: 1.25rem;
+    line-height: 1.65;
+  }
+
+  .home-view__intro {
+    max-width: 36rem;
+    font-size: 1.0625rem;
+    line-height: 1.8;
   }
 
   .home-view__oracle {
-    --rpx-unit: 0.85px;
+    --rpx-unit: 1.38px;
+  }
+
+  .home-view__oracle.variant-compact {
+    --rpx-unit: 2.4px;
+  }
+
+  .home-view__session {
+    align-self: flex-start;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 34rem;
+    padding: 1rem 1.125rem;
+    background:
+      linear-gradient(135deg, rgba(96, 74, 117, 0.24), transparent 64%),
+      var(--color-surface);
+  }
+
+  .home-view__session-title {
+    font-size: var(--font-size-base);
+  }
+
+  .home-view__session-phase {
+    font-size: var(--font-size-sm);
+  }
+
+  .home-view__session-question {
+    font-size: var(--font-size-base);
+    line-height: 1.6;
+  }
+
+  .home-view__session .home-view__button--ghost {
+    align-self: flex-start;
+    width: auto;
+    min-width: 8.75rem;
+    min-height: var(--touch-target);
+    padding: 0.5rem 1rem;
+    border-color: var(--color-border);
+    font-size: var(--font-size-sm);
+  }
+
+  .home-view__button--primary {
+    min-width: 11.5rem;
+    padding: 0.75rem 1.5rem;
+  }
+
+  .home-view__warning,
+  .home-view__note {
+    max-width: 36rem;
+  }
+}
+
+// 矮桌面优先保证入口可见：只收缩垂直留白与装饰舞台，不再触碰正文与按钮尺寸。
+@media (min-width: 1024px) and (orientation: landscape) and (max-height: 700px) {
+  .home-view {
+    row-gap: 0.75rem;
+    min-height: auto;
+    padding-block: 1.25rem;
+  }
+
+  .home-view__oracle {
+    --rpx-unit: 0.82px;
   }
 }
 </style>

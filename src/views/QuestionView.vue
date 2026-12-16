@@ -165,20 +165,20 @@ async function submit(): Promise<void> {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: var(--space-xl) 0 var(--space-lg);
+  padding: 0.25rem 0 0.5rem;
 }
 
 .question-page__heading {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: 0.5rem;
 }
 
 .question-page__eyebrow {
   margin: 0;
   color: var(--color-accent);
-  font-size: rpx(21);
-  letter-spacing: rpx(4);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.18em;
   text-transform: uppercase;
 }
 
@@ -186,13 +186,13 @@ async function submit(): Promise<void> {
   margin: 0;
   color: var(--color-text);
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: rpx(44);
-  line-height: 1.3;
+  font-size: 1.875rem;
+  line-height: 1.25;
 }
 
 .question-page__boundary {
-  padding: rpx(20) rpx(24);
-  border-left: rpx(6) solid var(--color-accent);
+  padding: 0.875rem 1rem;
+  border-left: 4px solid var(--color-accent);
   border-radius: var(--radius-md);
   background: rgba(96, 74, 117, 0.2);
 }
@@ -200,34 +200,106 @@ async function submit(): Promise<void> {
 .question-page__boundary-title {
   margin: 0;
   color: var(--color-accent);
-  font-size: rpx(25);
+  font-size: var(--font-size-label);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .question-page__boundary-copy {
-  margin: rpx(8) 0 0;
+  margin: 0.375rem 0 0;
   color: var(--color-text-muted);
-  font-size: rpx(23);
+  font-size: var(--font-size-sm);
   line-height: 1.7;
 }
 
 .question-page__disclaimer {
-  margin: rpx(12) 0 0;
+  margin: 0.5rem 0 0;
   color: var(--color-text-muted);
-  font-size: rpx(20);
+  font-size: var(--font-size-xs);
   line-height: 1.65;
 }
 
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (min-width: 1024px) and (orientation: landscape) {
   .question-page {
-    max-width: 560px;
+    max-width: 1200px;
+    padding: 2rem var(--page-gutter) 2.5rem;
+  }
+
+  .question-page__eyebrow {
+    font-size: var(--font-size-sm);
+  }
+
+  .question-page__title {
+    font-size: var(--font-size-title);
+  }
+
+  .question-page__boundary {
+    padding: 1rem 1.125rem;
+  }
+
+  .question-page__boundary-title {
+    font-size: var(--font-size-base);
+  }
+
+  .question-page__boundary-copy {
+    font-size: var(--font-size-label);
+  }
+
+  .question-page__disclaimer {
+    font-size: var(--font-size-sm);
   }
 }
 
-@media (min-width: 1024px) {
+// 全高清横屏：在视口内垂直居中整张提问表单，左栏承载类别、输入、示例与主按钮，
+// 右栏说明面板相对左栏内容居中，不再挤在右上角让右半屏留空。
+@media (min-width: 1600px) and (orientation: landscape) {
   .question-page {
-    max-width: 1200px;
-    padding-inline: var(--page-gutter);
+    justify-content: center;
+    max-width: 1440px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 2.25rem var(--page-gutter);
+  }
+
+  .question-page__heading {
+    gap: 0.625rem;
+  }
+
+  .question-page__eyebrow {
+    letter-spacing: 0.24em;
+  }
+
+  .question-page__title {
+    font-size: 3rem;
+    line-height: 1.2;
+  }
+
+  .question-page__boundary {
+    padding: 1.75rem 1.875rem;
+    border-left-width: 3px;
+    background:
+      radial-gradient(circle at 0 0, rgba(216, 179, 106, 0.14), transparent 48%),
+      rgba(96, 74, 117, 0.22);
+  }
+
+  .question-page__boundary-title {
+    font-size: 1.25rem;
+    line-height: 1.55;
+  }
+
+  .question-page__boundary-copy {
+    margin-top: 0.75rem;
+    color: var(--color-text);
+    font-size: 1rem;
+    line-height: 1.85;
+  }
+
+  .question-page__disclaimer {
+    margin-top: 1rem;
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+    line-height: 1.75;
   }
 }
 </style>

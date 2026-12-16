@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardAssetView from '@/components/reading/CardAssetView.vue'
 import DeckCelestialBackground from './DeckCelestialBackground.vue'
 import type {
@@ -32,6 +32,7 @@ interface TarotDeckProps {
   readonly pendingDrawnCard: DrawnCard | null
   readonly animationMode: AnimationMode
   readonly assets: Readonly<Record<string, CardAssetState>>
+  readonly selectionLocked?: boolean
 }
 
 const props = defineProps<TarotDeckProps>()
@@ -53,6 +54,10 @@ interface ScrollInputEvent {
 const cutPreview = ref(39)
 const deckCenterIndex = ref(39)
 const cutConfirmed = ref(false)
+const deckScrollRef = ref<HTMLElement | null>(null)
+const visibleDeckStart = ref(0)
+const visibleDeckEnd = ref(1)
+const focusedDeckIndex = ref(0)
 const scheduledPhaseEvent = ref<string | null>(null)
 const placementAnimationKey = ref<string | null>(null)
 const revealingPositionId = ref<SpreadPositionId | null>(null)
@@ -210,11 +215,165 @@ function updateDeckCenter(event: Event | ScrollInputEvent): void {
     77,
     Math.max(0, Math.round((scrollLeft + viewportWidth / 2) / pitch - 0.5)),
   )
+  measureVisibleDeckRange()
 }
 
 function selectCard(item: DeckWindowItem): void {
-  if (phase.value !== 'selecting' || item.locked) return
+  if (phase.value !== 'selecting' || item.locked || props.selectionLocked) return
   emit('event', { type: 'CARD_SELECTED', deckIndex: item.deckIndex })
+}
+
+const deckPagerStatus = computed(() =>
+  COPY.deck.range(visibleDeckStart.value + 1, visibleDeckEnd.value, deckItems.value.length),
+)
+
+function deckItemsInDom(): HTMLElement[] {
+  return Array.from(
+    deckScrollRef.value?.querySelectorAll<HTMLElement>('.deck-item') ?? [],
+  )
+}
+
+function measureVisibleDeckRange(): void {
+  const scroller = deckScrollRef.value
+  const items = deckItemsInDom()
+  const total = items.length
+  if (!scroller || total === 0) {
+    visibleDeckStart.value = 0
+    visibleDeckEnd.value = Math.max(1, total)
+    return
+  }
+
+  const viewport = scroller.getBoundingClientRect()
+  // 无布局环境（组件单测）或视口尚未获得宽度时，保留整副牌的完整范围。
+  if (viewport.width <= 0) {
+    visibleDeckStart.value = 0
+    visibleDeckEnd.value = total
+    return
+  }
+
+  let first = -1
+  let last = -1
+  for (let index = 0; index < total; index += 1) {
+    const rect = items[index]!.getBoundingClientRect()
+    if (rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1) {
+      if (first < 0) first = index
+      last = index
+    }
+  }
+
+  if (first < 0) {
+    // 视口窄到容不下一张完整牌时，报告最靠近中心的牌。
+    const center = viewport.left + viewport.width / 2
+    first = items.reduce((nearest, item, index) => {
+      const rect = item.getBoundingClientRect()
+      const nearestRect = items[nearest]!.getBoundingClientRect()
+      return Math.abs(rect.left + rect.width / 2 - center) <
+        Math.abs(nearestRect.left + nearestRect.width / 2 - center)
+        ? index
+        : nearest
+    }, 0)
+    last = first
+  }
+
+  visibleDeckStart.value = first
+  visibleDeckEnd.value = last + 1
+}
+
+function canSelectDeckItem(item: DeckWindowItem): boolean {
+  return phase.value === 'selecting' && !item.locked && !props.selectionLocked
+}
+
+function deckItemTabIndex(item: DeckWindowItem): number {
+  return canSelectDeckItem(item) && item.deckIndex === focusedDeckIndex.value ? 0 : -1
+}
+
+function scrollDeckToIndex(index: number, align: 'start' | 'nearest'): void {
+  const scroller = deckScrollRef.value
+  const target = deckItemsInDom()[index]
+  if (!scroller || !target) return
+
+  if (align === 'start') {
+    scroller.scrollLeft = target.offsetLeft
+    return
+  }
+
+  const viewport = scroller.getBoundingClientRect()
+  const rect = target.getBoundingClientRect()
+  if (rect.left < viewport.left) {
+    scroller.scrollLeft -= viewport.left - rect.left + 8
+  } else if (rect.right > viewport.right) {
+    scroller.scrollLeft += rect.right - viewport.right + 8
+  }
+}
+
+function changeDeckPage(direction: -1 | 1): void {
+  const total = deckItems.value.length
+  if (total === 0) return
+  const items = deckItemsInDom()
+  const scroller = deckScrollRef.value
+  const visibleCount = Math.max(1, visibleDeckEnd.value - visibleDeckStart.value)
+  let targetIndex: number
+
+  if (scroller && items.length > 1 && scroller.getBoundingClientRect().width > 0) {
+    const pitch = Math.max(
+      1,
+      items[1]!.getBoundingClientRect().left - items[0]!.getBoundingClientRect().left,
+    )
+    const comfortableCount = Math.max(1, Math.floor(scroller.clientWidth / pitch))
+    const overlap = comfortableCount > 2 ? 1 : 0
+    const step = Math.max(1, Math.min(comfortableCount, visibleCount) - overlap)
+    const currentStart = Math.min(visibleDeckStart.value, total - 1)
+    targetIndex =
+      direction > 0
+        ? Math.min(total - 1, currentStart + step)
+        : Math.max(0, currentStart - step)
+  } else {
+    targetIndex = direction > 0 ? total - 1 : 0
+  }
+
+  scrollDeckToIndex(targetIndex, 'start')
+  measureVisibleDeckRange()
+}
+
+const canPageDeckBackward = computed(() => visibleDeckStart.value > 0)
+const canPageDeckForward = computed(
+  () => visibleDeckEnd.value < deckItems.value.length,
+)
+
+function focusDeckCard(index: number): void {
+  if (props.selectionLocked || phase.value !== 'selecting') return
+  focusedDeckIndex.value = index
+  scrollDeckToIndex(index, 'nearest')
+  void nextTick(() => {
+    deckItemsInDom()[index]?.focus({ preventScroll: true })
+  })
+}
+
+function handleDeckItemKeydown(event: KeyboardEvent, item: DeckWindowItem): void {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  const candidates = deckItems.value.filter(
+    (candidate) => !candidate.locked && phase.value === 'selecting' && !props.selectionLocked,
+  )
+  if (candidates.length === 0) return
+
+  event.preventDefault()
+  const currentPosition = candidates.findIndex(
+    (candidate) => candidate.deckIndex === item.deckIndex,
+  )
+  let nextPosition: number
+  if (event.key === 'Home') nextPosition = 0
+  else if (event.key === 'End') nextPosition = candidates.length - 1
+  else if (event.key === 'ArrowLeft') nextPosition = Math.max(0, currentPosition - 1)
+  else nextPosition = Math.min(candidates.length - 1, currentPosition + 1)
+  focusDeckCard(candidates[nextPosition]!.deckIndex)
+}
+
+function syncFocusedDeckCard(): void {
+  if (phase.value !== 'selecting') return
+  const items = deckItems.value
+  const current = items[focusedDeckIndex.value]
+  if (current && !current.locked) return
+  focusedDeckIndex.value = items.find((item) => !item.locked)?.deckIndex ?? 0
 }
 
 function emptyAsset(cardId: CardId): CardAssetState {
@@ -324,14 +483,39 @@ watch(
   },
 )
 
-onBeforeUnmount(clearTimers)
+function handleDeckViewportChange(): void {
+  measureVisibleDeckRange()
+}
+
+watch(
+  [() => props.session.phase, selectedDeckIndexes, () => props.selectionLocked],
+  () => {
+    syncFocusedDeckCard()
+    void nextTick(measureVisibleDeckRange)
+  },
+  { flush: 'post' },
+)
+
+onMounted(() => {
+  window.addEventListener('resize', handleDeckViewportChange)
+  void nextTick(measureVisibleDeckRange)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleDeckViewportChange)
+  clearTimers()
+})
 </script>
 
 <template>
   <div
     class="tarot-deck"
     data-testid="tarot-deck"
-    :class="[`mode-${animationMode}`, `phase-${phase}`]"
+    :class="[
+      `mode-${animationMode}`,
+      `phase-${phase}`,
+      { 'is-selecting': selectionLocked && phase === 'selecting' },
+    ]"
   >
     <div
       v-if="phase === 'ready' || phase === 'shuffling'"
@@ -431,37 +615,84 @@ onBeforeUnmount(clearTimers)
         :animation-mode="animationMode"
       />
       <template v-if="phase === 'spreading' || phase === 'selecting'">
-        <div class="deck-viewport">
-          <div
-            class="deck-scroll"
-            data-testid="deck-scroll"
-            @scroll="updateDeckCenter"
+        <div class="deck-browser">
+          <button
+            type="button"
+            class="deck-page deck-page--previous"
+            data-testid="deck-page-previous"
+            :aria-label="COPY.deck.pagePrevious"
+            :disabled="!canPageDeckBackward || selectionLocked"
+            @click="changeDeckPage(-1)"
           >
-            <div class="deck-track">
-              <div
-                v-for="item in deckItems"
-                :key="`${item.deckIndex}-${item.cardId}`"
-                class="deck-item"
-                :data-testid="`deck-card-${item.deckIndex}`"
-                :class="{ locked: item.locked }"
-                @click="selectCard(item)"
-              >
-                <div class="card-back deck-card">
-                  <img
-                    class="card-back-image"
-                    :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
-                    alt=""
-                    draggable="false"
-                  >
-                  <span class="deck-index">{{ item.deckIndex + 1 }}</span>
-                </div>
-                <span class="deck-lock">{{ item.locked ? COPY.deck.selected : COPY.deck.back }}</span>
+            <span aria-hidden="true">←</span>
+          </button>
+          <div class="deck-viewport">
+            <div
+              ref="deckScrollRef"
+              class="deck-scroll"
+              data-testid="deck-scroll"
+              :aria-busy="selectionLocked && phase === 'selecting'"
+              @scroll="updateDeckCenter"
+            >
+              <div class="deck-track">
+                <button
+                  v-for="item in deckItems"
+                  :key="`${item.deckIndex}-${item.cardId}`"
+                  type="button"
+                  class="deck-item"
+                  :data-testid="`deck-card-${item.deckIndex}`"
+                  :class="{ locked: item.locked }"
+                  :disabled="!canSelectDeckItem(item)"
+                  :tabindex="deckItemTabIndex(item)"
+                  :aria-label="COPY.deck.cardLabel(item.deckIndex + 1, item.locked)"
+                  @focus="focusedDeckIndex = item.deckIndex"
+                  @keydown="handleDeckItemKeydown($event, item)"
+                  @click="selectCard(item)"
+                >
+                  <span class="card-back deck-card">
+                    <img
+                      class="card-back-image"
+                      :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
+                      alt=""
+                      draggable="false"
+                    >
+                    <span class="deck-index">{{ item.deckIndex + 1 }}</span>
+                  </span>
+                  <span class="deck-lock">{{ item.locked ? COPY.deck.selected : COPY.deck.back }}</span>
+                </button>
               </div>
             </div>
           </div>
+          <button
+            type="button"
+            class="deck-page deck-page--next"
+            data-testid="deck-page-next"
+            :aria-label="COPY.deck.pageNext"
+            :disabled="!canPageDeckForward || selectionLocked"
+            @click="changeDeckPage(1)"
+          >
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
-        <span class="visual-hint">
-          {{ phase === 'spreading' ? COPY.deck.spreading : COPY.deck.selecting }}
+        <p
+          class="deck-pager-status"
+          data-testid="deck-pager-status"
+          aria-live="polite"
+        >
+          {{ deckPagerStatus }} · {{ COPY.deck.keyboardHint }}
+        </p>
+        <span
+          class="visual-hint"
+          role="status"
+          aria-live="polite"
+        >
+          {{
+            phase === 'spreading'
+              ? COPY.deck.spreading
+              : selectionLocked
+                ? COPY.deck.placing
+                : COPY.deck.selecting
+          }}
         </span>
       </template>
 
@@ -598,10 +829,10 @@ onBeforeUnmount(clearTimers)
 
 .visual-hint {
   display: block;
-  margin-top: var(--space-lg);
+  margin-top: 1rem;
   color: var(--color-text-muted);
-  font-size: rpx(24);
-  line-height: 1.7;
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
 }
 
 .cut-piles {
@@ -615,7 +846,7 @@ onBeforeUnmount(clearTimers)
 .cut-pile {
   flex: 1;
   color: var(--color-text-muted);
-  font-size: rpx(22);
+  font-size: var(--font-size-sm);
 }
 
 .pile-card {
@@ -638,13 +869,17 @@ onBeforeUnmount(clearTimers)
 }
 
 .deck-action {
-  margin: var(--space-lg) 0 0;
+  min-height: var(--touch-target);
+  margin: 1rem 0 0;
+  padding: 0.625rem 1.25rem;
   border: 0;
   border-radius: var(--radius-md);
   background: var(--color-accent);
   color: var(--color-background);
-  font-size: rpx(28);
+  font: inherit;
+  font-size: var(--font-size-base);
   font-weight: 600;
+  line-height: 1.5;
   cursor: pointer;
 }
 
@@ -653,12 +888,22 @@ onBeforeUnmount(clearTimers)
   opacity: 0.72;
 }
 
+.deck-browser {
+  width: 100%;
+}
+
 .deck-viewport {
   position: relative;
   box-sizing: border-box;
   width: 100%;
   height: rpx(270);
   overflow: hidden;
+}
+
+// 手机仍直接横向拖动牌带；明确的翻页键只增加在横屏桌面，避免挤占小屏列宽。
+.deck-page,
+.deck-pager-status {
+  display: none;
 }
 
 .spread-stage.has-celestial-background {
@@ -715,10 +960,28 @@ onBeforeUnmount(clearTimers)
   align-items: center;
   justify-content: center;
   flex: 0 0 rpx(92);
+  min-width: 0;
   min-height: 0;
   margin: 0 rpx(6);
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: center;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.deck-item:focus-visible {
+  border-radius: rpx(16);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.deck-item:disabled {
+  cursor: default;
 }
 
 .deck-card {
@@ -762,6 +1025,11 @@ onBeforeUnmount(clearTimers)
   opacity: 0.45;
 }
 
+.tarot-deck.is-selecting .deck-item:not(.locked) {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 .deck-index,
 .deck-lock {
   display: block;
@@ -772,25 +1040,25 @@ onBeforeUnmount(clearTimers)
   z-index: 1;
   padding-top: rpx(20);
   color: rgba(246, 240, 251, 0.72);
-  font-size: rpx(22);
+  font-size: var(--font-size-xs);
 }
 
 .deck-lock {
-  flex: 0 0 rpx(24);
-  margin-top: rpx(6);
+  flex: 0 0 auto;
+  margin-top: 0.375rem;
   color: var(--color-text-muted);
-  font-size: rpx(18);
-  line-height: rpx(24);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
 }
 
 .spread-slots {
   display: flex;
   justify-content: center;
-  gap: var(--space-sm);
+  gap: 0.625rem;
   box-sizing: border-box;
   width: 100%;
-  margin-top: var(--space-lg);
-  padding-bottom: var(--space-md);
+  margin-top: 1rem;
+  padding-bottom: 0.75rem;
 }
 
 .spread-slot {
@@ -807,15 +1075,17 @@ onBeforeUnmount(clearTimers)
 }
 
 .position-name {
-  margin-bottom: rpx(8);
+  margin-bottom: 0.375rem;
   color: var(--color-accent);
-  font-size: rpx(23);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 
 .slot-status {
-  margin-top: rpx(8);
+  margin-top: 0.375rem;
   color: var(--color-text-muted);
-  font-size: rpx(19);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
 }
 
 .flip-card {
@@ -966,6 +1236,64 @@ onBeforeUnmount(clearTimers)
   }
   to {
     transform: translateX(rpx(24)) rotate(5deg);
+  }
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .deck-browser {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .deck-browser .deck-viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .deck-page {
+    display: inline-flex;
+    flex: 0 0 var(--touch-target);
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: 1px solid rgba(216, 179, 106, 0.64);
+    border-radius: 50%;
+    background: rgba(33, 22, 44, 0.9);
+    color: var(--color-accent);
+    font: inherit;
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .deck-page:disabled {
+    border-color: var(--color-border);
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+    opacity: 0.42;
+  }
+
+  .deck-pager-status {
+    display: block;
+    margin: 0.5rem 0 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.5;
+    text-align: center;
+  }
+
+  .position-name,
+  .slot-status {
+    font-size: var(--font-size-sm);
+  }
+
+  .deck-index,
+  .deck-lock {
+    font-size: 0.8125rem;
   }
 }
 </style>

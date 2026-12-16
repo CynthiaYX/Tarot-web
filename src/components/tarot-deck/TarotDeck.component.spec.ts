@@ -456,4 +456,29 @@ describe('TarotDeck component', () => {
       [{ type: 'CARD_SELECTED', deckIndex: 77 }],
     ])
   })
+
+  it('locks deck selection synchronously while a chosen card is being placed', async () => {
+    const onEvent = vi.fn()
+    const { wrapper } = await mountWebComponent(TarotDeck, {
+      props: {
+        ...propsFor(createSelectingSession(1)),
+        selectionLocked: true,
+        onEvent,
+      },
+    })
+
+    expect(wrapper.classes()).toContain('is-selecting')
+    expect(wrapper.get('[data-testid="deck-scroll"]').attributes('aria-busy')).toBe('true')
+    expect(wrapper.get('.visual-hint').text()).toBe('正在落位，请稍候…')
+
+    await wrapper.get('[data-testid="deck-card-2"]').trigger('click')
+    expect(onEvent).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ selectionLocked: false })
+    expect(wrapper.classes()).not.toContain('is-selecting')
+    expect(wrapper.get('[data-testid="deck-scroll"]').attributes('aria-busy')).toBe('false')
+    await wrapper.get('[data-testid="deck-card-2"]').trigger('click')
+    expect(onEvent).toHaveBeenCalledTimes(1)
+    expect(onEvent.mock.calls[0]?.[0]).toEqual({ type: 'CARD_SELECTED', deckIndex: 2 })
+  })
 })

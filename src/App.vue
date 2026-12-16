@@ -24,17 +24,22 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 <style scoped>
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
 
 .app-shell__main {
   flex: 1;
-  padding: var(--space-lg);
+  padding:
+    calc(1.5rem + env(safe-area-inset-top, 0px))
+    max(1rem, env(safe-area-inset-right, 0px))
+    calc(2rem + env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
 }
 
-/* 桌面由页面自己用 --page-gutter 控制左右留白，避免 24px 与 40px 叠加。 */
-@media (min-width: 1024px) {
+/* 桌面横屏由页面自己用 --page-gutter 留白；竖屏触控设备仍走单列与安全区。 */
+@media (min-width: 1024px) and (orientation: landscape) {
   .app-shell__main {
     padding: 0;
   }

@@ -1,6 +1,6 @@
 // 颜色令牌：从参考实现 src/styles/tokens.scss 搬入，只把 SCSS 变量改成 CSS 自定义属性。
-// 长度令牌按文档 00 §3.10 用 --rpx-unit 表达；375px 下与文档 01 §10.2 的
-// 8/16/32/48/72（rpx）等值，桌面上跟随 --rpx-unit 封顶。
+// 可读字号、间距和触控高度用稳定的 rem / px；rpx 只保留给牌组和星轨等
+// 局部装饰尺寸。桌面横屏与移动布局各自给 rpx 一个固定值，不再跟随视口缩放文字。
 :root {
   --color-background: #120d18;
   --color-surface: #21162c;
@@ -9,18 +9,33 @@
   --color-text-muted: #c7b8d4;
   --color-accent: #d8b36a;
 
-  --space-xs: calc(var(--rpx-unit) * 8);
-  --space-sm: calc(var(--rpx-unit) * 16);
-  --space-md: calc(var(--rpx-unit) * 32);
-  --space-lg: calc(var(--rpx-unit) * 48);
-  --space-xl: calc(var(--rpx-unit) * 72);
+  --space-xs: 0.375rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
 
-  --radius-md: calc(var(--rpx-unit) * 24);
+  --font-size-xs: 0.8125rem;
+  --font-size-sm: 0.875rem;
+  --font-size-label: 0.9375rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-title: 2rem;
+  --touch-target: 44px;
+
+  --radius-md: 0.75rem;
   --radius-pill: 999px;
   --shadow-card:
-    0 calc(var(--rpx-unit) * 24) calc(var(--rpx-unit) * 64)
-    rgba(0, 0, 0, 0.28);
+    0 0.5rem 1.5rem rgba(0, 0, 0, 0.28);
 
-  // 桌面页面的左右呼吸空间；移动端仍由 App 壳的 24px 负责。
-  --page-gutter: clamp(1rem, 4vw, 2.5rem);
+  // 桌面页面左右留白有上限；移动端由 App 壳的安全区 / 16px 负责。
+  --page-gutter: 2rem;
+}
+
+// 桌面横屏：固定为桌面档，不再随屏幕宽度继续放大。
+@media (min-width: 1024px) and (orientation: landscape) {
+  :root {
+    --font-size-title: 2.75rem;
+    --page-gutter: 2.5rem;
+  }
 }
