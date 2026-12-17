@@ -7,7 +7,7 @@ import { createSessionFromQuestion } from '@/features/reading/session-factory'
 import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
-import { COPY, TAROT_DISCLAIMER } from '@/content/copy'
+import { COPY } from '@/content/copy'
 import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
 import {
   getAvailableQuestionCategories,
@@ -138,7 +138,6 @@ async function submit(): Promise<void> {
           <p class="question-page__boundary-copy">
             {{ COPY.question.boundaryCopy }}
           </p>
-          <p class="question-page__disclaimer">{{ TAROT_DISCLAIMER }}</p>
         </aside>
       </template>
 
@@ -210,19 +209,21 @@ async function submit(): Promise<void> {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.7;
-}
-
-.question-page__disclaimer {
-  margin: 0.5rem 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.65;
+  text-wrap: pretty;
 }
 
 @media (min-width: 1024px) and (orientation: landscape) {
   .question-page {
+    justify-content: center;
     max-width: 1200px;
-    padding: 2rem var(--page-gutter) 2.5rem;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 2rem var(--page-gutter);
+  }
+
+  .question-page__heading {
+    align-items: center;
+    text-align: center;
   }
 
   .question-page__eyebrow {
@@ -235,6 +236,7 @@ async function submit(): Promise<void> {
 
   .question-page__boundary {
     padding: 1rem 1.125rem;
+    border-left-width: 3px;
   }
 
   .question-page__boundary-title {
@@ -244,20 +246,13 @@ async function submit(): Promise<void> {
   .question-page__boundary-copy {
     font-size: var(--font-size-label);
   }
-
-  .question-page__disclaimer {
-    font-size: var(--font-size-sm);
-  }
 }
 
-// 全高清横屏：在视口内垂直居中整张提问表单，左栏承载类别、输入、示例与主按钮，
-// 右栏说明面板相对左栏内容居中，不再挤在右上角让右半屏留空。
+// 桌面横屏：左右两栏承载不同的探索入口，共用上方居中标题的轴线，
+// 整张表单在视口内垂直居中。
 @media (min-width: 1600px) and (orientation: landscape) {
   .question-page {
-    justify-content: center;
     max-width: 1440px;
-    min-height: 100vh;
-    min-height: 100dvh;
     padding: 2.25rem var(--page-gutter);
   }
 
@@ -294,12 +289,5 @@ async function submit(): Promise<void> {
     line-height: 1.85;
   }
 
-  .question-page__disclaimer {
-    margin-top: 1rem;
-    padding-top: 0.875rem;
-    border-top: 1px solid var(--color-border);
-    font-size: var(--font-size-sm);
-    line-height: 1.75;
-  }
 }
 </style>

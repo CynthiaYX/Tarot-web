@@ -1,0 +1,1063 @@
+@use '../../styles/mixins' as *;
+
+// 牌桌是 Reading 页的主舞台：紫金底色、内发光和星象纹样都由这一层统一承载。
+.tarot-deck {
+  --shuffle-w: clamp(82px, 15cqw, 206px);
+  --shuffle-spread: clamp(50px, 29cqw, 390px);
+  --shuffle-lane-step: clamp(3px, 1.05cqw, 14px);
+  --pile-card-w: clamp(72px, 22cqw, 140px);
+  --cut-gap: clamp(12px, 2cqw, 22px);
+  --slot-max-width: 280px;
+  --slot-reveal-width: 280px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: clamp(380px, 54vh, 480px);
+  container-type: inline-size;
+  border: 1px solid rgba(158, 124, 194, 0.36);
+  border-radius: clamp(16px, 2cqw, 26px);
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(91, 65, 121, 0.52), transparent 62%),
+    linear-gradient(140deg, #241830 0%, #171121 50%, #261b34 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(244, 220, 157, 0.12),
+    inset 0 0 80px rgba(10, 6, 16, 0.4),
+    0 26px 70px rgba(4, 2, 10, 0.38);
+  color: var(--color-text);
+}
+
+.shuffle-stage,
+.cut-stage,
+.spread-stage {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+// ---------- 共用牌背 ----------
+
+.card-back {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: rpx(2) solid var(--color-accent);
+  border-radius: rpx(18);
+  background: #2d1d3b;
+  box-shadow: var(--shadow-card);
+}
+
+.card-back-image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+// ---------- 准备与洗牌 ----------
+
+.shuffle-stage {
+  overflow: hidden;
+  padding: clamp(24px, 4cqw, 48px);
+  text-align: center;
+}
+
+.shuffle-stack {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
+  width: var(--shuffle-w);
+  height: calc(var(--shuffle-w) * 1.6);
+  margin: 0;
+  perspective: 900px;
+}
+
+.shuffle-stack::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -2;
+  width: 190%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(232, 192, 111, 0.23),
+    rgba(146, 98, 190, 0.13) 33%,
+    transparent 68%
+  );
+  filter: blur(5px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.shuffle-stack::after {
+  content: '';
+  position: absolute;
+  right: 7%;
+  bottom: -7%;
+  left: 7%;
+  z-index: -1;
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(1, 0, 6, 0.68), transparent 72%);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.card-back.shuffle-card {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-width: clamp(1px, 0.15cqw, 2px);
+  border-radius: calc(var(--shuffle-w) * 0.09);
+  background: #281936;
+  box-shadow:
+    0 16px 30px rgba(1, 0, 8, 0.38),
+    0 2px 0 rgba(245, 212, 143, 0.1) inset;
+  transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r));
+  transform-origin: 50% 72%;
+  will-change: transform;
+}
+
+.phase-ready .shuffle-card {
+  transition: transform 280ms ease;
+}
+
+.mode-full.phase-ready .shuffle-stack::before {
+  animation: aura-breathe 3.8s ease-in-out infinite alternate;
+}
+
+.phase-shuffling .shuffle-card {
+  animation: shuffle-riffle var(--shuffle-duration) cubic-bezier(0.42, 0, 0.24, 1)
+    var(--shuffle-delay) both;
+}
+
+.mode-full.phase-shuffling .shuffle-stack::before {
+  animation: shuffle-aura 3000ms ease-in-out both;
+}
+
+.mode-reduced.phase-shuffling .shuffle-card {
+  animation-name: shuffle-quick;
+  animation-duration: 180ms;
+  animation-delay: 0ms;
+}
+
+.mode-off.phase-shuffling .shuffle-card {
+  animation: none;
+  transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r));
+}
+
+// ---------- 切牌 ----------
+
+.cut-stage {
+  padding: clamp(22px, 3.2cqw, 40px) clamp(12px, 2.4cqw, 36px);
+  text-align: center;
+}
+
+.cut-arena {
+  position: relative;
+  width: 100%;
+  max-width: 1120px;
+  height: calc(var(--pile-card-w) * 1.6 + clamp(18px, 2.2cqw, 28px));
+  margin: 0 auto;
+  border-radius: 18px;
+  cursor: ew-resize;
+  outline: none;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cut-arena:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 6px;
+}
+
+.cut-stage.is-confirmed .cut-arena {
+  cursor: default;
+}
+
+.cut-pile {
+  position: absolute;
+  top: 50%;
+  height: calc(var(--pile-card-w) * 1.6);
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: left, width;
+}
+
+.cut-pile--before {
+  left: 0;
+  width: calc((100% - var(--cut-gap)) * var(--cut-ratio));
+  transform: translateY(calc(-50% - 2px)) rotate(-1.3deg);
+}
+
+.cut-pile--after {
+  left: calc((100% - var(--cut-gap)) * var(--cut-ratio) + var(--cut-gap));
+  width: calc((100% - var(--cut-gap)) * (1 - var(--cut-ratio)));
+  transform: translateY(calc(-50% + 3px)) rotate(1.1deg);
+}
+
+.cut-stage:not(.is-dragging) .cut-pile,
+.cut-stage:not(.is-dragging) .cut-seam {
+  transition:
+    left 90ms linear,
+    width 90ms linear,
+    transform 90ms linear;
+}
+
+.mode-reduced .cut-pile,
+.mode-reduced .cut-seam {
+  transition: none !important;
+  animation: none !important;
+}
+
+.cut-arena .pile-blade {
+  position: absolute;
+  top: 0;
+  left: calc(var(--blade-ratio) * (100% - var(--pile-card-w)));
+  width: var(--pile-card-w);
+  height: 100%;
+  border-width: max(1px, calc(var(--pile-card-w) * 0.018));
+  border-radius: calc(var(--pile-card-w) * 0.088);
+  background: #261834;
+  box-shadow:
+    0 10px 22px rgba(1, 0, 8, 0.35),
+    inset 0 2px 0 rgba(247, 215, 146, 0.1);
+  transform: translateY(var(--blade-lift)) rotate(var(--blade-tilt));
+  transform-origin: 50% 86%;
+}
+
+.pile-blade:nth-child(3n + 1) {
+  filter: brightness(1.06);
+}
+
+.pile-blade:nth-child(3n) {
+  filter: brightness(0.92);
+}
+
+.cut-seam {
+  position: absolute;
+  top: 8%;
+  bottom: 8%;
+  left: calc((100% - var(--cut-gap)) * var(--cut-ratio) + var(--cut-gap) / 2);
+  z-index: 4;
+  width: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(244, 220, 157, 0.28) 12%,
+    rgba(255, 236, 183, 0.96) 50%,
+    rgba(244, 220, 157, 0.28) 88%,
+    transparent
+  );
+  box-shadow:
+    0 0 12px rgba(244, 215, 150, 0.78),
+    0 0 30px rgba(216, 179, 106, 0.36);
+  transform: translateX(-50%);
+  pointer-events: none;
+  will-change: left;
+}
+
+.cut-seam__spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border: 1px solid rgba(255, 239, 186, 0.92);
+  background: rgba(244, 220, 157, 0.34);
+  box-shadow:
+    0 0 14px rgba(244, 215, 150, 0.95),
+    0 0 24px rgba(216, 179, 106, 0.5);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.mode-full .cut-stage:not(.is-confirmed) .cut-seam__spark {
+  animation: seam-glow 1.9s ease-in-out infinite alternate;
+}
+
+.cut-readout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.75rem, 2.4cqw, 1.5rem);
+  margin-top: clamp(14px, 2.2cqw, 24px);
+  color: var(--color-accent);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: var(--font-size-lg);
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+}
+
+.cut-readout__star {
+  color: rgba(244, 220, 157, 0.6);
+  font-size: 0.7rem;
+  text-shadow: 0 0 10px rgba(216, 179, 106, 0.5);
+}
+
+.visual-hint {
+  display: block;
+  margin-top: 1rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
+}
+
+.cut-stage .visual-hint {
+  max-width: 32rem;
+  margin: 0.45rem auto 0;
+}
+
+.deck-action {
+  min-height: var(--touch-target);
+  margin: clamp(0.85rem, 1.8cqw, 1.25rem) 0 0;
+  padding: 0.68rem 2rem;
+  border: 1px solid rgba(255, 237, 184, 0.42);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #f0d999, #d8b36a 48%, #b78d4b);
+  box-shadow:
+    0 8px 24px rgba(216, 179, 106, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  color: #1b1224;
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    filter 180ms ease;
+}
+
+@media (hover: hover) {
+  .deck-action:not(:disabled):hover {
+    box-shadow:
+      0 11px 30px rgba(216, 179, 106, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+}
+
+.deck-action:focus-visible {
+  outline: 2px solid #fff1c7;
+  outline-offset: 3px;
+}
+
+.deck-action:disabled {
+  cursor: default;
+  filter: saturate(0.68);
+  opacity: 0.75;
+}
+
+.mode-off .deck-action {
+  transition: none;
+}
+
+// ---------- 多排牌带 ----------
+
+.spread-stage {
+  padding: clamp(16px, 2.2cqw, 32px) clamp(12px, 2.2cqw, 32px);
+}
+
+.deck-browser {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.deck-viewport {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1240px;
+  overflow: hidden;
+}
+
+.deck-scroll {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: clamp(218px, 42vh, 352px);
+  padding: clamp(15px, 1.8cqw, 21px) 12px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(216, 179, 106, 0.4) transparent;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.deck-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+// 可滚动但尚未到底：在末行下缘淡出，明确提示下面还有牌；滚到底后自动恢复清晰。
+.tarot-deck.deck-can-scroll .deck-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+.deck-scroll::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: rgba(216, 179, 106, 0.36);
+}
+
+.deck-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.deck-track {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--fan-row-gap);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.deck-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  height: calc(var(--fan-card-height) + var(--fan-arc-depth));
+}
+
+.deck-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 var(--fan-cell-width);
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: var(--fan-cell-width);
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.deck-item:focus-visible {
+  outline: none;
+}
+
+.deck-item:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .deck-item:not(:disabled):hover {
+    z-index: 4;
+  }
+}
+
+.deck-item:focus-visible {
+  z-index: 4;
+}
+
+.deck-card {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: var(--fan-card-width);
+  height: var(--fan-card-height);
+  margin: 0 auto;
+  border: max(1px, calc(var(--fan-card-width) * 0.045)) solid #dcb975;
+  border-radius: clamp(3px, calc(var(--fan-card-width) * 0.1), 10px);
+  background: #2b1a39;
+  box-shadow:
+    0 2px 5px rgba(3, 0, 12, 0.48),
+    inset 0 0 0 1px rgba(255, 224, 154, 0.08);
+  transform: translateY(var(--fan-y)) rotate(var(--fan-rotate));
+  transform-origin: 50% 72%;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.8, 0.25, 1),
+    box-shadow 220ms ease,
+    opacity 220ms ease,
+    filter 220ms ease,
+    border-color 220ms ease;
+  will-change: transform;
+}
+
+.mode-reduced .deck-card {
+  transition-duration: 90ms;
+}
+
+.mode-off .deck-card {
+  transition: none;
+}
+
+@media (hover: hover) {
+  .deck-item:not(:disabled):hover .deck-card {
+    z-index: 5;
+    border-color: #f4d99c;
+    box-shadow:
+      0 0 0 1px rgba(251, 222, 157, 0.85),
+      0 9px 18px rgba(0, 0, 0, 0.48),
+      0 0 18px rgba(216, 179, 106, 0.26);
+    transform: translateY(calc(var(--fan-y) - 4px)) rotate(var(--fan-rotate)) scale(1.22);
+  }
+}
+
+.deck-item:focus-visible .deck-card {
+  z-index: 5;
+  border-color: #f4d99c;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+  box-shadow:
+    0 9px 18px rgba(0, 0, 0, 0.48),
+    0 0 20px rgba(216, 179, 106, 0.3);
+  transform: translateY(calc(var(--fan-y) - 4px)) rotate(var(--fan-rotate)) scale(1.22);
+}
+
+.deck-item:not(:disabled):active .deck-card {
+  transform: translateY(calc(var(--fan-y) - 2px)) rotate(var(--fan-rotate)) scale(1.08);
+}
+
+.deck-index {
+  display: none;
+}
+
+// 视觉上收起每张牌下的说明，保留给读屏和文本断言；按钮的 aria-label 已带牌号与选中状态。
+.deck-lock {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.deck-item.locked {
+  pointer-events: none;
+}
+
+.deck-item.locked .deck-card {
+  border-style: dashed;
+  border-color: rgba(216, 179, 106, 0.46);
+  background: #110c1a;
+  box-shadow:
+    inset 0 0 12px rgba(0, 0, 0, 0.82),
+    0 0 0 1px rgba(216, 179, 106, 0.08);
+  filter: brightness(0.58) saturate(0.55);
+  opacity: 0.48;
+  transform: translateY(var(--fan-y)) rotate(var(--fan-rotate)) scale(0.9);
+}
+
+.deck-item.locked .card-back-image {
+  filter: grayscale(1);
+  opacity: 0.24;
+}
+
+.tarot-deck.is-selecting .deck-item:not(.locked) {
+  pointer-events: none;
+}
+
+.tarot-deck.is-selecting .deck-item:not(.locked) .deck-card {
+  filter: saturate(0.82);
+  opacity: 0.52;
+}
+
+.phase-spreading .deck-track {
+  animation: spread-in 800ms ease-out both;
+}
+
+.mode-reduced.phase-spreading .deck-track {
+  animation-duration: 140ms;
+}
+
+.mode-off.phase-spreading .deck-track {
+  animation: none;
+}
+
+.deck-browser-hint {
+  margin: 0.55rem 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  letter-spacing: 0.025em;
+  text-align: center;
+}
+
+// 选牌状态用可读提示区呈现，避免与键盘/触控操作说明重复堆叠。
+.deck-visual-status {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// ---------- 三个牌位与翻牌 ----------
+
+.spread-slots {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(8px, 1.7vw, 24px);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1080px;
+  margin-top: clamp(10px, 2cqw, 22px);
+}
+
+.spread-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: var(--slot-max-width);
+  text-align: center;
+  transition: max-width 420ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+.phase-placed .spread-slot,
+.phase-revealing .spread-slot,
+.phase-interpreting .spread-slot {
+  max-width: var(--slot-reveal-width);
+}
+
+.phase-placed .spread-slots,
+.phase-revealing .spread-slots,
+.phase-interpreting .spread-slots {
+  gap: clamp(10px, 2.3vw, 36px);
+  margin-top: 0;
+}
+
+.position-name,
+.slot-status {
+  display: block;
+}
+
+.position-name {
+  margin-bottom: 0.4rem;
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.16em;
+  line-height: 1.5;
+}
+
+.slot-status {
+  margin-top: 0.4rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.flip-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 5 / 8;
+  border-radius: clamp(8px, 1.7cqw, 16px);
+  perspective: rpx(1000);
+  transform-style: preserve-3d;
+}
+
+.spread-slot.is-empty .flip-card {
+  border: 1px dashed rgba(216, 179, 106, 0.5);
+  background:
+    radial-gradient(circle at 50% 43%, rgba(216, 179, 106, 0.1), transparent 47%),
+    rgba(20, 13, 29, 0.4);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.26);
+}
+
+.spread-slot.is-empty .flip-card::before {
+  content: '✦';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(216, 179, 106, 0.42);
+  font-size: clamp(0.9rem, 2.4cqw, 1.4rem);
+  text-shadow: 0 0 16px rgba(216, 179, 106, 0.32);
+}
+
+.flip-card.flipping .card-face,
+.flip-card.revealed .card-face {
+  transform: rotateY(180deg);
+}
+
+.flip-card.flipping .card-front,
+.flip-card.revealed .card-front {
+  transform: rotateY(0deg);
+}
+
+.card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  transition: transform 620ms ease;
+}
+
+.mode-reduced .card-face {
+  transition-duration: 160ms;
+}
+
+.mode-off .card-face {
+  transition: none;
+}
+
+.card-face.card-back {
+  position: absolute;
+  border-radius: inherit;
+}
+
+.card-front {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-accent);
+  border-radius: inherit;
+  background: linear-gradient(145deg, #f4e6bd, #be9855);
+  color: var(--color-background);
+  transform: rotateY(180deg);
+}
+
+.card-front :deep(.card-asset-view) {
+  height: 100%;
+}
+
+.card-front :deep(.card-asset-image) {
+  min-height: 0;
+}
+
+.card-front :deep(.card-asset-caption) {
+  display: none;
+}
+
+.slot-card {
+  width: 100%;
+  height: 100%;
+}
+
+.spread-slot.is-next .flip-card {
+  box-shadow:
+    0 0 0 2px rgba(216, 179, 106, 0.56),
+    0 0 24px rgba(216, 179, 106, 0.2);
+}
+
+.phase-revealing .spread-slot.is-next {
+  cursor: pointer;
+}
+
+.phase-revealing .spread-slot.is-next .position-name {
+  color: #f4dc9d;
+  text-shadow: 0 0 14px rgba(216, 179, 106, 0.44);
+}
+
+.mode-full .spread-slot.is-next .flip-card {
+  animation: next-slot-glow 1.8s ease-in-out infinite alternate;
+}
+
+.mode-off .spread-slot.is-next .flip-card,
+.mode-reduced .spread-slot.is-next .flip-card {
+  animation: none;
+}
+
+.flip-card.pending {
+  z-index: 5;
+  animation: card-inbound 520ms cubic-bezier(0.2, 0.72, 0.22, 1) both;
+}
+
+.mode-reduced .flip-card.pending {
+  animation: placement-fade 120ms ease-out both;
+}
+
+.mode-off .flip-card.pending {
+  animation: none;
+}
+
+// ---------- 关键帧 ----------
+
+@keyframes aura-breathe {
+  from {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
+
+@keyframes shuffle-aura {
+  0% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.82);
+  }
+  32% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+  62% {
+    opacity: 0.85;
+    transform: translate(-50%, -50%) scale(1.1) rotate(16deg);
+  }
+  88% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes shuffle-riffle {
+  0% {
+    transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r)) scale(1);
+  }
+  8% {
+    transform: translate(calc(var(--stack-x) * 0.35), calc(var(--stack-y) - 10px))
+      rotate(calc(var(--stack-r) * 0.4)) scale(0.985);
+  }
+  27% {
+    transform: translate(
+        calc(var(--side) * var(--shuffle-spread) + var(--stack-x)),
+        calc(var(--lane-offset) * var(--shuffle-lane-step))
+      )
+      rotate(var(--split-r));
+  }
+  37% {
+    transform: translate(
+        calc(var(--side) * var(--shuffle-spread) * 1.035),
+        calc(var(--lane-offset) * var(--shuffle-lane-step) - clamp(6px, 1.2cqw, 16px))
+      )
+      rotate(calc(var(--split-r) + var(--side) * 2.5deg));
+    filter: brightness(1.1);
+  }
+  51% {
+    transform: translate(
+        calc(var(--side) * var(--shuffle-spread) * 0.16),
+        calc(var(--lane-offset) * var(--shuffle-lane-step) * -0.52 - 4px)
+      )
+      rotate(var(--weave-r));
+  }
+  65% {
+    transform: translate(
+        calc(var(--side) * var(--shuffle-spread) * -0.48),
+        calc(var(--lane-offset) * var(--shuffle-lane-step) * 0.78)
+      )
+      rotate(calc(var(--split-r) * -0.72));
+  }
+  77% {
+    transform: translate(
+        calc(var(--side) * var(--shuffle-spread) * -0.94),
+        calc(var(--lane-offset) * var(--shuffle-lane-step))
+      )
+      rotate(calc(var(--split-r) * -1));
+  }
+  88% {
+    transform: translate(
+        calc(var(--stack-x) * 0.55),
+        calc(var(--stack-y) - clamp(8px, 1.5cqw, 18px))
+      )
+      rotate(calc(var(--stack-r) + var(--side) * 1.8deg)) scale(1.018);
+    filter: brightness(1.04);
+  }
+  94% {
+    transform: translate(calc(var(--stack-x) * 0.92), calc(var(--stack-y) + 2px))
+      rotate(calc(var(--stack-r) * 0.8)) scale(0.995);
+  }
+  100% {
+    transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r)) scale(1);
+  }
+}
+
+@keyframes shuffle-quick {
+  from {
+    opacity: 0.3;
+    transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r)) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--stack-x), var(--stack-y)) rotate(var(--stack-r)) scale(1);
+  }
+}
+
+@keyframes seam-glow {
+  from {
+    opacity: 0.68;
+    box-shadow:
+      0 0 8px rgba(244, 215, 150, 0.78),
+      0 0 16px rgba(216, 179, 106, 0.36);
+  }
+  to {
+    opacity: 1;
+    box-shadow:
+      0 0 16px rgba(244, 215, 150, 1),
+      0 0 28px rgba(216, 179, 106, 0.56);
+  }
+}
+
+@keyframes spread-in {
+  from {
+    opacity: 0.25;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes next-slot-glow {
+  from {
+    box-shadow:
+      0 0 0 2px rgba(216, 179, 106, 0.5),
+      0 0 18px rgba(216, 179, 106, 0.16);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px rgba(244, 220, 157, 0.78),
+      0 0 30px rgba(216, 179, 106, 0.34);
+  }
+}
+
+@keyframes card-inbound {
+  0% {
+    opacity: 0.12;
+    transform: translate(var(--flight-x, 0px), var(--flight-y, 0px))
+      rotate(var(--flight-rotate, 0deg)) scale(var(--flight-scale, 0.72));
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes placement-fade {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+// ---------- 横屏桌面与宽屏 ----------
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .tarot-deck {
+    --slot-max-width: clamp(210px, 15vw, 236px);
+    --slot-reveal-width: clamp(260px, 18vw, 290px);
+    min-height: clamp(510px, 68vh, 730px);
+    border-radius: 24px;
+  }
+
+  .shuffle-stage {
+    padding: 48px;
+  }
+
+  .cut-readout {
+    font-size: 1.25rem;
+  }
+
+  .position-name,
+  .slot-status {
+    font-size: var(--font-size-sm);
+  }
+
+  .position-name {
+    margin-bottom: 0.5rem;
+  }
+
+  .slot-status {
+    margin-top: 0.5rem;
+  }
+
+  .deck-browser-hint {
+    font-size: var(--font-size-sm);
+  }
+}
+
+@media (min-width: 1600px) and (orientation: landscape) {
+  .tarot-deck {
+    min-height: 730px;
+  }
+
+  .cut-arena {
+    max-width: 1220px;
+  }
+}
+
+// 矮而宽的窗口以可用高度约束洗牌与切牌几何，避免牌角越过舞台。
+@media (orientation: landscape) and (max-height: 760px) {
+  .tarot-deck {
+    --shuffle-w: clamp(82px, 13.5vh, 138px);
+    --shuffle-spread: clamp(50px, 26cqw, 330px);
+    --pile-card-w: clamp(72px, 18.5vh, 112px);
+  }
+
+  .shuffle-stage {
+    padding-block: 22px;
+  }
+
+  .cut-stage {
+    padding-block: 20px;
+  }
+
+  .tarot-deck {
+    min-height: clamp(440px, 66vh, 550px);
+  }
+}
+
+// 非常窄的屏幕只保留必要间距，保证牌位仍达到既有的可读宽度。
+@container (max-width: 320px) {
+  .spread-stage {
+    padding-inline: 12px;
+  }
+
+  .cut-stage {
+    padding-inline: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-card,
+  .spread-slot,
+  .cut-pile,
+  .cut-seam,
+  .deck-action {
+    transition: none;
+  }
+}

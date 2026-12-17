@@ -43,6 +43,8 @@ const runtimeMessage = ref<string | null>(null)
 const randomDegraded = ref(false)
 // CARD_SELECTED 在进入 Flow 前就需要同步上锁，避免 prepareRandom 的等待窗口吞掉第二次点击。
 const selectionBusy = ref(false)
+// 失败序号只用于通知牌桌释放内部确认锁；错误文案仍由 Flow 快照提供。
+const actionFailureSerial = ref(0)
 const tarotDeckRef = ref<{ retryAnimationEvent: () => void } | null>(null)
 let flow: ReadingFlow | null = null
 
@@ -56,10 +58,20 @@ const phaseLabel = computed(() =>
   currentPhase.value ? READING_PHASE_LABELS[currentPhase.value] : COPY.reading.noSession,
 )
 const hasFlow = computed(() => flowSnapshot.value !== null)
+const questionExpanded = ref(false)
+const normalizedQuestion = computed(() =>
+  normalizeQuestionText(displaySession.value?.question.text ?? ''),
+)
+const questionIsTruncated = computed(() => normalizedQuestion.value.length > 120)
 const questionSummary = computed(() => {
-  const normalized = normalizeQuestionText(displaySession.value?.question.text ?? '')
-  return normalized.length > 120 ? `${normalized.slice(0, 120)}…` : normalized
+  const normalized = normalizedQuestion.value
+  return questionIsTruncated.value && !questionExpanded.value
+    ? `${normalized.slice(0, 120)}…`
+    : normalized
 })
+function toggleQuestion(): void {
+  questionExpanded.value = !questionExpanded.value
+}
 const selectedCount = computed(
   () =>
     (displaySession.value?.drawnCards.length ?? 0) +
@@ -163,6 +175,7 @@ async function runFlowAction(
     await action(activeFlow)
   } catch {
     // Flow 保留稳定快照，并通过 errorMessage 暴露用户可读错误。
+    actionFailureSerial.value += 1
   } finally {
     if (activeFlow === flow) syncFlowSnapshot()
   }
@@ -275,7 +288,24 @@ onBeforeUnmount(() => {
 
           <div class="question-card">
             <span class="card-label">{{ COPY.reading.questionLabel }}</span>
-            <p class="question-copy">{{ questionSummary }}</p>
+            <p
+              id="reading-question-copy"
+              class="question-copy"
+              :class="{ 'is-expanded': questionExpanded }"
+            >
+              {{ questionSummary }}
+            </p>
+            <button
+              v-if="questionIsTruncated"
+              type="button"
+              class="question-toggle"
+              data-testid="toggle-question"
+              :aria-expanded="questionExpanded"
+              aria-controls="reading-question-copy"
+              @click="toggleQuestion"
+            >
+              {{ questionExpanded ? COPY.reading.collapseQuestion : COPY.reading.expandQuestion }}
+            </button>
           </div>
 
           <p
@@ -318,7 +348,7 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-else-if="currentPhase === 'selecting'">
-              <p class="control-hint">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
+              <p class="control-hint control-count">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
               <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
             </template>
 
@@ -402,6 +432,7 @@ onBeforeUnmount(() => {
               :animation-mode="animationMode"
               :assets="assetsByCardId"
               :selection-locked="selectionLocked"
+              :action-failure-serial="actionFailureSerial"
               @event="handleDeckEvent"
             />
           </div>
@@ -443,8 +474,7 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-// 手机是一张自然流式的长页：页面自身滚动，不再套一层 100dvh 的滚动容器，
-// 也不把翻牌提示钉在固定底栏。牌轨、牌位与提示都在同一文档流里。
+// 手机保持自然流式长页：标题 → 问题 → 牌桌 → 操作 → 返回。
 .content {
   display: flex;
   flex-direction: column;
@@ -461,7 +491,6 @@ onBeforeUnmount(() => {
   display: contents;
 }
 
-// 以 order 明确手机端阅读顺序：标题/问题 → 牌轨与牌位 → 操作提示 → 返回。
 .page-heading {
   order: 0;
   display: flex;
@@ -525,9 +554,11 @@ onBeforeUnmount(() => {
 .question-card {
   margin: 0;
   padding: 0.75rem 1rem;
-  border-left: 3px solid var(--color-accent);
+  border: 1px solid rgba(216, 179, 106, 0.14);
+  border-left: 2px solid var(--color-accent);
   border-radius: var(--radius-md);
-  background: rgba(33, 22, 44, 0.72);
+  background: linear-gradient(135deg, rgba(49, 32, 67, 0.72), rgba(27, 18, 40, 0.58));
+  box-shadow: inset 0 1px 0 rgba(255, 231, 175, 0.04);
 }
 
 .card-label {
@@ -546,6 +577,30 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.question-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  margin: 0.1rem 0 -0.55rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  text-decoration: underline;
+  text-decoration-color: rgba(216, 179, 106, 0.48);
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+
+.question-toggle:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .random-notice {
   margin: 0;
   padding: 0.625rem 0.75rem;
@@ -556,13 +611,15 @@ onBeforeUnmount(() => {
   line-height: 1.6;
 }
 
+// 控制区只用一条细金线承接牌桌，不再套第二层厚卡片。
 .control-panel {
   margin: 0;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: rgba(33, 22, 44, 0.86);
-  text-align: center;
+  padding: 0.85rem 0 0;
+  border: 0;
+  border-top: 1px solid rgba(216, 179, 106, 0.17);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
 }
 
 .control-hint,
@@ -574,8 +631,15 @@ onBeforeUnmount(() => {
   line-height: 1.65;
 }
 
+.control-count {
+  color: var(--color-accent);
+  font-size: var(--font-size-base);
+  letter-spacing: 0.025em;
+}
+
 .control-subhint {
   margin-top: 0.375rem;
+  color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
 
@@ -597,21 +661,32 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-label);
   line-height: 1.5;
   cursor: pointer;
+  transition:
+    filter 180ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
 
 .primary-button {
   width: 100%;
-  border: 0;
-  background: var(--color-accent);
-  color: var(--color-background);
-  font-weight: 600;
+  border: 1px solid rgba(255, 237, 184, 0.36);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #f0d999, #d8b36a 52%, #b88e4c);
+  box-shadow:
+    0 8px 24px rgba(216, 179, 106, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: #1b1224;
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
 .secondary-button {
   width: 100%;
-  margin-top: 0.75rem;
-  border: 1px solid var(--color-accent);
-  background: transparent;
+  margin-top: 0.7rem;
+  border: 1px solid rgba(216, 179, 106, 0.5);
+  border-radius: var(--radius-pill);
+  background: rgba(216, 179, 106, 0.045);
   color: var(--color-accent);
 }
 
@@ -624,9 +699,36 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-sm);
 }
 
+.primary-button:focus-visible,
+.secondary-button:focus-visible,
+.text-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .primary-button:not(:disabled):hover {
+    box-shadow:
+      0 11px 30px rgba(216, 179, 106, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    filter: brightness(1.06);
+  }
+
+  .secondary-button:not(:disabled):hover {
+    border-color: var(--color-accent);
+    background: rgba(216, 179, 106, 0.1);
+  }
+
+  .text-button:hover,
+  .question-toggle:hover {
+    color: var(--color-text);
+  }
+}
+
 .primary-button:disabled,
 .secondary-button:disabled {
   cursor: not-allowed;
+  filter: saturate(0.65);
   opacity: 0.55;
 }
 
@@ -641,16 +743,39 @@ onBeforeUnmount(() => {
   padding: 1.5rem 0 2rem;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .primary-button,
+  .secondary-button,
+  .text-button {
+    transition: none;
+  }
+}
+
+// 桌面横屏：问题与当前步骤收成一条窄栏，牌桌占据其余宽度，两者作为一组垂直居中。
 @media (min-width: 1024px) and (orientation: landscape) {
-  // 桌面横屏：左栏是问题、阶段与操作，右栏是足够大的牌桌。舞台保持自然高度，
-  // 页面只由外层文档滚动；不再使用 sticky 内层滚动条或溢出隐藏。
+  .page {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page-scroll {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
   .content {
     display: grid;
-    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
-    align-items: start;
-    column-gap: 2.5rem;
-    max-width: 1200px;
-    padding: 1.75rem var(--page-gutter) 2.5rem;
+    grid-template-columns: clamp(17.5rem, 21vw, 21.25rem) minmax(0, 1fr);
+    align-items: center;
+    column-gap: clamp(1.75rem, 2.6vw, 2.75rem);
+    row-gap: 0;
+    width: 100%;
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: 1.5rem var(--page-gutter) 1.85rem;
   }
 
   .content__controls,
@@ -661,12 +786,26 @@ onBeforeUnmount(() => {
     min-width: 0;
   }
 
+  .content__controls {
+    justify-content: center;
+    gap: 0.9rem;
+  }
+
+  .content__stage {
+    justify-content: center;
+    gap: 0;
+  }
+
+  .reading-stage {
+    align-self: stretch;
+  }
+
   .page-heading {
-    gap: 0.25rem;
+    gap: 0.3rem;
   }
 
   .eyebrow {
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xs);
   }
 
   .title {
@@ -678,7 +817,7 @@ onBeforeUnmount(() => {
   }
 
   .question-card {
-    padding: 0.875rem 1rem;
+    padding: 0.9rem 1rem;
   }
 
   .card-label {
@@ -690,7 +829,7 @@ onBeforeUnmount(() => {
   }
 
   .control-panel {
-    padding: 0.875rem 1rem;
+    padding-top: 0.95rem;
   }
 
   .control-hint {
@@ -702,18 +841,18 @@ onBeforeUnmount(() => {
   }
 
   .primary-button,
-  .secondary-button,
-  .text-button {
+  .secondary-button {
     font-size: var(--font-size-base);
   }
 
   .text-button {
+    align-self: center;
     font-size: var(--font-size-sm);
   }
 
   .reading-empty {
     max-width: 720px;
-    padding: 3rem 1rem 3rem;
+    padding: 3rem 1rem;
   }
 
   .reading-empty .primary-button {
@@ -723,38 +862,22 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (min-width: 1024px) and (orientation: landscape) and (max-height: 700px) {
+@media (min-width: 1024px) and (orientation: landscape) and (max-height: 760px) {
   .content {
-    padding-block: 1.25rem;
+    padding-block: 1rem 1.25rem;
+  }
+
+  .content__controls {
+    gap: 0.65rem;
+  }
+
+  .title {
+    font-size: 1.95rem;
   }
 }
 
-// 全高清及以上横屏：字仍是固定桌面档，放大的是牌桌几何而非正文。
-// 左栏托住问题与当前步骤，右栏把牌带与三张牌位放大到一屏可操作；
-// 整组在 100dvh 内垂直居中，页面仍只有外层文档一条滚动线。
 @media (min-width: 1600px) and (orientation: landscape) {
-  .page {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .page-scroll {
-    display: flex;
-    flex: 1 1 auto;
-    min-height: 100vh;
-    min-height: 100dvh;
-  }
-
-  .content {
-    grid-template-columns: 21rem minmax(0, 1fr);
-    column-gap: 2.5rem;
-    max-width: 1500px;
-    margin: auto;
-    padding: 2rem var(--page-gutter) 2.25rem;
-  }
-
-  .content__controls,
-  .content__stage {
+  .content__controls {
     gap: 1rem;
   }
 
@@ -767,17 +890,11 @@ onBeforeUnmount(() => {
   }
 
   .question-card {
-    padding: 1rem 1.125rem;
+    padding: 1rem 1.15rem;
   }
 
   .control-panel {
-    padding: 1rem 1.125rem;
-  }
-
-  .reading-stage {
-    // 牌组从 0.75px/单位 放大到 1px/单位：三张牌位各至多 300×480，
-    // 牌带高 270px，刻度仍随牌面走，不靠 transform 缩放或恢复内部滚动。
-    --rpx-unit: 1px;
+    padding-top: 1rem;
   }
 }
 </style>

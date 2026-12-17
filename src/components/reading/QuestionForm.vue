@@ -105,90 +105,94 @@ function submit(): void {
     >
       <slot name="heading" />
     </section>
-    <section
-      v-if="$slots.guidance"
-      class="form-block question-form__guidance"
-    >
-      <slot name="guidance" />
-    </section>
 
     <div class="question-form__fields">
-      <section
-        class="form-block question-form__category"
-        aria-labelledby="question-category-label"
-      >
-        <p
-          id="question-category-label"
-          class="section-label"
-        >
-          {{ COPY.question.categoryPrompt }}
-        </p>
-        <div
-          class="category-grid"
-          role="group"
+      <div class="question-form__input-column">
+        <section
+          class="form-block question-form__category"
           aria-labelledby="question-category-label"
         >
-          <button
-            v-for="option in availableOptions"
-            :key="option.value"
-            type="button"
-            class="category-option"
-            :class="{ selected: category === option.value }"
-            :data-testid="`question-category-${option.value}`"
-            :aria-pressed="category === option.value"
-            :disabled="disabled"
-            @click="chooseCategory(option.value)"
-          >
-            {{ option.label }}
-          </button>
-        </div>
-      </section>
-
-      <section class="form-block question-form__input">
-        <div class="question-label-row">
-          <label
+          <p
+            id="question-category-label"
             class="section-label"
-            for="question-input"
-          >{{ COPY.question.questionLabel }}</label>
-          <span class="character-count">{{ normalizedTextLength }}/{{ QUESTION_MAX_LENGTH }}</span>
-        </div>
-        <textarea
-          id="question-input"
-          class="question-input"
-          data-testid="question-input"
-          :value="text"
-          :maxlength="QUESTION_MAX_LENGTH"
-          :disabled="disabled"
-          :aria-invalid="Boolean(errorMessage)"
-          :aria-describedby="errorMessage ? 'question-form-error' : undefined"
-          rows="4"
-          :placeholder="COPY.question.questionPlaceholder"
-          @input="updateText"
-        />
-      </section>
+          >
+            {{ COPY.question.categoryPrompt }}
+          </p>
+          <div
+            class="category-grid"
+            role="group"
+            aria-labelledby="question-category-label"
+          >
+            <button
+              v-for="option in availableOptions"
+              :key="option.value"
+              type="button"
+              class="category-option"
+              :class="{ selected: category === option.value }"
+              :data-testid="`question-category-${option.value}`"
+              :aria-pressed="category === option.value"
+              :disabled="disabled"
+              @click="chooseCategory(option.value)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </section>
 
-      <section
-        class="form-block question-form__examples example-list"
-        aria-labelledby="question-example-label"
-      >
-        <p
-          id="question-example-label"
-          class="hint-label"
+        <section class="form-block question-form__input">
+          <div class="question-label-row">
+            <label
+              class="section-label"
+              for="question-input"
+            >{{ COPY.question.questionLabel }}</label>
+            <span class="character-count">{{ normalizedTextLength }}/{{ QUESTION_MAX_LENGTH }}</span>
+          </div>
+          <textarea
+            id="question-input"
+            class="question-input"
+            data-testid="question-input"
+            :value="text"
+            :maxlength="QUESTION_MAX_LENGTH"
+            :disabled="disabled"
+            :aria-invalid="Boolean(errorMessage)"
+            :aria-describedby="errorMessage ? 'question-form-error' : undefined"
+            rows="4"
+            :placeholder="COPY.question.questionPlaceholder"
+            @input="updateText"
+          />
+        </section>
+      </div>
+
+      <div class="question-form__guide-column">
+        <section
+          class="form-block question-form__examples example-list"
+          aria-labelledby="question-example-label"
         >
-          {{ COPY.question.examplePrompt }}
-        </p>
-        <button
-          v-for="option in exampleOptions"
-          :key="`${option.value}-example`"
-          type="button"
-          class="example-button"
-          :data-testid="`question-example-${option.value}`"
-          :disabled="disabled"
-          @click="chooseExample(option.example)"
+          <p
+            id="question-example-label"
+            class="hint-label"
+          >
+            {{ COPY.question.examplePrompt }}
+          </p>
+          <button
+            v-for="option in exampleOptions"
+            :key="`${option.value}-example`"
+            type="button"
+            class="example-button"
+            :data-testid="`question-example-${option.value}`"
+            :disabled="disabled"
+            @click="chooseExample(option.example)"
+          >
+            {{ option.example }}
+          </button>
+        </section>
+        <section
+          v-if="$slots.guidance"
+          class="form-block question-form__guidance"
         >
-          {{ option.example }}
-        </button>
-      </section>
+          <slot name="guidance" />
+        </section>
+      </div>
 
       <section class="form-block question-form__actions form-actions">
         <slot name="notices" />
@@ -243,35 +247,13 @@ function submit(): void {
   flex-shrink: 0;
 }
 
-// 手机上是真正的单列顺序：标题 → 类别 → 输入 → 示例 → 说明 → 提交。
-// display: contents 不改变 DOM / 表单语义，只让内层区块参与表单的排序与间距。
-.question-form__heading {
-  order: 0;
-}
-
-.question-form__guidance {
-  order: 4;
-}
-
-.question-form__fields {
+// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 类别 → 输入 → 示例 → 引导 → 提交。
+// 布局容器用 display: contents 展开，不额外制造间距，也不改变键盘顺序。
+.question-form__fields,
+.question-form__input-column,
+.question-form__guide-column {
   display: contents;
   min-width: 0;
-}
-
-.question-form__category {
-  order: 1;
-}
-
-.question-form__input {
-  order: 2;
-}
-
-.question-form__examples {
-  order: 3;
-}
-
-.question-form__actions {
-  order: 5;
 }
 
 .form-actions {
@@ -485,33 +467,60 @@ function submit(): void {
 
 @media (min-width: 1024px) and (orientation: landscape) {
   .question-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(18rem, 0.88fr);
-    grid-template-areas:
-      'heading .'
-      'fields guidance';
-    column-gap: 3rem;
-    row-gap: 1.25rem;
-    align-items: start;
+    gap: 1.5rem;
     max-width: none;
     padding-bottom: 0;
   }
 
-  .question-form__heading {
-    grid-area: heading;
+  .question-form__fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(18rem, 0.9fr);
+    column-gap: clamp(2.5rem, 4vw, 4rem);
+    row-gap: 1.25rem;
+    align-items: start;
+    width: 100%;
   }
 
-  .question-form__fields {
+  .question-form__input-column,
+  .question-form__guide-column {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
-    grid-area: fields;
+    min-width: 0;
   }
 
-  .question-form__guidance {
-    grid-area: guidance;
+  .question-form__input-column {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 1rem;
+  }
+
+  .question-form__guide-column {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 1.25rem;
+  }
+
+  .question-form__actions {
+    grid-column: 1;
+    grid-row: 2;
     align-self: start;
-    min-width: 0;
+  }
+
+  .question-form__examples {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  // 右栏的示例是与左侧方向选择同级的入口：标题顶端对齐，选项沿用完整文案。
+  .hint-label {
+    flex: 0 0 100%;
+    color: var(--color-text);
+    font-size: var(--font-size-label);
+    font-weight: 600;
+    line-height: 1.5;
   }
 
   .category-option {
@@ -525,30 +534,36 @@ function submit(): void {
     min-height: 14rem;
   }
 
+  // 桌面把示例从窄条改成右栏的圆角选项，长句在选项内部自然换行。
   .example-button {
+    flex: 0 0 100%;
+    width: 100%;
+    margin-top: 0;
     padding: 0.5rem 1rem;
+    border-radius: 1rem;
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .primary-button {
+    align-self: flex-start;
+    width: auto;
+    min-width: 12rem;
+    padding: 0.75rem 1.75rem;
     min-height: var(--touch-target);
   }
 }
 
-// 全高清横屏：把宽度留给自由书写，并固定正文与控件字号为桌面可读档。
-// 主按钮收回自身宽度，作为左栏的明确下一步；右栏引导相对字段区垂直居中。
+// 全高清横屏：双栏在视口内垂直居中，右栏从示例到观察引导保持紧凑、连续的节奏。
 @media (min-width: 1600px) and (orientation: landscape) {
-  .question-form {
-    grid-template-columns: minmax(0, 1.12fr) minmax(20rem, 0.88fr);
-    column-gap: 4.5rem;
-    row-gap: 1.625rem;
-  }
-
-  .question-form__fields {
+  .question-form__input-column {
     gap: 1.25rem;
   }
 
-  .question-form__guidance {
-    align-self: center;
+  .question-form__guide-column {
+    gap: 1.5rem;
   }
 
   .section-label {
@@ -574,11 +589,10 @@ function submit(): void {
   }
 
   .hint-label {
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-base);
   }
 
   .example-button {
-    margin-top: 0.625rem;
     padding: 0.625rem 1.125rem;
     font-size: var(--font-size-base);
     line-height: 1.6;
@@ -590,11 +604,7 @@ function submit(): void {
   }
 
   .primary-button {
-    align-self: flex-start;
-    width: auto;
-    min-width: 12rem;
     min-height: 3rem;
-    padding: 0.75rem 1.75rem;
     font-size: var(--font-size-base);
   }
 

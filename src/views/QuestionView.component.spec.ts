@@ -52,6 +52,9 @@ describe('QuestionView', () => {
     expect(wrapper.text()).toContain('STEP 01 · QUESTION')
     expect(wrapper.text()).toContain('一次面向自己的观察')
     expect(wrapper.text()).toContain('一个清楚、属于自己的问题')
+    expect(wrapper.find('.question-page__disclaimer').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('塔罗仅用于自我探索与行动启发')
+    expect(wrapper.text()).not.toContain('不能替代医疗、法律、投资、财务或其他专业意见')
     expect(wrapper.get('[data-testid="question-category-general"]').classes()).toContain(
       'selected',
     )

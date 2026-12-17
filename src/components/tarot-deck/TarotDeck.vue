@@ -5,6 +5,7 @@ import DeckCelestialBackground from './DeckCelestialBackground.vue'
 import type {
   CardId,
   DrawnCard,
+  ReadingPhase,
   ReadingSession,
   SpreadDefinition,
   SpreadPositionId,
@@ -15,9 +16,11 @@ import {
   type AnimationMode,
 } from '@/features/reading/animation'
 import {
-  createDeckWindow,
-  type DeckWindowItem,
-} from '@/features/reading/deck-window'
+  computeDeckFanLayout,
+  findVerticalNeighbor,
+  moveBySelectableOrder,
+  type DeckFanLayout,
+} from '@/features/reading/deck-layout'
 import type { TarotDeckRendererEvent } from '@/features/reading/reading-flow'
 import {
   BUNDLED_TAROT_ASSET_PATHS,
@@ -33,6 +36,8 @@ interface TarotDeckProps {
   readonly animationMode: AnimationMode
   readonly assets: Readonly<Record<string, CardAssetState>>
   readonly selectionLocked?: boolean
+  /** 每次动作失败递增；用于释放切牌确认锁，即使连续两次是同一种错误。 */
+  readonly actionFailureSerial?: number
 }
 
 const props = defineProps<TarotDeckProps>()
@@ -41,32 +46,39 @@ const emit = defineEmits<{
   (event: 'event', value: TarotDeckRendererEvent): void
 }>()
 
-interface SliderInputEvent {
-  readonly detail?: { readonly value?: unknown }
-  readonly target?: { readonly value?: unknown }
-}
+const CUT_MIN = 1
+const SHUFFLE_CARD_COUNT = 11
+const CUT_BLADE_COUNT = 9
+const DEFAULT_CUT = 39
 
-interface ScrollInputEvent {
-  readonly detail?: { readonly scrollLeft?: unknown }
-  readonly currentTarget?: { readonly scrollLeft?: unknown } | null
-}
-
-const cutPreview = ref(39)
-const deckCenterIndex = ref(39)
-const cutConfirmed = ref(false)
+const tarotDeckRef = ref<HTMLElement | null>(null)
+const cutArenaRef = ref<HTMLElement | null>(null)
 const deckScrollRef = ref<HTMLElement | null>(null)
-const visibleDeckStart = ref(0)
-const visibleDeckEnd = ref(1)
+const cutPreview = ref(DEFAULT_CUT)
+const cutDragging = ref(false)
+const cutConfirmed = ref(false)
 const focusedDeckIndex = ref(0)
 const scheduledPhaseEvent = ref<string | null>(null)
 const placementAnimationKey = ref<string | null>(null)
 const revealingPositionId = ref<SpreadPositionId | null>(null)
 const revealAnimationKey = ref<string | null>(null)
+const deckLayout = ref<DeckFanLayout>(computeDeckFanLayout({ width: 0, touch: false }))
+// 仅当牌带确实还有下方内容时显示渐隐提示，全部已显示时不淡化末行。
+const deckScrollState = ref({ overflowing: false, atEnd: false })
+const flightVector = ref({ dx: 0, dy: 0, scale: 0.72, rotate: 0 })
 const timers = new Set<ReturnType<typeof setTimeout>>()
+let deckResizeObserver: ResizeObserver | null = null
+let keyboardSelection = false
+let cutDragState: {
+  readonly pointerId: number
+  readonly startX: number
+  readonly startCut: number
+  moved: boolean
+} | null = null
 
 const phase = computed(() => props.session.phase)
-const showsSpreadBackground = computed(() =>
-  ['spreading', 'selecting', 'placed', 'revealing', 'interpreting'].includes(
+const showsCelestialBackdrop = computed(() =>
+  ['ready', 'shuffling', 'cutting', 'spreading', 'selecting', 'placed', 'revealing', 'interpreting'].includes(
     phase.value,
   ),
 )
@@ -74,29 +86,95 @@ const selectedDeckIndexes = computed(() => [
   ...props.session.drawnCards.map((card) => card.deckIndex),
   ...(props.pendingDrawnCard ? [props.pendingDrawnCard.deckIndex] : []),
 ])
-
-const deckWindow = computed(() =>
-  createDeckWindow(
-    props.session.deckOrder,
-    deckCenterIndex.value,
-    selectedDeckIndexes.value,
-  ),
-)
-
-// The renderer keeps all 78 logical positions in the horizontal scroller. The
-// calculated window supplies the same stable identity/lock projection used by
-// a future recycled renderer without changing deckIndex semantics today.
-const deckItems = computed<readonly DeckWindowItem[]>(() => {
-  const windowItems = new Map(
-    deckWindow.value.map((item) => [item.deckIndex, item] as const),
-  )
+const deckItems = computed(() => {
   const locked = new Set(selectedDeckIndexes.value)
   return props.session.deckOrder.map((cardId, deckIndex) => ({
     deckIndex,
     cardId,
-    locked: windowItems.get(deckIndex)?.locked ?? locked.has(deckIndex),
+    locked: locked.has(deckIndex),
   }))
 })
+const deckTotal = computed(() => Math.max(1, deckItems.value.length))
+const cutMax = computed(() => Math.max(CUT_MIN, deckTotal.value - 1))
+const cutAfterCount = computed(() => Math.max(0, deckTotal.value - cutPreview.value))
+const cutRatio = computed(() =>
+  cutMax.value <= CUT_MIN
+    ? 0.5
+    : Math.min(1, Math.max(0, (cutPreview.value - CUT_MIN) / (cutMax.value - CUT_MIN))),
+)
+const cutStageStyle = computed(() => ({
+  '--cut-ratio': cutRatio.value.toFixed(4),
+}))
+const deckStyle = computed<Record<string, string>>(() => {
+  const layout = deckLayout.value
+  return {
+    '--fan-cell-width': `${layout.cellWidth}px`,
+    '--fan-card-width': `${layout.cardWidth}px`,
+    '--fan-card-height': `${layout.cardHeight}px`,
+    '--fan-row-gap': `${layout.rowGap}px`,
+    '--fan-arc-depth': `${layout.arcDepth}px`,
+    '--fan-max-tilt': `${layout.maxTilt}deg`,
+  }
+})
+
+/**
+ * 11 张装饰牌片只表现洗牌过程；每张牌的延迟与时长之和都等于 3000ms。
+ * 真正决定牌序的仍是进入 shuffling 时已经写入的随机结果。
+ */
+const shuffleCards = Array.from({ length: SHUFFLE_CARD_COUNT }, (_, index) => {
+  const side = index % 2 === 0 ? -1 : 1
+  const lane = Math.floor(index / 2)
+  const delay = lane * 28
+  const laneCenter = side < 0 ? 2.5 : 2
+  return {
+    index,
+    side,
+    style: {
+      '--side': String(side),
+      '--lane': String(lane),
+      '--lane-offset': String(lane - laneCenter),
+      '--stack-x': `${((index - (SHUFFLE_CARD_COUNT - 1) / 2) * 1.65).toFixed(2)}px`,
+      '--stack-y': `${(((SHUFFLE_CARD_COUNT - 1) / 2 - index) * 0.8).toFixed(2)}px`,
+      '--stack-r': `${((index - (SHUFFLE_CARD_COUNT - 1) / 2) * 0.27).toFixed(2)}deg`,
+      '--split-r': `${(side * (6 + lane * 1.8)).toFixed(2)}deg`,
+      '--weave-r': `${(-side * (7 + lane * 1.3)).toFixed(2)}deg`,
+      '--shuffle-delay': `${delay}ms`,
+      '--shuffle-duration': `${animationDuration('full', 'shuffle') - delay}ms`,
+      'z-index': String(index + 1),
+    } as Record<string, string>,
+  }
+})
+
+/** 每一叠 9 张示意牌片在自身宽度内错开；张数由牌堆比例与文字同步表达。 */
+const cutBlades = Array.from({ length: CUT_BLADE_COUNT }, (_, index) => {
+  const offset = index - (CUT_BLADE_COUNT - 1) / 2
+  return {
+    index,
+    style: {
+      '--blade-ratio': (index / (CUT_BLADE_COUNT - 1)).toFixed(4),
+      '--blade-tilt': `${(offset * 0.45).toFixed(2)}deg`,
+      '--blade-lift': `${(Math.abs(offset) * 0.8 - 1.6).toFixed(2)}px`,
+    } as Record<string, string>,
+  }
+})
+
+const deckRows = computed(() => {
+  const columns = Math.max(1, deckLayout.value.columns)
+  const rows: Array<{ index: number; items: typeof deckItems.value }> = []
+  for (let start = 0; start < deckItems.value.length; start += columns) {
+    rows.push({ index: rows.length, items: deckItems.value.slice(start, start + columns) })
+  }
+  return rows
+})
+const deckStatusHint = computed(() =>
+  deckLayout.value.touch ? COPY.deck.touchHint : COPY.deck.keyboardHint,
+)
+const flightStyle = computed<Record<string, string>>(() => ({
+  '--flight-x': `${flightVector.value.dx.toFixed(2)}px`,
+  '--flight-y': `${flightVector.value.dy.toFixed(2)}px`,
+  '--flight-scale': flightVector.value.scale.toFixed(4),
+  '--flight-rotate': `${flightVector.value.rotate.toFixed(2)}deg`,
+}))
 
 const slots = computed(() => {
   const cardsByPosition = new Map(
@@ -135,17 +213,13 @@ function clearTimers(): void {
   revealingPositionId.value = null
 }
 
-function scheduleSemanticEvent(
-  kind: AnimationKind,
-  callback: () => void,
-): void {
+function scheduleSemanticEvent(kind: AnimationKind, callback: () => void): void {
   addTimer(callback, animationDuration(props.animationMode, kind))
 }
 
-function schedulePhaseEvent(nextPhase: string): void {
-  if (scheduledPhaseEvent.value === nextPhase) return
-
+function schedulePhaseEvent(nextPhase: ReadingPhase): void {
   if (nextPhase === 'shuffling') {
+    if (scheduledPhaseEvent.value === nextPhase) return
     scheduledPhaseEvent.value = nextPhase
     scheduleSemanticEvent('shuffle', () => {
       if (phase.value !== 'shuffling') return
@@ -155,217 +229,271 @@ function schedulePhaseEvent(nextPhase: string): void {
   }
 
   if (nextPhase === 'spreading') {
-    scheduledPhaseEvent.value = nextPhase
-    scheduleSemanticEvent('spread', () => {
-      if (phase.value !== 'spreading') return
-      emit('event', { type: 'SPREAD_ANIMATION_FINISHED' })
-    })
+    if (scheduledPhaseEvent.value !== nextPhase) {
+      scheduledPhaseEvent.value = nextPhase
+      scheduleSemanticEvent('spread', () => {
+        if (phase.value !== 'spreading') return
+        emit('event', { type: 'SPREAD_ANIMATION_FINISHED' })
+      })
+    }
     return
   }
 
-  if (nextPhase !== 'shuffling' && nextPhase !== 'spreading') {
-    scheduledPhaseEvent.value = null
+  scheduledPhaseEvent.value = null
+}
+
+function clampCut(value: number): number {
+  return Math.min(cutMax.value, Math.max(CUT_MIN, Math.round(value)))
+}
+
+function setCutFromClientX(clientX: number): void {
+  const arena = cutArenaRef.value
+  if (!arena || !Number.isFinite(clientX)) return
+  const rect = arena.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+  cutPreview.value = clampCut(CUT_MIN + ratio * (cutMax.value - CUT_MIN))
+}
+
+function releaseCutPointer(pointerId: number): void {
+  const arena = cutArenaRef.value
+  if (typeof arena?.releasePointerCapture === 'function') {
+    try {
+      if (arena.hasPointerCapture?.(pointerId) !== false) {
+        arena.releasePointerCapture(pointerId)
+      }
+    } catch {
+      // 某些浏览器在 pointercancel 后已自动释放捕获。
+    }
   }
 }
 
-function updateCutPreview(event: Event | SliderInputEvent): void {
-  const sliderEvent = event as SliderInputEvent
-  const rawValue =
-    sliderEvent.detail?.value ??
-    (event.target as HTMLInputElement | null)?.value ??
-    sliderEvent.target?.value
-  const value = typeof rawValue === 'string' ? Number(rawValue) : rawValue
-  if (typeof value !== 'number' || !Number.isFinite(value)) return
-  cutPreview.value = Math.min(77, Math.max(1, Math.round(value)))
+function startCutDrag(event: PointerEvent): void {
+  if (phase.value !== 'cutting' || cutConfirmed.value) return
+  if (event.button !== undefined && event.button !== 0) return
+  if (event.isPrimary === false) return
+  cancelCutDrag()
+  cutDragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startCut: cutPreview.value,
+    moved: false,
+  }
+  cutDragging.value = true
+  const arena = cutArenaRef.value
+  if (typeof arena?.setPointerCapture === 'function') {
+    try {
+      arena.setPointerCapture(event.pointerId)
+    } catch {
+      // 键盘、辅助技术或合成事件不一定提供可捕获的指针。
+    }
+  }
+  setCutFromClientX(event.clientX)
+}
+
+function moveCutDrag(event: PointerEvent): void {
+  const drag = cutDragState
+  if (!drag || drag.pointerId !== event.pointerId || cutConfirmed.value) return
+  if (Math.abs(event.clientX - drag.startX) >= 3) drag.moved = true
+  setCutFromClientX(event.clientX)
+}
+
+function finishCutDrag(event: PointerEvent): void {
+  const drag = cutDragState
+  if (!drag || drag.pointerId !== event.pointerId) return
+  if (Number.isFinite(event.clientX)) setCutFromClientX(event.clientX)
+  releaseCutPointer(drag.pointerId)
+  cutDragState = null
+  cutDragging.value = false
+}
+
+function releaseActiveCutDrag(): void {
+  const drag = cutDragState
+  if (!drag) {
+    cutDragging.value = false
+    return
+  }
+  releaseCutPointer(drag.pointerId)
+  cutDragState = null
+  cutDragging.value = false
+}
+
+function cancelCutDrag(event?: PointerEvent): void {
+  const drag = cutDragState
+  if (event && drag && drag.pointerId !== event.pointerId) return
+  if (drag) cutPreview.value = drag.startCut
+  releaseActiveCutDrag()
+}
+
+function handleCutPointerCancel(event: PointerEvent): void {
+  cancelCutDrag(event)
+}
+
+function handleCutLostPointerCapture(event: PointerEvent): void {
+  // 只有组件仍持有拖动会话时才视为被系统取消；主动释放时状态已经清空。
+  if (cutDragState?.pointerId === event.pointerId) cancelCutDrag(event)
+}
+
+function handleWindowBlur(): void {
+  cancelCutDrag()
+}
+
+function handleCutKeydown(event: KeyboardEvent): void {
+  if (phase.value !== 'cutting' || cutConfirmed.value) return
+  if (event.key === 'Escape' && cutDragState) {
+    event.preventDefault()
+    cancelCutDrag()
+    return
+  }
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'Home') cutPreview.value = CUT_MIN
+  else if (event.key === 'End') cutPreview.value = cutMax.value
+  else {
+    const direction =
+      event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 1
+    cutPreview.value = clampCut(cutPreview.value + direction)
+  }
 }
 
 function confirmCut(): void {
   if (phase.value !== 'cutting' || cutConfirmed.value) return
+  // 直接点按确认时保留当前预览（包括尚未抬起的拖动），只释放指针捕获。
+  releaseActiveCutDrag()
+  const confirmedCut = clampCut(cutPreview.value)
   cutConfirmed.value = true
-  emit('event', { type: 'CUT_CONFIRMED', cutIndex: cutPreview.value })
+  emit('event', { type: 'CUT_CONFIRMED', cutIndex: confirmedCut })
 }
 
-function updateDeckCenter(event: Event | ScrollInputEvent): void {
-  const scrollEvent = event as ScrollInputEvent
-  const rawScrollLeft =
-    scrollEvent.detail?.scrollLeft ?? scrollEvent.currentTarget?.scrollLeft
-  const scrollLeft =
-    typeof rawScrollLeft === 'string' ? Number(rawScrollLeft) : rawScrollLeft
-  if (typeof scrollLeft !== 'number' || !Number.isFinite(scrollLeft)) return
+function usesTouchLayout(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.innerWidth < 768 || window.matchMedia?.('(pointer: coarse)').matches === true
+}
 
-  const domEvent = event as Event
-  const target = (domEvent.currentTarget ?? domEvent.target) as HTMLElement | null
-  const track = target?.querySelector<HTMLElement>('.deck-track') ?? null
-  const first = track?.children.item(0) as HTMLElement | null
-  const second = track?.children.item(1) as HTMLElement | null
-  const measuredPitch =
-    first && second
-      ? second.getBoundingClientRect().left - first.getBoundingClientRect().left
-      : 0
-  const pitch =
-    measuredPitch > 0
-      ? measuredPitch
-      : track && track.children.length > 0
-        ? track.scrollWidth / track.children.length
-        : 104
-  const viewportWidth = target?.clientWidth ?? 0
-  // 卡片步进随 rpx 缩放，不能再用固定 92 或 104px；用“视口中心 / 步进”反推索引，
-  // 事件里发送的始终是卡片真实的 deckIndex。
-  deckCenterIndex.value = Math.min(
-    77,
-    Math.max(0, Math.round((scrollLeft + viewportWidth / 2) / pitch - 0.5)),
+function measureDeckViewport(): void {
+  const width =
+    deckScrollRef.value?.clientWidth ?? tarotDeckRef.value?.clientWidth ?? 0
+  deckLayout.value = computeDeckFanLayout({
+    width,
+    touch: usesTouchLayout(),
+    total: Math.max(1, deckItems.value.length),
+  })
+  void nextTick(updateDeckScrollState)
+}
+
+function updateDeckScrollState(): void {
+  const scroller = deckScrollRef.value
+  if (!scroller) {
+    deckScrollState.value = { overflowing: false, atEnd: false }
+    return
+  }
+  const overflowing = scroller.scrollHeight - scroller.clientHeight > 4
+  const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4
+  if (
+    deckScrollState.value.overflowing !== overflowing ||
+    deckScrollState.value.atEnd !== atEnd
+  ) {
+    deckScrollState.value = { overflowing, atEnd }
+  }
+}
+
+function deckItemStyle(deckIndex: number, position: number, rowLength: number): Record<string, string> {
+  const normalized =
+    rowLength <= 1 ? 0 : (position - (rowLength - 1) / 2) / ((rowLength - 1) / 2)
+  const layout = deckLayout.value
+  return {
+    '--fan-y': `${(layout.arcDepth * normalized * normalized).toFixed(2)}px`,
+    '--fan-rotate': `${(layout.maxTilt * normalized).toFixed(2)}deg`,
+    '--fan-order': String(deckIndex),
+  }
+}
+
+function deckItemAt(index: number): HTMLElement | null {
+  return (
+    deckScrollRef.value?.querySelector<HTMLElement>(
+      `.deck-item[data-deck-index="${index}"]`,
+    ) ?? null
   )
-  measureVisibleDeckRange()
 }
 
-function selectCard(item: DeckWindowItem): void {
+function scrollDeckToIndex(index: number): void {
+  const scroller = deckScrollRef.value
+  const target = deckItemAt(index)
+  if (!scroller || !target) return
+  const viewport = scroller.getBoundingClientRect()
+  const rect = target.getBoundingClientRect()
+  if (viewport.height <= 0 || rect.height <= 0) return
+  const margin = 18
+  if (rect.top < viewport.top + margin) {
+    scroller.scrollTop -= viewport.top - rect.top + margin
+  } else if (rect.bottom > viewport.bottom - margin) {
+    scroller.scrollTop += rect.bottom - viewport.bottom + margin
+  }
+}
+
+function selectCard(item: { deckIndex: number; locked: boolean }, event?: MouseEvent): void {
   if (phase.value !== 'selecting' || item.locked || props.selectionLocked) return
+  focusedDeckIndex.value = item.deckIndex
+  keyboardSelection = (event?.detail ?? 1) === 0
   emit('event', { type: 'CARD_SELECTED', deckIndex: item.deckIndex })
 }
 
-const deckPagerStatus = computed(() =>
-  COPY.deck.range(visibleDeckStart.value + 1, visibleDeckEnd.value, deckItems.value.length),
-)
-
-function deckItemsInDom(): HTMLElement[] {
-  return Array.from(
-    deckScrollRef.value?.querySelectorAll<HTMLElement>('.deck-item') ?? [],
-  )
-}
-
-function measureVisibleDeckRange(): void {
-  const scroller = deckScrollRef.value
-  const items = deckItemsInDom()
-  const total = items.length
-  if (!scroller || total === 0) {
-    visibleDeckStart.value = 0
-    visibleDeckEnd.value = Math.max(1, total)
-    return
-  }
-
-  const viewport = scroller.getBoundingClientRect()
-  // 无布局环境（组件单测）或视口尚未获得宽度时，保留整副牌的完整范围。
-  if (viewport.width <= 0) {
-    visibleDeckStart.value = 0
-    visibleDeckEnd.value = total
-    return
-  }
-
-  let first = -1
-  let last = -1
-  for (let index = 0; index < total; index += 1) {
-    const rect = items[index]!.getBoundingClientRect()
-    if (rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1) {
-      if (first < 0) first = index
-      last = index
-    }
-  }
-
-  if (first < 0) {
-    // 视口窄到容不下一张完整牌时，报告最靠近中心的牌。
-    const center = viewport.left + viewport.width / 2
-    first = items.reduce((nearest, item, index) => {
-      const rect = item.getBoundingClientRect()
-      const nearestRect = items[nearest]!.getBoundingClientRect()
-      return Math.abs(rect.left + rect.width / 2 - center) <
-        Math.abs(nearestRect.left + nearestRect.width / 2 - center)
-        ? index
-        : nearest
-    }, 0)
-    last = first
-  }
-
-  visibleDeckStart.value = first
-  visibleDeckEnd.value = last + 1
-}
-
-function canSelectDeckItem(item: DeckWindowItem): boolean {
+function canSelectDeckItem(item: { locked: boolean }): boolean {
   return phase.value === 'selecting' && !item.locked && !props.selectionLocked
 }
 
-function deckItemTabIndex(item: DeckWindowItem): number {
+function deckItemTabIndex(item: { deckIndex: number; locked: boolean }): number {
   return canSelectDeckItem(item) && item.deckIndex === focusedDeckIndex.value ? 0 : -1
 }
-
-function scrollDeckToIndex(index: number, align: 'start' | 'nearest'): void {
-  const scroller = deckScrollRef.value
-  const target = deckItemsInDom()[index]
-  if (!scroller || !target) return
-
-  if (align === 'start') {
-    scroller.scrollLeft = target.offsetLeft
-    return
-  }
-
-  const viewport = scroller.getBoundingClientRect()
-  const rect = target.getBoundingClientRect()
-  if (rect.left < viewport.left) {
-    scroller.scrollLeft -= viewport.left - rect.left + 8
-  } else if (rect.right > viewport.right) {
-    scroller.scrollLeft += rect.right - viewport.right + 8
-  }
-}
-
-function changeDeckPage(direction: -1 | 1): void {
-  const total = deckItems.value.length
-  if (total === 0) return
-  const items = deckItemsInDom()
-  const scroller = deckScrollRef.value
-  const visibleCount = Math.max(1, visibleDeckEnd.value - visibleDeckStart.value)
-  let targetIndex: number
-
-  if (scroller && items.length > 1 && scroller.getBoundingClientRect().width > 0) {
-    const pitch = Math.max(
-      1,
-      items[1]!.getBoundingClientRect().left - items[0]!.getBoundingClientRect().left,
-    )
-    const comfortableCount = Math.max(1, Math.floor(scroller.clientWidth / pitch))
-    const overlap = comfortableCount > 2 ? 1 : 0
-    const step = Math.max(1, Math.min(comfortableCount, visibleCount) - overlap)
-    const currentStart = Math.min(visibleDeckStart.value, total - 1)
-    targetIndex =
-      direction > 0
-        ? Math.min(total - 1, currentStart + step)
-        : Math.max(0, currentStart - step)
-  } else {
-    targetIndex = direction > 0 ? total - 1 : 0
-  }
-
-  scrollDeckToIndex(targetIndex, 'start')
-  measureVisibleDeckRange()
-}
-
-const canPageDeckBackward = computed(() => visibleDeckStart.value > 0)
-const canPageDeckForward = computed(
-  () => visibleDeckEnd.value < deckItems.value.length,
-)
 
 function focusDeckCard(index: number): void {
   if (props.selectionLocked || phase.value !== 'selecting') return
   focusedDeckIndex.value = index
-  scrollDeckToIndex(index, 'nearest')
+  scrollDeckToIndex(index)
   void nextTick(() => {
-    deckItemsInDom()[index]?.focus({ preventScroll: true })
+    if (props.selectionLocked || phase.value !== 'selecting') return
+    deckItemAt(index)?.focus({ preventScroll: true })
   })
 }
 
-function handleDeckItemKeydown(event: KeyboardEvent, item: DeckWindowItem): void {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  const candidates = deckItems.value.filter(
-    (candidate) => !candidate.locked && phase.value === 'selecting' && !props.selectionLocked,
-  )
-  if (candidates.length === 0) return
+function handleDeckItemFocus(item: { deckIndex: number }): void {
+  focusedDeckIndex.value = item.deckIndex
+}
 
+function handleDeckItemKeydown(
+  event: KeyboardEvent,
+  item: { deckIndex: number; locked: boolean },
+): void {
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  if (phase.value !== 'selecting' || props.selectionLocked || item.locked) return
+  const candidates = deckItems.value
+    .filter((candidate) => !candidate.locked)
+    .map((candidate) => candidate.deckIndex)
+  if (candidates.length === 0) return
   event.preventDefault()
-  const currentPosition = candidates.findIndex(
-    (candidate) => candidate.deckIndex === item.deckIndex,
-  )
-  let nextPosition: number
-  if (event.key === 'Home') nextPosition = 0
-  else if (event.key === 'End') nextPosition = candidates.length - 1
-  else if (event.key === 'ArrowLeft') nextPosition = Math.max(0, currentPosition - 1)
-  else nextPosition = Math.min(candidates.length - 1, currentPosition + 1)
-  focusDeckCard(candidates[nextPosition]!.deckIndex)
+
+  let target: number | null
+  if (event.key === 'Home') target = candidates[0] ?? null
+  else if (event.key === 'End') target = candidates[candidates.length - 1] ?? null
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    target = moveBySelectableOrder(
+      candidates,
+      item.deckIndex,
+      event.key === 'ArrowLeft' ? -1 : 1,
+    )
+  } else {
+    const locked = new Set(selectedDeckIndexes.value)
+    target = findVerticalNeighbor(
+      item.deckIndex,
+      deckLayout.value.columns,
+      deckItems.value.length,
+      (index) => !locked.has(index),
+      event.key === 'ArrowUp' ? -1 : 1,
+    )
+  }
+  if (target !== null) focusDeckCard(target)
 }
 
 function syncFocusedDeckCard(): void {
@@ -397,6 +525,31 @@ function cardNameFor(cardId: CardId): string {
 
 function requestAssetRetry(cardId: CardId): void {
   emit('event', { type: 'ASSET_RETRY_REQUESTED', cardId })
+}
+
+function measurePendingFlight(card: DrawnCard): void {
+  let dx = 0
+  let dy = 0
+  let scale = 0.72
+  let rotate = 0
+  const root = tarotDeckRef.value
+  const source = root?.querySelector<HTMLElement>(
+    `.deck-item[data-deck-index="${card.deckIndex}"] .deck-card`,
+  )
+  const target = root?.querySelector<HTMLElement>(
+    `[data-testid="slot-${card.positionId}"] .flip-card`,
+  )
+  if (source && target) {
+    const sourceRect = source.getBoundingClientRect()
+    const targetRect = target.getBoundingClientRect()
+    if (sourceRect.width > 0 && targetRect.width > 0) {
+      dx = sourceRect.left + sourceRect.width / 2 - (targetRect.left + targetRect.width / 2)
+      dy = sourceRect.top + sourceRect.height / 2 - (targetRect.top + targetRect.height / 2)
+      scale = Math.max(0.12, Math.min(1.2, sourceRect.width / targetRect.width))
+      rotate = Math.max(-8, Math.min(8, dx / 24))
+    }
+  }
+  flightVector.value = { dx, dy, scale, rotate }
 }
 
 function startPlacement(card: DrawnCard): void {
@@ -450,8 +603,8 @@ function handleSlotTap(positionId: SpreadPositionId): void {
 }
 
 function retryAnimationEvent(): void {
-  scheduledPhaseEvent.value = null
   if (phase.value === 'shuffling' || phase.value === 'spreading') {
+    scheduledPhaseEvent.value = null
     schedulePhaseEvent(phase.value)
   }
 }
@@ -460,18 +613,46 @@ defineExpose({ retryAnimationEvent })
 
 watch(
   () => props.session.phase,
-  (nextPhase) => {
-    if (nextPhase !== 'cutting') cutConfirmed.value = false
+  (nextPhase, previousPhase) => {
+    if (nextPhase !== 'cutting') {
+      cutConfirmed.value = false
+      cancelCutDrag()
+    }
+    if (nextPhase === 'cutting') {
+      cutConfirmed.value = false
+      cutPreview.value =
+        typeof props.session.cutIndex === 'number'
+          ? clampCut(props.session.cutIndex)
+          : Math.min(DEFAULT_CUT, cutMax.value)
+      keyboardSelection = false
+    }
+    if (nextPhase === 'selecting' && previousPhase !== 'selecting') {
+      keyboardSelection = false
+    }
     schedulePhaseEvent(nextPhase)
+    if (nextPhase === 'spreading' || nextPhase === 'selecting') {
+      void nextTick(measureDeckViewport)
+    }
   },
   { immediate: true },
 )
 
 watch(
+  () => props.actionFailureSerial,
+  () => {
+    if (phase.value === 'cutting') cutConfirmed.value = false
+  },
+)
+
+watch(
   () => props.pendingDrawnCard,
   (card) => {
-    if (card) startPlacement(card)
-    else placementAnimationKey.value = null
+    if (card) {
+      measurePendingFlight(card)
+      startPlacement(card)
+    } else {
+      placementAnimationKey.value = null
+    }
   },
   { immediate: true },
 )
@@ -479,69 +660,91 @@ watch(
 watch(
   () => props.session.cutIndex,
   (value) => {
-    if (typeof value === 'number') cutPreview.value = value
+    if (typeof value === 'number') cutPreview.value = clampCut(value)
   },
 )
 
-function handleDeckViewportChange(): void {
-  measureVisibleDeckRange()
-}
-
 watch(
-  [() => props.session.phase, selectedDeckIndexes, () => props.selectionLocked],
+  [() => props.session.phase, selectedDeckIndexes, () => props.selectionLocked, () => props.pendingDrawnCard],
   () => {
     syncFocusedDeckCard()
-    void nextTick(measureVisibleDeckRange)
+    void nextTick(() => {
+      if (
+        keyboardSelection &&
+        phase.value === 'selecting' &&
+        !props.selectionLocked &&
+        !props.pendingDrawnCard
+      ) {
+        focusDeckCard(focusedDeckIndex.value)
+      }
+    })
   },
   { flush: 'post' },
 )
 
 onMounted(() => {
-  window.addEventListener('resize', handleDeckViewportChange)
-  void nextTick(measureVisibleDeckRange)
+  window.addEventListener('resize', measureDeckViewport)
+  window.addEventListener('blur', handleWindowBlur)
+  if (typeof ResizeObserver !== 'undefined' && tarotDeckRef.value) {
+    deckResizeObserver = new ResizeObserver(measureDeckViewport)
+    deckResizeObserver.observe(tarotDeckRef.value)
+  }
+  void nextTick(measureDeckViewport)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleDeckViewportChange)
+  window.removeEventListener('resize', measureDeckViewport)
+  window.removeEventListener('blur', handleWindowBlur)
+  deckResizeObserver?.disconnect()
+  deckResizeObserver = null
+  cancelCutDrag()
   clearTimers()
 })
 </script>
 
 <template>
   <div
+    ref="tarotDeckRef"
     class="tarot-deck"
     data-testid="tarot-deck"
     :class="[
       `mode-${animationMode}`,
       `phase-${phase}`,
-      { 'is-selecting': selectionLocked && phase === 'selecting' },
+      {
+        'has-celestial-background': showsCelestialBackdrop,
+        'is-selecting': selectionLocked && phase === 'selecting',
+        'deck-can-scroll': deckScrollState.overflowing && !deckScrollState.atEnd,
+      },
     ]"
+    :style="deckStyle"
   >
+    <DeckCelestialBackground
+      v-if="showsCelestialBackdrop"
+      :animation-mode="animationMode"
+      :phase="phase"
+      :cut-ratio="cutRatio"
+    />
+
     <div
       v-if="phase === 'ready' || phase === 'shuffling'"
       class="shuffle-stage"
+      data-testid="shuffle-stage"
+      :aria-label="phase === 'shuffling' ? COPY.phases.shuffling : COPY.phases.ready"
+      role="img"
     >
       <div
         class="shuffle-stack"
         data-testid="shuffle-stack"
+        aria-hidden="true"
       >
-        <div class="card-back mini-card">
-          <img
-            class="card-back-image"
-            :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
-            alt=""
-            draggable="false"
-          >
-        </div>
-        <div class="card-back mini-card mini-card-middle">
-          <img
-            class="card-back-image"
-            :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
-            alt=""
-            draggable="false"
-          >
-        </div>
-        <div class="card-back mini-card mini-card-front">
+        <div
+          v-for="card in shuffleCards"
+          :key="card.index"
+          class="card-back shuffle-card"
+          :class="`shuffle-card--${card.side < 0 ? 'left' : 'right'}`"
+          :data-testid="`shuffle-card-${card.index}`"
+          :style="card.style"
+        >
           <img
             class="card-back-image"
             :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
@@ -555,10 +758,39 @@ onBeforeUnmount(() => {
     <div
       v-else-if="phase === 'cutting'"
       class="cut-stage"
+      data-testid="cut-stage"
+      :class="{ 'is-dragging': cutDragging, 'is-confirmed': cutConfirmed }"
+      :style="cutStageStyle"
     >
-      <div class="cut-piles">
-        <div class="cut-pile">
-          <div class="card-back pile-card">
+      <div
+        ref="cutArenaRef"
+        class="cut-arena"
+        data-testid="cut-arena"
+        role="slider"
+        tabindex="0"
+        :aria-label="COPY.deck.cutAriaLabel"
+        :aria-valuemin="CUT_MIN"
+        :aria-valuemax="cutMax"
+        :aria-valuenow="cutPreview"
+        :aria-valuetext="COPY.deck.cutValue(cutPreview, cutAfterCount)"
+        :aria-disabled="cutConfirmed"
+        @pointerdown="startCutDrag"
+        @pointermove="moveCutDrag"
+        @pointerup="finishCutDrag"
+        @pointercancel="handleCutPointerCancel"
+        @lostpointercapture="handleCutLostPointerCapture"
+        @keydown="handleCutKeydown"
+      >
+        <div
+          class="cut-pile cut-pile--before"
+          aria-hidden="true"
+        >
+          <div
+            v-for="blade in cutBlades"
+            :key="`before-${blade.index}`"
+            class="card-back pile-blade"
+            :style="blade.style"
+          >
             <img
               class="card-back-image"
               :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
@@ -566,11 +798,17 @@ onBeforeUnmount(() => {
               draggable="false"
             >
           </div>
-          <span>{{ COPY.deck.cutBefore(cutPreview) }}</span>
         </div>
-        <div class="cut-divider" />
-        <div class="cut-pile">
-          <div class="card-back pile-card">
+        <div
+          class="cut-pile cut-pile--after"
+          aria-hidden="true"
+        >
+          <div
+            v-for="blade in cutBlades"
+            :key="`after-${blade.index}`"
+            class="card-back pile-blade"
+            :style="blade.style"
+          >
             <img
               class="card-back-image"
               :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
@@ -578,22 +816,30 @@ onBeforeUnmount(() => {
               draggable="false"
             >
           </div>
-          <span>{{ COPY.deck.cutAfter(78 - cutPreview) }}</span>
+        </div>
+        <div
+          class="cut-seam"
+          aria-hidden="true"
+        >
+          <span class="cut-seam__spark" />
         </div>
       </div>
-      <input
-        class="cut-slider"
-        data-testid="cut-slider"
-        type="range"
-        min="1"
-        max="77"
-        step="1"
-        :value="cutPreview"
-        :disabled="cutConfirmed"
-        @input="updateCutPreview"
-        @change="updateCutPreview"
-      >
-      <span class="visual-hint">{{ COPY.deck.cutHint }}</span>
+
+      <div class="cut-readout">
+        <span
+          class="cut-count cut-count--before"
+          data-testid="cut-before-count"
+        >{{ COPY.deck.cutBefore(cutPreview) }}</span>
+        <span
+          class="cut-readout__star"
+          aria-hidden="true"
+        >✦</span>
+        <span
+          class="cut-count cut-count--after"
+          data-testid="cut-after-count"
+        >{{ COPY.deck.cutAfter(cutAfterCount) }}</span>
+      </div>
+      <p class="visual-hint">{{ COPY.deck.cutHint }}</p>
       <button
         class="deck-action"
         data-testid="cut-confirm"
@@ -608,81 +854,71 @@ onBeforeUnmount(() => {
     <div
       v-else
       class="spread-stage"
-      :class="{ 'has-celestial-background': showsSpreadBackground }"
+      data-testid="spread-stage"
     >
-      <DeckCelestialBackground
-        v-if="showsSpreadBackground"
-        :animation-mode="animationMode"
-      />
       <template v-if="phase === 'spreading' || phase === 'selecting'">
         <div class="deck-browser">
-          <button
-            type="button"
-            class="deck-page deck-page--previous"
-            data-testid="deck-page-previous"
-            :aria-label="COPY.deck.pagePrevious"
-            :disabled="!canPageDeckBackward || selectionLocked"
-            @click="changeDeckPage(-1)"
-          >
-            <span aria-hidden="true">←</span>
-          </button>
           <div class="deck-viewport">
             <div
               ref="deckScrollRef"
               class="deck-scroll"
               data-testid="deck-scroll"
+              :data-columns="deckLayout.columns"
+              :data-rows="deckRows.length"
               :aria-busy="selectionLocked && phase === 'selecting'"
-              @scroll="updateDeckCenter"
+              :aria-label="COPY.deck.deckLabel(deckItems.length)"
+              @scroll.passive="updateDeckScrollState"
             >
               <div class="deck-track">
-                <button
-                  v-for="item in deckItems"
-                  :key="`${item.deckIndex}-${item.cardId}`"
-                  type="button"
-                  class="deck-item"
-                  :data-testid="`deck-card-${item.deckIndex}`"
-                  :class="{ locked: item.locked }"
-                  :disabled="!canSelectDeckItem(item)"
-                  :tabindex="deckItemTabIndex(item)"
-                  :aria-label="COPY.deck.cardLabel(item.deckIndex + 1, item.locked)"
-                  @focus="focusedDeckIndex = item.deckIndex"
-                  @keydown="handleDeckItemKeydown($event, item)"
-                  @click="selectCard(item)"
+                <div
+                  v-for="row in deckRows"
+                  :key="row.index"
+                  class="deck-row"
+                  :data-row="row.index"
                 >
-                  <span class="card-back deck-card">
-                    <img
-                      class="card-back-image"
-                      :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
-                      alt=""
-                      draggable="false"
-                    >
-                    <span class="deck-index">{{ item.deckIndex + 1 }}</span>
-                  </span>
-                  <span class="deck-lock">{{ item.locked ? COPY.deck.selected : COPY.deck.back }}</span>
-                </button>
+                  <button
+                    v-for="(item, position) in row.items"
+                    :key="`${item.deckIndex}-${item.cardId}`"
+                    type="button"
+                    class="deck-item"
+                    :data-testid="`deck-card-${item.deckIndex}`"
+                    :data-deck-index="item.deckIndex"
+                    :style="deckItemStyle(item.deckIndex, position, row.items.length)"
+                    :class="{ locked: item.locked }"
+                    :disabled="!canSelectDeckItem(item)"
+                    :tabindex="deckItemTabIndex(item)"
+                    :aria-label="COPY.deck.cardLabel(item.deckIndex + 1, item.locked)"
+                    @focus="handleDeckItemFocus(item)"
+                    @keydown="handleDeckItemKeydown($event, item)"
+                    @click="selectCard(item, $event)"
+                  >
+                    <span class="card-back deck-card">
+                      <img
+                        class="card-back-image"
+                        :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
+                        alt=""
+                        draggable="false"
+                      >
+                      <span
+                        class="deck-index"
+                        aria-hidden="true"
+                      >{{ item.deckIndex + 1 }}</span>
+                    </span>
+                    <span class="deck-lock">{{ item.locked ? COPY.deck.selected : COPY.deck.back }}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            class="deck-page deck-page--next"
-            data-testid="deck-page-next"
-            :aria-label="COPY.deck.pageNext"
-            :disabled="!canPageDeckForward || selectionLocked"
-            @click="changeDeckPage(1)"
+          <p
+            class="deck-browser-hint"
+            data-testid="deck-browser-hint"
           >
-            <span aria-hidden="true">→</span>
-          </button>
+            {{ deckStatusHint }}
+          </p>
         </div>
-        <p
-          class="deck-pager-status"
-          data-testid="deck-pager-status"
-          aria-live="polite"
-        >
-          {{ deckPagerStatus }} · {{ COPY.deck.keyboardHint }}
-        </p>
         <span
-          class="visual-hint"
+          class="visual-hint deck-visual-status"
           role="status"
           aria-live="polite"
         >
@@ -720,6 +956,7 @@ onBeforeUnmount(() => {
               revealed: slot.revealed,
               pending: slot.pending,
             }"
+            :style="slot.pending ? flightStyle : undefined"
           >
             <template v-if="slot.card">
               <div class="card-face card-back slot-card">
@@ -751,549 +988,5 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
-@use '../../styles/mixins' as *;
-
-.tarot-deck,
-.shuffle-stage,
-.cut-stage,
-.spread-stage {
-  display: block;
-}
-
-.tarot-deck {
-  color: var(--color-text);
-}
-
-.shuffle-stage,
-.cut-stage {
-  border: rpx(1) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: rgba(33, 22, 44, 0.86);
-  text-align: center;
-}
-
-.shuffle-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: rpx(560);
-  padding: var(--space-md);
-}
-
-.cut-stage {
-  min-height: rpx(440);
-  padding: var(--space-lg) var(--space-md);
-}
-
-.shuffle-stack {
-  position: relative;
-  width: rpx(336);
-  height: rpx(448);
-  margin: 0;
-  perspective: rpx(900);
-}
-
-.mini-card {
-  width: rpx(280);
-  height: rpx(448);
-}
-
-.mini-card-middle {
-  transform: translateX(rpx(28)) rotate(3deg);
-}
-
-.mini-card-front {
-  transform: translateX(rpx(56)) rotate(6deg);
-}
-
-.phase-shuffling .mini-card {
-  animation: shuffle-float 1100ms ease-in-out infinite alternate;
-}
-
-.phase-shuffling .mini-card-middle {
-  animation-delay: 100ms;
-}
-
-.phase-shuffling .mini-card-front {
-  animation-delay: 180ms;
-}
-
-.mode-reduced.phase-shuffling .mini-card {
-  animation-duration: 180ms;
-}
-
-.mode-off.phase-shuffling .mini-card {
-  animation: none;
-}
-
-.visual-hint {
-  display: block;
-  margin-top: 1rem;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.65;
-}
-
-.cut-piles {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  margin-top: var(--space-md);
-}
-
-.cut-pile {
-  flex: 1;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.pile-card {
-  width: rpx(130);
-  height: rpx(208);
-  margin: 0 auto var(--space-sm);
-}
-
-.cut-divider {
-  width: rpx(2);
-  height: rpx(160);
-  background: var(--color-border);
-}
-
-.cut-slider {
-  display: block;
-  width: 100%;
-  margin: var(--space-lg) 0 0;
-  accent-color: var(--color-accent);
-}
-
-.deck-action {
-  min-height: var(--touch-target);
-  margin: 1rem 0 0;
-  padding: 0.625rem 1.25rem;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
-  color: var(--color-background);
-  font: inherit;
-  font-size: var(--font-size-base);
-  font-weight: 600;
-  line-height: 1.5;
-  cursor: pointer;
-}
-
-.deck-action:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
-}
-
-.deck-browser {
-  width: 100%;
-}
-
-.deck-viewport {
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  height: rpx(270);
-  overflow: hidden;
-}
-
-// 手机仍直接横向拖动牌带；明确的翻页键只增加在横屏桌面，避免挤占小屏列宽。
-.deck-page,
-.deck-pager-status {
-  display: none;
-}
-
-.spread-stage.has-celestial-background {
-  position: relative;
-  overflow: hidden;
-  border-top: rpx(1) solid var(--color-border);
-  border-bottom: rpx(1) solid var(--color-border);
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(96, 74, 117, 0.38), transparent 72%),
-    linear-gradient(135deg, #21162c, #17101f 56%, #24192f);
-}
-
-.spread-stage.has-celestial-background > .deck-viewport,
-.spread-stage.has-celestial-background > .visual-hint,
-.spread-stage.has-celestial-background > .spread-slots {
-  position: relative;
-  z-index: 1;
-}
-
-.phase-spreading .spread-stage.has-celestial-background {
-  padding-bottom: var(--space-md);
-}
-
-.deck-scroll {
-  position: relative;
-  z-index: 1;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior: contain;
-  touch-action: pan-x;
-  scrollbar-width: none;
-}
-
-.deck-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.deck-track {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  width: max-content;
-  min-width: 100%;
-  height: 100%;
-  padding: var(--space-sm);
-}
-
-.deck-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 rpx(92);
-  min-width: 0;
-  min-height: 0;
-  margin: 0 rpx(6);
-  padding: 0;
-  border: 0;
-  appearance: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.deck-item:focus-visible {
-  border-radius: rpx(16);
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-
-.deck-item:disabled {
-  cursor: default;
-}
-
-.deck-card {
-  flex: 0 0 rpx(134.4);
-  width: rpx(84);
-  height: rpx(134.4);
-  transition:
-    transform 140ms ease,
-    opacity 140ms ease;
-}
-
-.mode-full .deck-card {
-  transition-duration: 260ms;
-}
-
-.mode-reduced .deck-card {
-  transition-duration: 90ms;
-}
-
-.mode-off .deck-card {
-  transition: none;
-}
-
-.phase-spreading .deck-track {
-  animation: spread-in 800ms ease-out both;
-}
-
-.mode-reduced.phase-spreading .deck-track {
-  animation-duration: 140ms;
-}
-
-.mode-off.phase-spreading .deck-track {
-  animation: none;
-}
-
-.deck-item:active .deck-card {
-  transform: translateY(rpx(-12));
-}
-
-.deck-item.locked {
-  opacity: 0.45;
-}
-
-.tarot-deck.is-selecting .deck-item:not(.locked) {
-  opacity: 0.55;
-  pointer-events: none;
-}
-
-.deck-index,
-.deck-lock {
-  display: block;
-}
-
-.deck-index {
-  position: relative;
-  z-index: 1;
-  padding-top: rpx(20);
-  color: rgba(246, 240, 251, 0.72);
-  font-size: var(--font-size-xs);
-}
-
-.deck-lock {
-  flex: 0 0 auto;
-  margin-top: 0.375rem;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-}
-
-.spread-slots {
-  display: flex;
-  justify-content: center;
-  gap: 0.625rem;
-  box-sizing: border-box;
-  width: 100%;
-  margin-top: 1rem;
-  padding-bottom: 0.75rem;
-}
-
-.spread-slot {
-  flex: 1;
-  min-width: 0;
-  max-width: rpx(300);
-  text-align: center;
-  cursor: pointer;
-}
-
-.position-name,
-.slot-status {
-  display: block;
-}
-
-.position-name {
-  margin-bottom: 0.375rem;
-  color: var(--color-accent);
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-}
-
-.slot-status {
-  margin-top: 0.375rem;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-}
-
-.flip-card {
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  aspect-ratio: 5 / 8;
-  border-radius: rpx(18);
-  perspective: rpx(1000);
-  transform-style: preserve-3d;
-}
-
-.spread-slot.is-empty .flip-card {
-  border: rpx(2) solid rgba(216, 179, 106, 0.58);
-}
-
-.flip-card.flipping .card-face,
-.flip-card.revealed .card-face {
-  transform: rotateY(180deg);
-}
-
-.flip-card.flipping .card-front,
-.flip-card.revealed .card-front {
-  transform: rotateY(0deg);
-}
-
-.card-face {
-  position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  transition: transform 620ms ease;
-}
-
-.mode-reduced .card-face {
-  transition-duration: 160ms;
-}
-
-.mode-off .card-face {
-  transition: none;
-}
-
-.card-front {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  transform: rotateY(180deg);
-  border: rpx(1) solid var(--color-accent);
-  border-radius: rpx(18);
-  background: linear-gradient(145deg, #f4e6bd, #be9855);
-  color: var(--color-background);
-}
-
-.card-front :deep(.card-asset-view) {
-  height: 100%;
-}
-
-.card-front :deep(.card-asset-image) {
-  min-height: 0;
-}
-
-.card-front :deep(.card-asset-caption) {
-  display: none;
-}
-
-.card-back {
-  position: relative;
-  overflow: hidden;
-  box-sizing: border-box;
-  border: rpx(2) solid var(--color-accent);
-  border-radius: rpx(18);
-  background: #2d1d3b;
-  box-shadow: var(--shadow-card);
-}
-
-.card-back.mini-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-}
-
-.card-face.card-back {
-  position: absolute;
-}
-
-.card-back-image {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  object-fit: contain;
-}
-
-.card-back.deck-card {
-  background: #2d1d3b;
-  box-shadow: 0 rpx(6) rpx(18) rgba(0, 0, 0, 0.12);
-}
-
-.slot-card {
-  width: 100%;
-  height: 100%;
-}
-
-.spread-slot.is-next .flip-card {
-  box-shadow: 0 0 0 rpx(3) rgba(216, 179, 106, 0.5);
-}
-
-.flip-card.pending {
-  animation: placement-rise 520ms ease-out both;
-}
-
-.mode-reduced .flip-card.pending {
-  animation-duration: 120ms;
-}
-
-.mode-off .flip-card.pending {
-  animation: none;
-}
-
-@keyframes spread-in {
-  from {
-    opacity: 0.42;
-    transform: translateX(rpx(80));
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes placement-rise {
-  from {
-    opacity: 0.6;
-    transform: translateY(rpx(-26)) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes shuffle-float {
-  from {
-    transform: translateX(rpx(-24)) rotate(-5deg);
-  }
-  to {
-    transform: translateX(rpx(24)) rotate(5deg);
-  }
-}
-
-@media (min-width: 1024px) and (orientation: landscape) {
-  .deck-browser {
-    display: flex;
-    align-items: center;
-    gap: 0.625rem;
-  }
-
-  .deck-browser .deck-viewport {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .deck-page {
-    display: inline-flex;
-    flex: 0 0 var(--touch-target);
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: var(--touch-target);
-    height: var(--touch-target);
-    padding: 0;
-    border: 1px solid rgba(216, 179, 106, 0.64);
-    border-radius: 50%;
-    background: rgba(33, 22, 44, 0.9);
-    color: var(--color-accent);
-    font: inherit;
-    font-size: 1.25rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .deck-page:disabled {
-    border-color: var(--color-border);
-    color: var(--color-text-muted);
-    cursor: not-allowed;
-    opacity: 0.42;
-  }
-
-  .deck-pager-status {
-    display: block;
-    margin: 0.5rem 0 0;
-    color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    line-height: 1.5;
-    text-align: center;
-  }
-
-  .position-name,
-  .slot-status {
-    font-size: var(--font-size-sm);
-  }
-
-  .deck-index,
-  .deck-lock {
-    font-size: 0.8125rem;
-  }
-}
+@use './tarot-deck';
 </style>

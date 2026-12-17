@@ -112,8 +112,8 @@ async function expectFontFloor(page: Page, floor: number) {
   expect(smallest.size, `最小可视文字「${smallest.text}」`).toBeGreaterThanOrEqual(floor)
 }
 
-async function expectTouchTargets(page: Page) {
-  const undersized = await page.locator('button:visible').evaluateAll((buttons) =>
+async function expectTouchTargets(page: Page, minimumDeckWidth = 43.5) {
+  const undersized = await page.locator('button:visible').evaluateAll((buttons, deckMinWidth) =>
     buttons
       .map((button) => {
         const style = getComputedStyle(button)
@@ -123,9 +123,16 @@ async function expectTouchTargets(page: Page) {
           height: rect.height,
           width: rect.width,
           pointerEvents: style.pointerEvents,
+          isDeck: button.getAttribute('data-testid')?.startsWith('deck-card-') ?? false,
         }
       })
-      .filter((item) => item.pointerEvents !== 'none' && (item.height < 43.5 || item.width < 43.5)),
+      .filter((item) =>
+        item.pointerEvents !== 'none' &&
+        (item.isDeck
+          ? item.width < deckMinWidth
+          : item.height < 43.5 || item.width < 43.5),
+      ),
+    minimumDeckWidth,
   )
   expect(undersized).toEqual([])
 }
@@ -232,12 +239,27 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
   }
 
   if (slug === 'question') {
-    const fields = await boxOf(page.locator('.question-form__fields'))
+    const input = await boxOf(page.locator('.question-input'))
+    const examples = await boxOf(page.locator('.question-form__examples'))
     const guidance = await boxOf(page.locator('.question-form__guidance'))
-    expect(guidance.x).toBeGreaterThan(fields.x + 400)
-    expect(guidance.y).toBeLessThan(fields.y + fields.height)
-    expect((await boxOf(page.locator('.question-input'))).height).toBeGreaterThanOrEqual(160)
+    const category = await boxOf(page.locator('.question-form__category'))
+    const submit = await boxOf(page.getByTestId('question-submit'))
+    const form = await boxOf(page.locator('.question-form'))
+    const title = await boxOf(page.locator('.question-page__title'))
+
+    // 标题与整张表单共用中轴；左侧填写、右侧从示例开始，两栏顶端对齐。
+    expect(Math.abs((title.x + title.width / 2) - (form.x + form.width / 2))).toBeLessThanOrEqual(2)
+    expect(Math.abs(category.y - examples.y)).toBeLessThanOrEqual(2)
+    expect(examples.x).toBeGreaterThan(input.x + input.width)
+    expect(guidance.x).toBeGreaterThanOrEqual(examples.x - 1)
+    expect(guidance.y).toBeGreaterThanOrEqual(examples.y + examples.height - 1)
+    expect(guidance.y - (examples.y + examples.height)).toBeLessThanOrEqual(40)
+    expect(examples.width).toBeGreaterThanOrEqual(280)
+    expect(guidance.width).toBeGreaterThanOrEqual(280)
+    expect(input.height).toBeGreaterThanOrEqual(160)
     expect(await fontSize(page.locator('.question-page__title'))).toBeGreaterThanOrEqual(40)
+    expect(submit.y + submit.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+    expect(await page.locator('.question-page__disclaimer').count()).toBe(0)
     return
   }
 
@@ -248,7 +270,10 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
     expect(content.width).toBeGreaterThan(900)
     const panel = await boxOf(page.locator('.control-panel'))
     const stage = await boxOf(page.locator('.reading-stage'))
-    expect(stage.x).toBeGreaterThanOrEqual(panel.x + panel.width + 39)
+    // 左栏问题卡与操作独立于右侧星盘舞台，保留 28–44px 的清晰呼吸间距。
+    const columnGap = stage.x - (panel.x + panel.width)
+    expect(columnGap).toBeGreaterThanOrEqual(27)
+    expect(columnGap).toBeLessThanOrEqual(45)
     expect(stage.width).toBeGreaterThan(450)
     expect(await page.locator('.spread-slot').count()).toBe(3)
     expect((await boxOf(page.locator('.spread-slot').first())).width).toBeGreaterThanOrEqual(180)
@@ -376,7 +401,8 @@ for (const viewport of VIEWPORTS) {
           await expectCelestialBackdrop(page, entry.slug !== 'home')
           await expectNoHorizontalOverflow(page)
           await expectFontFloor(page, 13)
-          await expectTouchTargets(page)
+          // 多排小牌保留紧凑视觉高度；粗指针/小屏仍须 44px 命中宽度，精确指针桌面可降至 28px。
+          await expectTouchTargets(page, viewport.width < 600 ? 44 : 28)
           if (viewport.desktop) {
             await expectDesktopLayout(page, entry.slug)
           } else {
