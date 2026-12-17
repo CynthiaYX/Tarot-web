@@ -1,12 +1,11 @@
 import type {
-  CardId,
   CardReading,
   DrawnCard,
   Orientation,
   ReadingResult,
   SpreadDefinition,
-  SpreadPositionId,
 } from './types'
+import { validateReadingResultFacts } from '../../shared/tarot/reading-facts'
 
 export interface ReadingResultValidationContext {
   readonly spread: SpreadDefinition
@@ -110,12 +109,7 @@ function validateStringList(value: unknown, field: string, allowEmpty = true): v
   }
 }
 
-function validateCardReading(
-  value: unknown,
-  context: ReadingResultValidationContext,
-  positionIds: Set<SpreadPositionId>,
-  cardIds: Set<CardId>,
-): CardReading {
+function validateCardReading(value: unknown): CardReading {
   if (
     !isRecord(value) ||
     !hasExactKeys(value, CARD_READING_KEYS) ||
@@ -130,26 +124,7 @@ function validateCardReading(
     invalid('invalid-shape', '逐牌解读结构无效')
   }
 
-  const expectedPosition = context.spread.positions.find(
-    (position) => position.id === value.positionId,
-  )
-  const drawnCard = context.drawnCards.find(
-    (candidate) => candidate.positionId === value.positionId,
-  )
-
-  if (
-    !expectedPosition ||
-    positionIds.has(value.positionId) ||
-    cardIds.has(value.cardId) ||
-    !drawnCard ||
-    drawnCard.cardId !== value.cardId ||
-    drawnCard.orientation !== value.orientation
-  ) {
-    invalid('invalid-facts', '解牌结果与已抽牌事实不一致')
-  }
-
-  positionIds.add(value.positionId)
-  cardIds.add(value.cardId)
+  // 结构已核对；牌 ID、方向、牌位与唯一性由共享事实校验统一比较。
   return value as unknown as CardReading
 }
 
@@ -270,20 +245,19 @@ export function validateReadingResult(
     invalid('invalid-facts', '解牌结果免责声明与当前版本不一致')
   }
 
-  const positionIds = new Set<SpreadPositionId>()
-  const cardIds = new Set<CardId>()
-  value.cards.forEach((card) =>
-    validateCardReading(card, context, positionIds, cardIds),
+  const cardReadings = value.cards.map((card) =>
+    validateCardReading(card),
   )
-
-  const expectedPositionIds = new Set(
-    context.spread.positions.map((position) => position.id),
+  const facts = context.drawnCards.map(
+    ({ positionId, cardId, orientation }) => ({ positionId, cardId, orientation }),
   )
-  if (
-    positionIds.size !== 3 ||
-    [...expectedPositionIds].some((positionId) => !positionIds.has(positionId))
-  ) {
-    invalid('invalid-facts', '解牌结果没有完整覆盖三张牌的牌位')
+  const factValidation = validateReadingResultFacts(
+    cardReadings,
+    facts,
+    context.spread,
+  )
+  if (!factValidation.ok) {
+    invalid('invalid-facts', factValidation.message)
   }
 
   const synthesis = value.synthesis as string

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
+import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { warnToast, useToast } from '@/components/ui/toast'
@@ -11,6 +12,10 @@ import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
 import type { CardId } from '@/domain/tarot'
+import {
+  evaluateQuestionText,
+  isQuestionBlocked,
+} from '@/shared/tarot/question-policy'
 
 /**
  * 结果页：渲染规则解牌的七个区块，并负责两条出口。
@@ -45,9 +50,15 @@ const completedResult = computed(() =>
 )
 
 const questionText = computed(() => currentSession.value?.question.text ?? '')
+const questionEvaluation = computed(() => evaluateQuestionText(questionText.value))
+const questionBlocked = computed(() =>
+  isQuestionBlocked(questionEvaluation.value.assessment),
+)
 
-const resultCardIds = computed<readonly CardId[]>(
-  () => completedResult.value?.cards.map((card) => card.cardId) ?? [],
+const resultCardIds = computed<readonly CardId[]>(() =>
+  questionBlocked.value
+    ? []
+    : (completedResult.value?.cards.map((card) => card.cardId) ?? []),
 )
 
 const cardAssets = useCardAssets({
@@ -150,7 +161,38 @@ onMounted(() => {
 <template>
   <section class="result-view">
     <template v-if="completedResult">
+      <div
+        v-if="questionBlocked"
+        class="result-view__safety"
+        data-testid="result-safety-blocked"
+      >
+        <QuestionSafetyNotice
+          :assessment="questionEvaluation.assessment"
+          data-testid="result-safety-block"
+        />
+        <div class="result-view__actions">
+          <button
+            class="result-view__button"
+            type="button"
+            data-testid="result-restart"
+            :disabled="busy"
+            @click="onRestart"
+          >
+            {{ COPY.result.restart }}
+          </button>
+          <button
+            class="result-view__button result-view__button--secondary"
+            type="button"
+            data-testid="result-clear"
+            :disabled="busy"
+            @click="onDismiss"
+          >
+            {{ COPY.result.clear }}
+          </button>
+        </div>
+      </div>
       <ReadingResultView
+        v-else
         :result="completedResult"
         :assets="assetsByCardId"
         :question="questionText"
@@ -239,6 +281,19 @@ onMounted(() => {
     text-align: center;
   }
 
+  &__safety {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-top: clamp(1.5rem, 8vh, 4rem);
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
   &__button {
     min-height: var(--touch-target);
     padding: 0.625rem 1.25rem;
@@ -255,6 +310,11 @@ onMounted(() => {
     &:disabled {
       opacity: 0.6;
       cursor: progress;
+    }
+
+    &--secondary {
+      background-color: transparent;
+      color: var(--color-accent);
     }
   }
 }

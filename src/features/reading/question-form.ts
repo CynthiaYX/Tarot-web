@@ -1,12 +1,11 @@
-import type { QuestionCategory } from '@/domain/tarot'
+import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
 import { COPY } from '@/content/copy'
 import {
-  assessQuestionSafety,
-  normalizeQuestionText,
-  type QuestionSafetyAssessment,
-} from './question-safety'
+  QUESTION_MAX_LENGTH,
+  evaluateQuestionText,
+} from '@/shared/tarot/question-policy'
 
-export const QUESTION_MAX_LENGTH = 200 as const
+export { QUESTION_MAX_LENGTH }
 
 export const QUESTION_CATEGORY_OPTIONS: readonly {
   readonly value: QuestionCategory;
@@ -37,10 +36,7 @@ export function validateQuestionDraft(
   text: unknown,
   allowedCategories: readonly QuestionCategory[] = QUESTION_CATEGORIES,
 ): QuestionDraftValidation {
-  const normalizedText = normalizeQuestionText(
-    typeof text === "string" ? text : "",
-  );
-  const assessment = assessQuestionSafety(normalizedText);
+  const { normalizedText, assessment, issue } = evaluateQuestionText(text);
 
   if (!isQuestionCategory(category)) {
     return {
@@ -62,7 +58,7 @@ export function validateQuestionDraft(
     };
   }
 
-  if (normalizedText.length === 0) {
+  if (issue === 'empty') {
     return {
       ok: false,
       category,
@@ -72,7 +68,7 @@ export function validateQuestionDraft(
     };
   }
 
-  if (normalizedText.length > QUESTION_MAX_LENGTH) {
+  if (issue === 'too-long') {
     return {
       ok: false,
       category,
@@ -82,7 +78,7 @@ export function validateQuestionDraft(
     };
   }
 
-  if (assessment.category !== "safe" || assessment.action !== "allow") {
+  if (issue === 'unsafe') {
     return {
       ok: false,
       category,

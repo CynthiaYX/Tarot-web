@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import TarotDeck from '@/components/tarot-deck/TarotDeck.vue'
+import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { TAROT_CARD_DEFINITIONS, THREE_CARD_SPREAD } from '@/content/tarot'
 import {
@@ -19,7 +20,10 @@ import {
   READING_PHASE_LABELS,
   READING_ROUTES,
 } from '@/features/reading/routes'
-import { normalizeQuestionText } from '@/features/reading/question-safety'
+import {
+  evaluateQuestionText,
+  isQuestionBlocked,
+} from '@/shared/tarot/question-policy'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
 import type { ReadingPhase, ReadingSession } from '@/domain/tarot'
@@ -59,9 +63,13 @@ const phaseLabel = computed(() =>
 )
 const hasFlow = computed(() => flowSnapshot.value !== null)
 const questionExpanded = ref(false)
-const normalizedQuestion = computed(() =>
-  normalizeQuestionText(displaySession.value?.question.text ?? ''),
+const questionEvaluation = computed(() =>
+  evaluateQuestionText(displaySession.value?.question.text ?? ''),
 )
+const questionBlocked = computed(() =>
+  isQuestionBlocked(questionEvaluation.value.assessment),
+)
+const normalizedQuestion = computed(() => questionEvaluation.value.normalizedText)
 const questionIsTruncated = computed(() => normalizedQuestion.value.length > 120)
 const questionSummary = computed(() => {
   const normalized = normalizedQuestion.value
@@ -308,6 +316,12 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
+          <QuestionSafetyNotice
+            v-if="questionBlocked && currentPhase === 'interpreting'"
+            :assessment="questionEvaluation.assessment"
+            data-testid="reading-safety-block"
+          />
+
           <p
             v-if="randomDegraded"
             class="random-notice"
@@ -317,7 +331,7 @@ onBeforeUnmount(() => {
           </p>
 
           <div
-            v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage)"
+            v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage) && !(currentPhase === 'interpreting' && questionBlocked)"
             class="control-panel"
           >
             <button

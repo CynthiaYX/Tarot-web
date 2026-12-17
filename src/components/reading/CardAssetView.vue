@@ -109,6 +109,18 @@ function statusLabel(asset: CardAssetState): string {
   aspect-ratio: var(--tarot-card-aspect-ratio);
   border-radius: var(--radius-md);
   background: rgba(33, 22, 44, 0.7);
+  box-shadow: var(--shadow-card-face);
+}
+
+.card-asset-frame::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 1px solid var(--color-accent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 4px rgba(18, 12, 24, 0.55);
+  pointer-events: none;
 }
 
 .card-asset-image {
