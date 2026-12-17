@@ -21,6 +21,12 @@ import {
   moveBySelectableOrder,
   type DeckFanLayout,
 } from '@/features/reading/deck-layout'
+import {
+  computeCutGeometry,
+  cutRatioFromValue,
+  cutRatioFromX,
+  cutValueFromRatio,
+} from '@/features/reading/cut-layout'
 import type { TarotDeckRendererEvent } from '@/features/reading/reading-flow'
 import {
   BUNDLED_TAROT_ASSET_PATHS,
@@ -57,6 +63,10 @@ const deckScrollRef = ref<HTMLElement | null>(null)
 const cutPreview = ref(DEFAULT_CUT)
 const cutDragging = ref(false)
 const cutConfirmed = ref(false)
+const cutDragRatio = ref<number | null>(null)
+const cutArenaWidth = ref(0)
+const cutSettling = ref(false)
+const cutViewport = ref({ width: 0, height: 0 })
 const focusedDeckIndex = ref(0)
 const scheduledPhaseEvent = ref<string | null>(null)
 const placementAnimationKey = ref<string | null>(null)
@@ -69,11 +79,14 @@ const flightVector = ref({ dx: 0, dy: 0, scale: 0.72, rotate: 0 })
 const timers = new Set<ReturnType<typeof setTimeout>>()
 let deckResizeObserver: ResizeObserver | null = null
 let keyboardSelection = false
+let cutConfirmTimer: ReturnType<typeof setTimeout> | null = null
 let cutDragState: {
   readonly pointerId: number
   readonly startX: number
+  readonly startY: number
   readonly startCut: number
-  moved: boolean
+  readonly grabOffset: number
+  mode: 'handle' | 'pending' | 'drag' | 'scroll'
 } | null = null
 
 const phase = computed(() => props.session.phase)
@@ -97,14 +110,34 @@ const deckItems = computed(() => {
 const deckTotal = computed(() => Math.max(1, deckItems.value.length))
 const cutMax = computed(() => Math.max(CUT_MIN, deckTotal.value - 1))
 const cutAfterCount = computed(() => Math.max(0, deckTotal.value - cutPreview.value))
-const cutRatio = computed(() =>
-  cutMax.value <= CUT_MIN
-    ? 0.5
-    : Math.min(1, Math.max(0, (cutPreview.value - CUT_MIN) / (cutMax.value - CUT_MIN))),
-)
+const cutRatio = computed(() => cutRatioFromValue(cutPreview.value, deckTotal.value))
+const cutVisualRatio = computed(() => cutDragRatio.value ?? cutRatio.value)
 const cutStageStyle = computed(() => ({
-  '--cut-ratio': cutRatio.value.toFixed(4),
+  '--cut-ratio': cutVisualRatio.value.toFixed(4),
 }))
+const cutGeometry = computed(() =>
+  computeCutGeometry({
+    width: cutArenaWidth.value,
+    total: deckTotal.value,
+    ratio: cutVisualRatio.value,
+    viewportWidth: cutViewport.value.width,
+    viewportHeight: cutViewport.value.height,
+  }),
+)
+const cutArenaStyle = computed<Record<string, string>>(() => {
+  const geometry = cutGeometry.value
+  return {
+    '--cut-card-width': `${geometry.cardWidth.toFixed(2)}px`,
+    '--cut-card-height': `${geometry.cardHeight.toFixed(2)}px`,
+    '--cut-gap': `${geometry.gap.toFixed(2)}px`,
+    '--cut-edge': `${geometry.edge.toFixed(2)}px`,
+    '--cut-before-x': `${geometry.beforeX.toFixed(2)}px`,
+    '--cut-before-width': `${geometry.beforeWidth.toFixed(2)}px`,
+    '--cut-after-x': `${geometry.afterX.toFixed(2)}px`,
+    '--cut-after-width': `${geometry.afterWidth.toFixed(2)}px`,
+    '--cut-seam-x': `${geometry.seamX.toFixed(2)}px`,
+  }
+})
 const deckStyle = computed<Record<string, string>>(() => {
   const layout = deckLayout.value
   return {
@@ -145,18 +178,38 @@ const shuffleCards = Array.from({ length: SHUFFLE_CARD_COUNT }, (_, index) => {
   }
 })
 
-/** 每一叠 9 张示意牌片在自身宽度内错开；张数由牌堆比例与文字同步表达。 */
-const cutBlades = Array.from({ length: CUT_BLADE_COUNT }, (_, index) => {
-  const offset = index - (CUT_BLADE_COUNT - 1) / 2
-  return {
-    index,
-    style: {
-      '--blade-ratio': (index / (CUT_BLADE_COUNT - 1)).toFixed(4),
-      '--blade-tilt': `${(offset * 0.45).toFixed(2)}deg`,
-      '--blade-lift': `${(Math.abs(offset) * 0.8 - 1.6).toFixed(2)}px`,
-    } as Record<string, string>,
-  }
-})
+/**
+ * 每叠最多显示九张牌片，且只显示实际张数。
+ * 切缝两侧的牌片是锚点，其余向牌堆外侧铺开；牌叠再窄也不会产生负间距。
+ */
+function buildCutBlades(side: 'before' | 'after', count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const ratio = count <= 1 ? (side === 'before' ? 1 : 0) : index / (count - 1)
+    const innerDistance = side === 'before' ? ratio : 1 - ratio
+    return {
+      index,
+      style: {
+        '--blade-ratio': ratio.toFixed(4),
+        '--blade-tilt': `${((ratio - 0.5) * (side === 'before' ? -1 : 1) * 2.1).toFixed(2)}deg`,
+        '--blade-lift': `${(-1.3 + innerDistance * 2.6).toFixed(2)}px`,
+        'z-index': String(side === 'before' ? index + 1 : count - index),
+      } as Record<string, string>,
+    }
+  })
+}
+
+const cutPiles = computed(() => [
+  {
+    side: 'before' as const,
+    count: Math.min(CUT_BLADE_COUNT, cutPreview.value),
+    blades: buildCutBlades('before', Math.min(CUT_BLADE_COUNT, cutPreview.value)),
+  },
+  {
+    side: 'after' as const,
+    count: Math.min(CUT_BLADE_COUNT, cutAfterCount.value),
+    blades: buildCutBlades('after', Math.min(CUT_BLADE_COUNT, cutAfterCount.value)),
+  },
+])
 
 const deckRows = computed(() => {
   const columns = Math.max(1, deckLayout.value.columns)
@@ -246,13 +299,78 @@ function clampCut(value: number): number {
   return Math.min(cutMax.value, Math.max(CUT_MIN, Math.round(value)))
 }
 
-function setCutFromClientX(clientX: number): void {
+function currentViewport(): { width: number; height: number } {
+  if (typeof window === 'undefined') return { width: 0, height: 0 }
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+function syncCutArenaWidth(width: number): void {
+  if (!Number.isFinite(width) || width <= 0) return
+  if (width !== cutArenaWidth.value) {
+    // 尺寸变化直接套用整组几何，不把上一种布局的过渡带入新布局。
+    cutSettling.value = false
+    cutArenaWidth.value = width
+  }
+}
+
+function syncCutViewport(viewport: { width: number; height: number }): void {
+  if (
+    cutViewport.value.width !== viewport.width ||
+    cutViewport.value.height !== viewport.height
+  ) {
+    cutSettling.value = false
+    cutViewport.value = viewport
+  }
+}
+
+function measureCutArena(): void {
   const arena = cutArenaRef.value
-  if (!arena || !Number.isFinite(clientX)) return
+  if (!arena) return
   const rect = arena.getBoundingClientRect()
-  if (rect.width <= 0) return
-  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-  cutPreview.value = clampCut(CUT_MIN + ratio * (cutMax.value - CUT_MIN))
+  const width = arena.clientWidth || rect.width
+  syncCutArenaWidth(width)
+  syncCutViewport(currentViewport())
+}
+
+function mapCutPointer(
+  clientX: number,
+  grabOffset = 0,
+): { readonly ratio: number; readonly value: number } | null {
+  const arena = cutArenaRef.value
+  if (!arena || !Number.isFinite(clientX)) return null
+  const rect = arena.getBoundingClientRect()
+  if (rect.width <= 0) return null
+
+  const viewport = currentViewport()
+  syncCutArenaWidth(rect.width)
+  syncCutViewport(viewport)
+  const geometry = computeCutGeometry({
+    width: rect.width,
+    total: deckTotal.value,
+    ratio: cutVisualRatio.value,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+  })
+  const ratio = cutRatioFromX(clientX - rect.left - grabOffset, geometry)
+  return { ratio, value: cutValueFromRatio(ratio, deckTotal.value) }
+}
+
+function applyCutPointer(clientX: number, grabOffset = 0): void {
+  const mapped = mapCutPointer(clientX, grabOffset)
+  if (!mapped) return
+  cutDragRatio.value = mapped.ratio
+  cutPreview.value = mapped.value
+}
+
+function captureCutPointer(pointerId: number): void {
+  const arena = cutArenaRef.value
+  if (typeof arena?.setPointerCapture === 'function') {
+    try {
+      arena.setPointerCapture(pointerId)
+    } catch {
+      // 键盘、辅助技术或合成事件不一定提供可捕获的指针。
+    }
+  }
 }
 
 function releaseCutPointer(pointerId: number): void {
@@ -273,55 +391,103 @@ function startCutDrag(event: PointerEvent): void {
   if (event.button !== undefined && event.button !== 0) return
   if (event.isPrimary === false) return
   cancelCutDrag()
+  const arena = cutArenaRef.value
+  if (!arena) return
+  const rect = arena.getBoundingClientRect()
+  if (rect.width <= 0) return
+
+  const viewport = currentViewport()
+  syncCutArenaWidth(rect.width)
+  syncCutViewport(viewport)
+  const onHandle =
+    event.target instanceof Element &&
+    event.target.closest('.cut-seam__handle') !== null
+  const geometry = computeCutGeometry({
+    width: rect.width,
+    total: deckTotal.value,
+    ratio: cutVisualRatio.value,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+  })
+  // 按住把手时保留抓取偏移；点到牌面的瞬间不改值，等抬起再落点或开始横拖。
+  const grabOffset = onHandle
+    ? Math.min(44, Math.max(-44, event.clientX - (rect.left + geometry.seamX)))
+    : 0
   cutDragState = {
     pointerId: event.pointerId,
     startX: event.clientX,
+    startY: event.clientY,
     startCut: cutPreview.value,
-    moved: false,
+    grabOffset,
+    mode: onHandle ? 'handle' : 'pending',
   }
-  cutDragging.value = true
-  const arena = cutArenaRef.value
-  if (typeof arena?.setPointerCapture === 'function') {
-    try {
-      arena.setPointerCapture(event.pointerId)
-    } catch {
-      // 键盘、辅助技术或合成事件不一定提供可捕获的指针。
-    }
-  }
-  setCutFromClientX(event.clientX)
+  cutDragging.value = onHandle
+  captureCutPointer(event.pointerId)
 }
 
 function moveCutDrag(event: PointerEvent): void {
   const drag = cutDragState
   if (!drag || drag.pointerId !== event.pointerId || cutConfirmed.value) return
-  if (Math.abs(event.clientX - drag.startX) >= 3) drag.moved = true
-  setCutFromClientX(event.clientX)
+  if (drag.mode === 'scroll') return
+
+  if (drag.mode === 'pending') {
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (Math.abs(dx) > 6 && Math.abs(dx) >= Math.abs(dy)) {
+      drag.mode = 'drag'
+      cutDragging.value = true
+    } else {
+      // 纵向手势留给页面滚动，不抢先改切点，也不在抬起时误判成点选。
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) drag.mode = 'scroll'
+      return
+    }
+  }
+
+  if (drag.mode === 'handle' || drag.mode === 'drag') {
+    applyCutPointer(event.clientX, drag.grabOffset)
+  }
 }
 
 function finishCutDrag(event: PointerEvent): void {
   const drag = cutDragState
   if (!drag || drag.pointerId !== event.pointerId) return
-  if (Number.isFinite(event.clientX)) setCutFromClientX(event.clientX)
-  releaseCutPointer(drag.pointerId)
+
+  let settle = false
+  if (Number.isFinite(event.clientX)) {
+    if (drag.mode === 'pending') {
+      const mapped = mapCutPointer(event.clientX)
+      if (mapped) {
+        cutPreview.value = mapped.value
+        settle = true
+      }
+    } else if (drag.mode === 'handle' || drag.mode === 'drag') {
+      applyCutPointer(event.clientX, drag.grabOffset)
+      settle = true
+    }
+  }
+  // 清空会话后再释放捕获；随后的 lostpointercapture 不应被当成取消。
   cutDragState = null
   cutDragging.value = false
+  cutDragRatio.value = null
+  cutSettling.value = settle
+  releaseCutPointer(drag.pointerId)
 }
 
 function releaseActiveCutDrag(): void {
   const drag = cutDragState
-  if (!drag) {
-    cutDragging.value = false
-    return
-  }
-  releaseCutPointer(drag.pointerId)
   cutDragState = null
   cutDragging.value = false
+  cutDragRatio.value = null
+  if (drag) releaseCutPointer(drag.pointerId)
 }
 
 function cancelCutDrag(event?: PointerEvent): void {
   const drag = cutDragState
   if (event && drag && drag.pointerId !== event.pointerId) return
-  if (drag) cutPreview.value = drag.startCut
+  if (drag) {
+    cutPreview.value = drag.startCut
+    cutSettling.value = true
+  }
   releaseActiveCutDrag()
 }
 
@@ -348,6 +514,8 @@ function handleCutKeydown(event: KeyboardEvent): void {
   const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']
   if (!keys.includes(event.key)) return
   event.preventDefault()
+  cutDragRatio.value = null
+  cutSettling.value = true
   if (event.key === 'Home') cutPreview.value = CUT_MIN
   else if (event.key === 'End') cutPreview.value = cutMax.value
   else {
@@ -357,13 +525,32 @@ function handleCutKeydown(event: KeyboardEvent): void {
   }
 }
 
+function cancelPendingCutConfirmation(): void {
+  if (cutConfirmTimer === null) return
+  clearTimeout(cutConfirmTimer)
+  cutConfirmTimer = null
+}
+
 function confirmCut(): void {
   if (phase.value !== 'cutting' || cutConfirmed.value) return
   // 直接点按确认时保留当前预览（包括尚未抬起的拖动），只释放指针捕获。
   releaseActiveCutDrag()
   const confirmedCut = clampCut(cutPreview.value)
+  cutPreview.value = confirmedCut
   cutConfirmed.value = true
-  emit('event', { type: 'CUT_CONFIRMED', cutIndex: confirmedCut })
+  cutSettling.value = true
+  const delay = animationDuration(props.animationMode, 'cut')
+  if (delay <= 0) {
+    emit('event', { type: 'CUT_CONFIRMED', cutIndex: confirmedCut })
+    return
+  }
+
+  // 先让两叠牌在 240ms 内收拢；离开阶段、失败重试或卸载都会撤销这次待提交。
+  cutConfirmTimer = setTimeout(() => {
+    cutConfirmTimer = null
+    if (phase.value !== 'cutting' || !cutConfirmed.value) return
+    emit('event', { type: 'CUT_CONFIRMED', cutIndex: confirmedCut })
+  }, delay)
 }
 
 function usesTouchLayout(): boolean {
@@ -615,16 +802,22 @@ watch(
   () => props.session.phase,
   (nextPhase, previousPhase) => {
     if (nextPhase !== 'cutting') {
+      cancelPendingCutConfirmation()
       cutConfirmed.value = false
+      cutSettling.value = false
       cancelCutDrag()
     }
     if (nextPhase === 'cutting') {
+      cancelPendingCutConfirmation()
       cutConfirmed.value = false
       cutPreview.value =
         typeof props.session.cutIndex === 'number'
           ? clampCut(props.session.cutIndex)
           : Math.min(DEFAULT_CUT, cutMax.value)
+      cutDragRatio.value = null
+      cutSettling.value = false
       keyboardSelection = false
+      void nextTick(measureCutArena)
     }
     if (nextPhase === 'selecting' && previousPhase !== 'selecting') {
       keyboardSelection = false
@@ -640,7 +833,10 @@ watch(
 watch(
   () => props.actionFailureSerial,
   () => {
-    if (phase.value === 'cutting') cutConfirmed.value = false
+    if (phase.value === 'cutting') {
+      cancelPendingCutConfirmation()
+      cutConfirmed.value = false
+    }
   },
 )
 
@@ -660,7 +856,10 @@ watch(
 watch(
   () => props.session.cutIndex,
   (value) => {
-    if (typeof value === 'number') cutPreview.value = clampCut(value)
+    if (typeof value === 'number' && !cutDragState) {
+      cutPreview.value = clampCut(value)
+      cutDragRatio.value = null
+    }
   },
 )
 
@@ -682,21 +881,33 @@ watch(
   { flush: 'post' },
 )
 
+function handleViewportResize(): void {
+  measureDeckViewport()
+  measureCutArena()
+}
+
 onMounted(() => {
-  window.addEventListener('resize', measureDeckViewport)
+  window.addEventListener('resize', handleViewportResize)
   window.addEventListener('blur', handleWindowBlur)
   if (typeof ResizeObserver !== 'undefined' && tarotDeckRef.value) {
-    deckResizeObserver = new ResizeObserver(measureDeckViewport)
+    deckResizeObserver = new ResizeObserver(() => {
+      measureDeckViewport()
+      measureCutArena()
+    })
     deckResizeObserver.observe(tarotDeckRef.value)
   }
-  void nextTick(measureDeckViewport)
+  void nextTick(() => {
+    measureDeckViewport()
+    measureCutArena()
+  })
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', measureDeckViewport)
+  window.removeEventListener('resize', handleViewportResize)
   window.removeEventListener('blur', handleWindowBlur)
   deckResizeObserver?.disconnect()
   deckResizeObserver = null
+  cancelPendingCutConfirmation()
   cancelCutDrag()
   clearTimers()
 })
@@ -759,7 +970,7 @@ onBeforeUnmount(() => {
       v-else-if="phase === 'cutting'"
       class="cut-stage"
       data-testid="cut-stage"
-      :class="{ 'is-dragging': cutDragging, 'is-confirmed': cutConfirmed }"
+      :class="{ 'is-dragging': cutDragging, 'is-confirmed': cutConfirmed, 'is-settling': cutSettling }"
       :style="cutStageStyle"
     >
       <div
@@ -768,6 +979,7 @@ onBeforeUnmount(() => {
         data-testid="cut-arena"
         role="slider"
         tabindex="0"
+        :style="cutArenaStyle"
         :aria-label="COPY.deck.cutAriaLabel"
         :aria-valuemin="CUT_MIN"
         :aria-valuemax="cutMax"
@@ -782,30 +994,17 @@ onBeforeUnmount(() => {
         @keydown="handleCutKeydown"
       >
         <div
-          class="cut-pile cut-pile--before"
+          v-for="pile in cutPiles"
+          :key="pile.side"
+          class="cut-pile"
+          :class="`cut-pile--${pile.side}`"
+          :data-testid="`cut-pile-${pile.side}`"
+          :data-count="pile.count"
           aria-hidden="true"
         >
           <div
-            v-for="blade in cutBlades"
-            :key="`before-${blade.index}`"
-            class="card-back pile-blade"
-            :style="blade.style"
-          >
-            <img
-              class="card-back-image"
-              :src="BUNDLED_TAROT_ASSET_PATHS.cardBack"
-              alt=""
-              draggable="false"
-            >
-          </div>
-        </div>
-        <div
-          class="cut-pile cut-pile--after"
-          aria-hidden="true"
-        >
-          <div
-            v-for="blade in cutBlades"
-            :key="`after-${blade.index}`"
+            v-for="blade in pile.blades"
+            :key="`${pile.side}-${blade.index}`"
             class="card-back pile-blade"
             :style="blade.style"
           >
@@ -819,12 +1018,20 @@ onBeforeUnmount(() => {
         </div>
         <div
           class="cut-seam"
+          data-testid="cut-seam"
           aria-hidden="true"
         >
           <span class="cut-seam__spark" />
+          <span
+            class="cut-seam__handle"
+            data-testid="cut-handle"
+          >
+            <span class="cut-seam__arrow cut-seam__arrow--left" />
+            <span class="cut-seam__diamond" />
+            <span class="cut-seam__arrow cut-seam__arrow--right" />
+          </span>
         </div>
       </div>
-
       <div class="cut-readout">
         <span
           class="cut-count cut-count--before"

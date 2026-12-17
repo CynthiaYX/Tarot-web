@@ -1,6 +1,6 @@
 export type AnimationMode = 'full' | 'reduced' | 'off'
 
-export type AnimationKind = 'shuffle' | 'spread' | 'placement' | 'reveal'
+export type AnimationKind = 'shuffle' | 'spread' | 'cut' | 'placement' | 'reveal'
 
 export interface AnimationEnvironment {
   readonly DEV?: boolean
@@ -14,18 +14,21 @@ const ANIMATION_DURATIONS: Readonly<
   full: {
     shuffle: 3000,
     spread: 800,
+    cut: 240,
     placement: 520,
     reveal: 620,
   },
   reduced: {
     shuffle: 180,
     spread: 140,
+    cut: 0,
     placement: 120,
     reveal: 160,
   },
   off: {
     shuffle: 0,
     spread: 0,
+    cut: 0,
     placement: 0,
     reveal: 0,
   },

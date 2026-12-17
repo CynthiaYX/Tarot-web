@@ -19,6 +19,10 @@ export const COPY = {
     closeToast: '关闭提示',
     backHome: '返回首页',
   },
+  pageTransition: {
+    reading: '正在准备牌阵…',
+    result: '正在打开解读…',
+  },
   home: {
     eyebrow: 'SELF-EXPLORATION',
     subtitle: '塔罗辅助下的自我探索与行动启发',
@@ -169,7 +173,7 @@ export const COPY = {
     cutAfter: (count: number) => `后 ${count} 张`,
     cutAriaLabel: '选择切牌位置',
     cutValue: (before: number, after: number) => `切点前 ${before} 张，切点后 ${after} 张`,
-    cutHint: '点按牌边或左右拖动牌叠，选择你想切的位置',
+    cutHint: '轻点牌面选择切点，左右拖动可微调',
     cutConfirmed: '已确认切牌',
     confirmCut: '确认切牌',
     slotPending: '正在落位',

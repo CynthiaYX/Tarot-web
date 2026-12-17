@@ -4,6 +4,7 @@ import { COPY } from '@/content/copy'
 import { THREE_CARD_SPREAD } from '@/content/tarot'
 import type { ReadingSession } from '@/domain/tarot'
 import { BUNDLED_TAROT_ASSET_PATHS } from '@/features/reading/view-runtime'
+import { computeCutGeometry, cutRatioFromValue } from '@/features/reading/cut-layout'
 import { getBrowserStubs } from '@/test/component/browser-stubs'
 import {
   createCompletedSession,
@@ -78,6 +79,23 @@ function stubCutArenaRect(arena: Element, left = 100, width = 760): void {
     toJSON: () => ({}),
   } as DOMRect
   vi.spyOn(arena, 'getBoundingClientRect').mockReturnValue(rect)
+}
+
+function cutGeometryFor(width = 760) {
+  return computeCutGeometry({
+    width,
+    total: 78,
+    ratio: 0.5,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  })
+}
+
+/** 按真实有效行程取点，测试不再假设整条舞台宽度都是滑杆行程。 */
+function cutClientX(preview: number, left = 100, width = 760): number {
+  const geometry = cutGeometryFor(width)
+  const ratio = cutRatioFromValue(preview, 78)
+  return left + geometry.seamMinX + geometry.travel * ratio
 }
 
 /** 切点前/后数量、滑杆读屏状态、舞台比例与背景双柔光都由同一个 cutPreview 推导。 */
@@ -571,25 +589,29 @@ describe('TarotDeck component', () => {
       const stage = wrapper.get('[data-testid="cut-stage"]')
       stubCutArenaRect(arena, 100, 760)
 
-      // 290 → (290-100)/760 = 0.25 → round(1 + 0.25*76) = 20。
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 290, pointerId: 1 }))
+      // 按下只进入待定态，不能因为手指落得偏一点就瞬间改切点。
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(12), pointerId: 1 }))
       await flushPromises()
-      expectCutPreview(wrapper, 20)
-      expect(stage.classes()).toContain('is-dragging')
+      expectCutPreview(wrapper, 39)
+      expect(stage.classes()).not.toContain('is-dragging')
       expect(stage.classes()).not.toContain('is-confirmed')
       expect(wrapper.emitted('event')).toBeUndefined()
 
-      // 480 → (480-100)/760 = 0.5 → round(1 + 0.5*76) = 39；670 → 0.75 → 58。
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 480, pointerId: 1 }))
+      // 横向越过分界阈值后，整片牌面都能直接拖到指针所在的切点。
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(20), pointerId: 1 }))
+      await flushPromises()
+      expectCutPreview(wrapper, 20)
+      expect(stage.classes()).toContain('is-dragging')
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(39), pointerId: 1 }))
       await flushPromises()
       expectCutPreview(wrapper, 39)
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 670, pointerId: 1 }))
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(58), pointerId: 1 }))
       await flushPromises()
       expectCutPreview(wrapper, 58)
       expect(stage.classes()).toContain('is-dragging')
       expect(wrapper.emitted('event')).toBeUndefined()
 
-      arena.dispatchEvent(pointerEvent('pointerup', { clientX: 670, pointerId: 1 }))
+      arena.dispatchEvent(pointerEvent('pointerup', { clientX: cutClientX(58), pointerId: 1 }))
       await flushPromises()
       // pointerup 只结束拖动，不提交；预览停在拖动终点。
       expectCutPreview(wrapper, 58)
@@ -626,18 +648,22 @@ describe('TarotDeck component', () => {
       stubCutArenaRect(arena, 100, 760)
 
       // 非主按钮/非主指针不启动拖动。
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 252, button: 2 }))
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 252, isPrimary: false }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(16), button: 2 }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(16), isPrimary: false }))
       await flushPromises()
       expectCutPreview(wrapper, 39)
       expect(wrapper.get('[data-testid="cut-stage"]').classes()).not.toContain('is-dragging')
 
-      // 252 → 0.2 → round(1 + 0.2*76) = 16；按下再抬起（没有拖动）即点按。
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 252, pointerId: 3 }))
+      // 按下不改值；没有横移时在抬起位置落点，不提交。
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(16), pointerId: 3 }))
       await flushPromises()
-      expectCutPreview(wrapper, 16)
-      expect(wrapper.get('[data-testid="cut-stage"]').classes()).toContain('is-dragging')
-      arena.dispatchEvent(pointerEvent('pointerup', { clientX: 252, pointerId: 3 }))
+      expectCutPreview(wrapper, 39)
+      expect(wrapper.get('[data-testid="cut-stage"]').classes()).not.toContain('is-dragging')
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(16) + 6, pointerId: 3 }))
+      await flushPromises()
+      expectCutPreview(wrapper, 39)
+      expect(wrapper.get('[data-testid="cut-stage"]').classes()).not.toContain('is-dragging')
+      arena.dispatchEvent(pointerEvent('pointerup', { clientX: cutClientX(16), pointerId: 3 }))
       await flushPromises()
       expectCutPreview(wrapper, 16)
       expect(wrapper.emitted('event')).toBeUndefined()
@@ -645,11 +671,15 @@ describe('TarotDeck component', () => {
       // 超出左右边界时夹到 1 与 77。
       arena.dispatchEvent(pointerEvent('pointerdown', { clientX: -400, pointerId: 4 }))
       await flushPromises()
+      expectCutPreview(wrapper, 16)
+      arena.dispatchEvent(pointerEvent('pointerup', { clientX: -400, pointerId: 4 }))
+      await flushPromises()
       expectCutPreview(wrapper, 1)
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 5000, pointerId: 4 }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: -400, pointerId: 7 }))
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 5000, pointerId: 7 }))
       await flushPromises()
       expectCutPreview(wrapper, 77)
-      arena.dispatchEvent(pointerEvent('pointerup', { clientX: 5000, pointerId: 4 }))
+      arena.dispatchEvent(pointerEvent('pointerup', { clientX: 5000, pointerId: 7 }))
       await flushPromises()
       expectCutPreview(wrapper, 77)
       expect(wrapper.emitted('event')).toBeUndefined()
@@ -674,8 +704,8 @@ describe('TarotDeck component', () => {
         await arena.trigger('keydown', { key: 'ArrowRight' })
         await arena.trigger('keydown', { key: 'ArrowRight' })
         expectCutPreview(wrapper, 41)
-        arena.element.dispatchEvent(pointerEvent('pointerdown', { clientX: 290, pointerId: 5 }))
-        arena.element.dispatchEvent(pointerEvent('pointermove', { clientX: 670, pointerId: 5 }))
+        arena.element.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(20), pointerId: 5 }))
+        arena.element.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(58), pointerId: 5 }))
         await flushPromises()
         expectCutPreview(wrapper, 58)
         expect(wrapper.get('[data-testid="cut-stage"]').classes()).toContain('is-dragging')
@@ -691,7 +721,7 @@ describe('TarotDeck component', () => {
         } else if (cancelKind === 'blur') {
           window.dispatchEvent(new Event('blur'))
         } else {
-          arena.element.dispatchEvent(pointerEvent(cancelKind, { clientX: 670, pointerId: 5 }))
+          arena.element.dispatchEvent(pointerEvent(cancelKind, { clientX: cutClientX(58), pointerId: 5 }))
         }
         await flushPromises()
 
@@ -718,8 +748,8 @@ describe('TarotDeck component', () => {
       const stage = wrapper.get('[data-testid="cut-stage"]')
       stubCutArenaRect(arena, 100, 760)
 
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 290, pointerId: 1 }))
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 670, pointerId: 1 }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(20), pointerId: 1 }))
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(58), pointerId: 1 }))
       await flushPromises()
       expectCutPreview(wrapper, 58)
 
@@ -737,9 +767,9 @@ describe('TarotDeck component', () => {
       expect(stage.classes()).not.toContain('is-dragging')
 
       // 正常抬起后再收到迟到的 lostpointercapture/pointercancel 不应把预览改回开始值 39。
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 290, pointerId: 6 }))
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 670, pointerId: 6 }))
-      arena.dispatchEvent(pointerEvent('pointerup', { clientX: 670, pointerId: 6 }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(20), pointerId: 6 }))
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(58), pointerId: 6 }))
+      arena.dispatchEvent(pointerEvent('pointerup', { clientX: cutClientX(58), pointerId: 6 }))
       await flushPromises()
       expectCutPreview(wrapper, 58)
       expect(stage.classes()).not.toContain('is-dragging')
@@ -763,8 +793,8 @@ describe('TarotDeck component', () => {
       const arena = wrapper.get('[data-testid="cut-arena"]').element
       stubCutArenaRect(arena, 100, 760)
 
-      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: 290, pointerId: 9 }))
-      arena.dispatchEvent(pointerEvent('pointermove', { clientX: 670, pointerId: 9 }))
+      arena.dispatchEvent(pointerEvent('pointerdown', { clientX: cutClientX(20), pointerId: 9 }))
+      arena.dispatchEvent(pointerEvent('pointermove', { clientX: cutClientX(58), pointerId: 9 }))
       await flushPromises()
       expectCutPreview(wrapper, 58)
       expect(wrapper.get('[data-testid="cut-stage"]').classes()).toContain('is-dragging')
@@ -990,7 +1020,7 @@ describe('TarotDeck component', () => {
       expect(wrapper.get('[data-testid="deck-browser-hint"]').text()).toBe(COPY.deck.keyboardHint)
       expect(cssVariable(root, '--fan-cell-width').trim()).not.toBe('')
       expect(cssNumber(root, '--fan-cell-width')).toBeCloseTo(29.1, 4)
-      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(23.862, 4)
+      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(21.4758, 4)
       expect(cssNumber(root, '--fan-card-height')).toBeCloseTo(38.1792, 4)
       expect(cssNumber(root, '--fan-row-gap')).toBeCloseTo(4, 4)
       expect(cssNumber(root, '--fan-arc-depth')).toBeCloseTo(4.5815, 3)
@@ -1006,7 +1036,7 @@ describe('TarotDeck component', () => {
       expect(renderedIndexes()).toEqual(expectedIndexes)
       expect(wrapper.get('[data-testid="deck-browser-hint"]').text()).toBe(COPY.deck.touchHint)
       expect(cssNumber(root, '--fan-cell-width')).toBeCloseTo(44.7692, 3)
-      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(36.7108, 3)
+      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(33.0397, 3)
       expect(cssNumber(root, '--fan-cell-width')).toBeGreaterThanOrEqual(44)
       expect(cssNumber(root, '--fan-max-tilt')).toBeCloseTo(3.44, 2)
 
@@ -1023,7 +1053,7 @@ describe('TarotDeck component', () => {
       expect(renderedIndexes()).toEqual(expectedIndexes)
       expect(wrapper.get('[data-testid="deck-browser-hint"]').text()).toBe(COPY.deck.touchHint)
       expect(cssNumber(root, '--fan-cell-width')).toBeCloseTo(51.3333, 3)
-      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(42.0933, 3)
+      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(37.884, 3)
       expect(cssNumber(root, '--fan-cell-width')).toBeGreaterThanOrEqual(44)
 
       // 1920 视口右栏：实测牌带内宽 1084 → 26 列上限 × 3 行，牌格 ≥ 28px。
@@ -1036,7 +1066,7 @@ describe('TarotDeck component', () => {
       expect(renderedIndexes()).toEqual(expectedIndexes)
       expect(wrapper.get('[data-testid="deck-browser-hint"]').text()).toBe(COPY.deck.keyboardHint)
       expect(cssNumber(root, '--fan-cell-width')).toBeCloseTo(40.7692, 3)
-      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(33.4308, 3)
+      expect(cssNumber(root, '--fan-card-width')).toBeCloseTo(30.0877, 3)
       expect(cssNumber(root, '--fan-cell-width')).toBeGreaterThanOrEqual(28)
       expect(wrapper.findAll('[data-testid^="deck-card-"]')).toHaveLength(78)
       wrapper.unmount()

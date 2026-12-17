@@ -112,6 +112,24 @@ test.describe('牌面素材 · 78 张全部可加载', () => {
     expect(pageErrors).toEqual([])
   })
 
+  test('共用牌背为 9:16，浏览器解码后按铺满方式展示', async ({ page }) => {
+    await page.goto('/')
+    const oracleCard = page.locator('.oracle-card').first()
+
+    await expect
+      .poll(() =>
+        oracleCard.evaluate((node) => {
+          const image = node as HTMLImageElement
+          return {
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+            fit: getComputedStyle(image).objectFit,
+          }
+        }),
+      )
+      .toEqual({ width: 990, height: 1760, fit: 'cover' })
+  })
+
   test('缓存头按路径分清：牌面永久、占位短缓存、页面 no-cache', async ({ request }) => {
     // 契约在 public/_headers 里；只有真的经 Worker 命中才能证明规则写法合法
     // （Cloudflare 每条规则只允许一个 `*`，写错会静默失效）。

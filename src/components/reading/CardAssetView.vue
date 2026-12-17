@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { CardId, Orientation } from '@/domain/tarot'
 import type { CardAssetState } from '@/features/reading/view-runtime'
 import { COPY } from '@/content/copy'
+import { getCardFaceFraming } from '@/content/tarot/card-face-framing'
 
 interface CardAssetViewProps {
   readonly cardId: CardId
@@ -11,6 +13,15 @@ interface CardAssetViewProps {
 }
 
 const props = defineProps<CardAssetViewProps>()
+
+const faceFramingStyle = computed(() => {
+  const framing = getCardFaceFraming(props.cardId)
+  return {
+    '--card-face-scale': String(framing.scale),
+    '--card-face-x': `${framing.x}%`,
+    '--card-face-y': `${framing.y}%`,
+  }
+})
 
 const emit = defineEmits<{
   retry: [cardId: CardId]
@@ -33,13 +44,20 @@ function statusLabel(asset: CardAssetState): string {
     class="card-asset-view"
     :class="[`asset-${props.asset.status}`, `orientation-${props.orientation}`]"
   >
-    <img
-      class="card-asset-image"
-      data-testid="asset-image"
-      :src="props.asset.src"
-      :alt="props.cardName"
-      draggable="false"
+    <div
+      class="card-asset-frame"
+      data-testid="asset-frame"
+      :data-card-id="props.cardId"
     >
+      <img
+        class="card-asset-image"
+        data-testid="asset-image"
+        :src="props.asset.src"
+        :alt="props.cardName"
+        :style="faceFramingStyle"
+        draggable="false"
+      >
+    </div>
     <div class="card-asset-caption">
       <span class="card-asset-name">{{ props.cardName }}</span>
       <span class="card-asset-orientation">
@@ -84,17 +102,27 @@ function statusLabel(asset: CardAssetState): string {
   min-width: 0;
 }
 
+.card-asset-frame {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: var(--tarot-card-aspect-ratio);
+  border-radius: var(--radius-md);
+  background: rgba(33, 22, 44, 0.7);
+}
+
 .card-asset-image {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 8rem;
-  border-radius: var(--radius-md);
-  background: rgba(33, 22, 44, 0.7);
-  object-fit: contain;
+  object-fit: cover;
+  object-position: center;
+  transform: translate(var(--card-face-x), var(--card-face-y))
+    scale(var(--card-face-scale));
+  transform-origin: center;
 }
 
-.orientation-reversed .card-asset-image {
+.orientation-reversed .card-asset-frame {
   transform: rotate(180deg);
 }
 

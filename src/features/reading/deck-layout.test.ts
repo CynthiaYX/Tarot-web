@@ -54,26 +54,26 @@ function readingDeckWidth(viewport: number): number {
 
 /** 1920/1440/1024 右栏与 390/320 为实测 deck-scroll 内宽；768 为标注过的推算中间档。 */
 const READING_LAYOUT_CASES: readonly LayoutCase[] = [
-  { viewport: 1920, deckWidth: 1084, touch: false, columns: 26, rows: 3, cellWidth: 40.7692, cardWidth: 33.4308, cardHeight: 53.4892, rowGap: 5.3489, arcDepth: 6.4187, maxTilt: 4.4 },
-  { viewport: 1920, deckWidth: 1084, touch: true, columns: 22, rows: 4, cellWidth: 48.1818, cardWidth: 39.5091, cardHeight: 63.2145, rowGap: 6.3215, arcDepth: 7.5857, maxTilt: 4.16 },
-  { viewport: 1440, deckWidth: 973, touch: false, columns: 26, rows: 3, cellWidth: 36.5, cardWidth: 29.93, cardHeight: 47.888, rowGap: 4.7888, arcDepth: 5.7466, maxTilt: 4.4 },
-  { viewport: 1440, deckWidth: 973, touch: true, columns: 21, rows: 4, cellWidth: 45.1905, cardWidth: 37.0562, cardHeight: 59.2899, rowGap: 5.929, arcDepth: 7.1148, maxTilt: 4.08 },
-  { viewport: 1024, deckWidth: 606, touch: false, columns: 20, rows: 4, cellWidth: 29.1, cardWidth: 23.862, cardHeight: 38.1792, rowGap: 4, arcDepth: 4.5815, maxTilt: 4 },
-  { viewport: 1024, deckWidth: 606, touch: true, columns: 13, rows: 6, cellWidth: 44.7692, cardWidth: 36.7108, cardHeight: 58.7372, rowGap: 5.8737, arcDepth: 7.0485, maxTilt: 3.44 },
-  { viewport: 768, deckWidth: 694, touch: false, columns: 22, rows: 4, cellWidth: 30.4545, cardWidth: 24.9727, cardHeight: 39.9564, rowGap: 4, arcDepth: 4.7948, maxTilt: 4.16 },
-  { viewport: 768, deckWidth: 694, touch: true, columns: 14, rows: 6, cellWidth: 47.8571, cardWidth: 39.2429, cardHeight: 62.7886, rowGap: 6.2789, arcDepth: 7.5346, maxTilt: 3.52 },
-  { viewport: 390, deckWidth: 332, touch: false, columns: 10, rows: 8, cellWidth: 30.8, cardWidth: 25.256, cardHeight: 40.4096, rowGap: 4.041, arcDepth: 4.8492, maxTilt: 3.2 },
-  { viewport: 390, deckWidth: 332, touch: true, columns: 6, rows: 13, cellWidth: 51.3333, cardWidth: 42.0933, cardHeight: 67.3493, rowGap: 6.7349, arcDepth: 8.0819, maxTilt: 2.88 },
-  { viewport: 320, deckWidth: 262, touch: false, columns: 8, rows: 10, cellWidth: 29.75, cardWidth: 24.395, cardHeight: 39.032, rowGap: 4, arcDepth: 4.6838, maxTilt: 3.04 },
-  { viewport: 320, deckWidth: 262, touch: true, columns: 5, rows: 16, cellWidth: 47.6, cardWidth: 39.032, cardHeight: 62.4512, rowGap: 6.2451, arcDepth: 7.4941, maxTilt: 2.8 },
+  { viewport: 1920, deckWidth: 1084, touch: false, columns: 26, rows: 3, cellWidth: 40.7692, cardWidth: 30.0877, cardHeight: 53.4892, rowGap: 5.3489, arcDepth: 6.4187, maxTilt: 4.4 },
+  { viewport: 1920, deckWidth: 1084, touch: true, columns: 22, rows: 4, cellWidth: 48.1818, cardWidth: 35.5582, cardHeight: 63.2145, rowGap: 6.3215, arcDepth: 7.5857, maxTilt: 4.16 },
+  { viewport: 1440, deckWidth: 973, touch: false, columns: 26, rows: 3, cellWidth: 36.5, cardWidth: 26.937, cardHeight: 47.888, rowGap: 4.7888, arcDepth: 5.7466, maxTilt: 4.4 },
+  { viewport: 1440, deckWidth: 973, touch: true, columns: 21, rows: 4, cellWidth: 45.1905, cardWidth: 33.3506, cardHeight: 59.2899, rowGap: 5.929, arcDepth: 7.1148, maxTilt: 4.08 },
+  { viewport: 1024, deckWidth: 606, touch: false, columns: 20, rows: 4, cellWidth: 29.1, cardWidth: 21.4758, cardHeight: 38.1792, rowGap: 4, arcDepth: 4.5815, maxTilt: 4 },
+  { viewport: 1024, deckWidth: 606, touch: true, columns: 13, rows: 6, cellWidth: 44.7692, cardWidth: 33.0397, cardHeight: 58.7372, rowGap: 5.8737, arcDepth: 7.0485, maxTilt: 3.44 },
+  { viewport: 768, deckWidth: 694, touch: false, columns: 22, rows: 4, cellWidth: 30.4545, cardWidth: 22.4755, cardHeight: 39.9564, rowGap: 4, arcDepth: 4.7948, maxTilt: 4.16 },
+  { viewport: 768, deckWidth: 694, touch: true, columns: 14, rows: 6, cellWidth: 47.8571, cardWidth: 35.3186, cardHeight: 62.7886, rowGap: 6.2789, arcDepth: 7.5346, maxTilt: 3.52 },
+  { viewport: 390, deckWidth: 332, touch: false, columns: 10, rows: 8, cellWidth: 30.8, cardWidth: 22.7304, cardHeight: 40.4096, rowGap: 4.041, arcDepth: 4.8492, maxTilt: 3.2 },
+  { viewport: 390, deckWidth: 332, touch: true, columns: 6, rows: 13, cellWidth: 51.3333, cardWidth: 37.884, cardHeight: 67.3493, rowGap: 6.7349, arcDepth: 8.0819, maxTilt: 2.88 },
+  { viewport: 320, deckWidth: 262, touch: false, columns: 8, rows: 10, cellWidth: 29.75, cardWidth: 21.9555, cardHeight: 39.032, rowGap: 4, arcDepth: 4.6838, maxTilt: 3.04 },
+  { viewport: 320, deckWidth: 262, touch: true, columns: 5, rows: 16, cellWidth: 47.6, cardWidth: 35.1288, cardHeight: 62.4512, rowGap: 6.2451, arcDepth: 7.4941, maxTilt: 2.8 },
 ]
 
 const FALLBACK = {
   columns: 26,
   rows: 3,
   cellWidth: 48,
-  cardWidth: 40,
-  cardHeight: 66,
+  cardWidth: 36,
+  cardHeight: 64,
   rowGap: 8,
   arcDepth: 8,
   maxTilt: 3.4,
@@ -91,18 +91,21 @@ function expectWithinGeometryBounds(layout: DeckFanLayout, total = TOTAL_CARDS):
   expect(layout.rows).toBe(Math.ceil(total / layout.columns))
   expect(layout.cellWidth).toBeGreaterThanOrEqual(1)
   expect(layout.cardWidth).toBeGreaterThanOrEqual(12)
-  expect(layout.cardHeight).toBeCloseTo(layout.cardWidth * 1.6, 8)
-  expect(layout.cardHeight).toBeGreaterThanOrEqual(19.2)
+  expect(layout.cardHeight).toBeCloseTo((layout.cardWidth * 16) / 9, 8)
+  expect(layout.cardHeight).toBeGreaterThanOrEqual(21.3333)
   expect(layout.rowGap).toBeGreaterThanOrEqual(4)
   expect(layout.rowGap).toBeLessThanOrEqual(10)
   expect(layout.arcDepth).toBeGreaterThanOrEqual(3)
   expect(layout.arcDepth).toBeLessThanOrEqual(10)
   expect(layout.maxTilt).toBeGreaterThanOrEqual(2.2)
   expect(layout.maxTilt).toBeLessThanOrEqual(4.4)
-  const gap = layout.cellWidth - layout.cardWidth
-  // 仅当牌宽未被抬到 12px 下限时，牌格与牌宽之差才是原始间距。
-  if (layout.cardWidth > 12) expect(gap).toBeGreaterThanOrEqual(2)
-  expect(gap).toBeLessThanOrEqual(10)
+  // 牌面按 9:16 缩窄并保留原列间距后，牌格与牌宽之差还包含两侧留白。
+  // 仅当牌宽未被抬到 12px 下限时，才能反推出原始列间距。
+  if (layout.cardWidth > 12) {
+    const gap = layout.cellWidth - layout.cardWidth / 0.9
+    expect(gap).toBeGreaterThanOrEqual(2)
+    expect(gap).toBeLessThanOrEqual(10)
+  }
 }
 
 function excluding(...locked: readonly number[]): (index: number) => boolean {
@@ -245,7 +248,7 @@ describe('computeDeckFanLayout balanced tail row', () => {
     expect(droppedFrom25.columns).toBe(22)
     expect(droppedFrom25.rows).toBe(4)
     expectClose(droppedFrom25.cellWidth, 32.5455)
-    expectClose(droppedFrom25.cardWidth, 26.6873)
+    expectClose(droppedFrom25.cardWidth, 24.0185)
     expectClose(droppedFrom25.cardHeight, 42.6996)
     expect(droppedFrom25.rowGap).toBeCloseTo(4.27, 4)
     expect(droppedFrom25.arcDepth).toBeCloseTo(5.124, 4)
@@ -316,7 +319,7 @@ describe('computeDeckFanLayout size bounds and fallback', () => {
       rowGap: 4,
       arcDepth: 3,
     })
-    expect(layout.cardHeight).toBeCloseTo(19.2, 8)
+    expect(layout.cardHeight).toBeCloseTo(64 / 3, 8)
     expect(layout.maxTilt).toBeCloseTo(2.48, 8)
     expect(layout.cellWidth).toBeLessThan(MIN_MOUSE_TARGET)
     expectWithinGeometryBounds(layout)
@@ -329,7 +332,7 @@ describe('computeDeckFanLayout size bounds and fallback', () => {
       columns: 26,
       rows: 3,
       cellWidth: 191.3846153846154,
-      cardWidth: 181.3846153846154,
+      cardWidth: 163.24615384615385,
       cardHeight: 290.2153846153846,
       rowGap: 10,
       arcDepth: 10,
@@ -341,7 +344,7 @@ describe('computeDeckFanLayout size bounds and fallback', () => {
     expect(hugeTouch.columns).toBe(26)
     expect(hugeTouch.rows).toBe(3)
     expect(hugeTouch.cellWidth).toBeCloseTo((100000 - 24) / 26, 8)
-    expect(hugeTouch.cellWidth - hugeTouch.cardWidth).toBeCloseTo(10, 8)
+    expect(hugeTouch.cellWidth - hugeTouch.cardWidth / 0.9).toBeCloseTo(10, 8)
     expect(hugeTouch.cardWidth).toBeGreaterThan(3000)
     expect(hugeTouch.rowGap).toBe(10)
     expect(hugeTouch.arcDepth).toBe(10)

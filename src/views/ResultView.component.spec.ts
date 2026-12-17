@@ -19,7 +19,7 @@ import type { ReadingSession } from '@/domain/tarot'
 /**
  * 结果页用例（00 §8 / §11.6）：
  *
- *   - 完成牌局渲染问题与九区块展示组件；
+ *   - 完成牌局渲染问题与七区块展示组件；
  *   - 两个出口各清局一次并 `replace` 到目标（双击不重复）；
  *   - 清局失败保留牌局并给出各自文案；导航失败给出去处兜底；
  *   - 牌面重试失败只弹降级提示，文字解读不受影响；
@@ -81,7 +81,7 @@ describe('ResultView', () => {
     dismissToast()
   })
 
-  it('完成牌局：问题文本、眉标与九个区块都在', async () => {
+  it('完成牌局：问题文本、眉标与七个区块都在', async () => {
     const session = createCompletedSession()
     const { wrapper } = await mountResultView(session)
 
@@ -90,7 +90,7 @@ describe('ResultView', () => {
     )
     expect(wrapper.get('[data-testid="result-eyebrow"]').text()).toBe('YOUR READING')
     expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-block]')).toHaveLength(9)
+    expect(wrapper.findAll('[data-block]')).toHaveLength(7)
   })
 
   it('「重新开始」清局一次并 replace 到 /question', async () => {

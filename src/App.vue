@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import CelestialBackdrop from '@/components/layout/CelestialBackdrop.vue'
+import PageTransitionOverlay from '@/components/layout/PageTransitionOverlay.vue'
 import Toast from '@/components/ui/Toast.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { useAnimationMode } from '@/features/reading/use-animation-mode'
+import { usePageTransition } from '@/features/reading/use-page-transition'
 
 /**
  * 应用外壳。
@@ -13,8 +15,11 @@ import { useAnimationMode } from '@/features/reading/use-animation-mode'
  * （00 §7 的入口约束）。全局的提示条与确认框在这里挂一次，让四个视图共用同一个实例。
  */
 const route = useRoute()
+const router = useRouter()
 const animationMode = useAnimationMode()
 const isHome = computed(() => route.name === 'home')
+const { state: pageTransition } = usePageTransition(router, () => animationMode.value)
+const isPageTransitioning = computed(() => pageTransition.value.locked)
 </script>
 
 <template>
@@ -23,9 +28,15 @@ const isHome = computed(() => route.name === 'home')
       :animation-mode="animationMode"
       :quiet="!isHome"
     />
-    <main class="app-shell__main">
+    <main
+      class="app-shell__main"
+      :inert="isPageTransitioning"
+      :aria-busy="isPageTransitioning ? 'true' : undefined"
+      data-testid="app-main"
+    >
       <RouterView />
     </main>
+    <PageTransitionOverlay :state="pageTransition" />
     <Toast />
     <ConfirmDialog />
   </div>

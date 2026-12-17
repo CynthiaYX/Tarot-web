@@ -342,18 +342,22 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 }
 
 .oracle-card {
+  --card-offset: 0px;
+  --card-angle: 0deg;
   position: absolute;
   top: rpx(12);
   left: 50%;
   display: block;
-  width: rpx(82);
+  width: rpx(74.25);
   height: rpx(132);
   border-radius: rpx(8);
   box-shadow:
     0 rpx(18) rpx(30) rgba(5, 2, 9, 0.48),
     0 0 0 rpx(1) rgba(221, 180, 111, 0.08);
-  object-fit: contain;
+  object-fit: cover;
+  object-position: center;
   transform-origin: 50% 90%;
+  transform: translateX(calc(-50% + var(--card-offset))) rotate(var(--card-angle));
   transition:
     translate 460ms cubic-bezier(0.2, 0.72, 0.25, 1),
     filter 420ms ease,
@@ -361,16 +365,17 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 }
 
 .card-left {
-  transform: translateX(rpx(-76)) rotate(-13deg);
+  --card-offset: #{rpx(-35)};
+  --card-angle: -13deg;
 }
 
 .card-center {
   z-index: 2;
-  transform: translateX(rpx(-41));
 }
 
 .card-right {
-  transform: translateX(rpx(-6)) rotate(13deg);
+  --card-offset: #{rpx(35)};
+  --card-angle: 13deg;
 }
 
 .center-spark {
@@ -455,21 +460,19 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 
 .variant-compact .oracle-card {
   top: rpx(7);
-  width: rpx(48);
+  width: rpx(43.875);
   height: rpx(78);
   border-radius: rpx(5);
 }
 
 .variant-compact .card-left {
-  transform: translateX(rpx(-44)) rotate(-12deg);
-}
-
-.variant-compact .card-center {
-  transform: translateX(rpx(-24));
+  --card-offset: #{rpx(-20)};
+  --card-angle: -12deg;
 }
 
 .variant-compact .card-right {
-  transform: translateX(rpx(-4)) rotate(12deg);
+  --card-offset: #{rpx(20)};
+  --card-angle: 12deg;
 }
 
 .variant-compact .center-spark {
@@ -630,33 +633,33 @@ const cardBackSrc = BUNDLED_TAROT_ASSET_PATHS.cardBack
 @keyframes card-arrive {
   from {
     opacity: 0.58;
-    transform: translateX(rpx(-41)) translateY(rpx(9)) scale(0.94);
+    transform: translateX(calc(-50% + var(--card-offset))) rotate(var(--card-angle)) translateY(rpx(9)) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateX(rpx(-41));
+    transform: translateX(calc(-50% + var(--card-offset))) rotate(var(--card-angle)) translateY(0px) scale(1);
   }
 }
 
 @keyframes card-deal-left {
   from {
     opacity: 0.18;
-    transform: translateX(rpx(-45)) rotate(-3deg) scale(0.9);
+    transform: translateX(calc(-50% - #{rpx(4)})) rotate(-3deg) scale(0.9);
   }
   to {
     opacity: 1;
-    transform: translateX(rpx(-76)) rotate(-13deg);
+    transform: translateX(calc(-50% + var(--card-offset))) rotate(var(--card-angle)) scale(1);
   }
 }
 
 @keyframes card-deal-right {
   from {
     opacity: 0.18;
-    transform: translateX(rpx(-37)) rotate(3deg) scale(0.9);
+    transform: translateX(calc(-50% + #{rpx(4)})) rotate(3deg) scale(0.9);
   }
   to {
     opacity: 1;
-    transform: translateX(rpx(-6)) rotate(13deg);
+    transform: translateX(calc(-50% + var(--card-offset))) rotate(var(--card-angle)) scale(1);
   }
 }
 

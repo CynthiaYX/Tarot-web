@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CardAssetView from './CardAssetView.vue'
-import { COPY, TAROT_CONTENT_NOTICE } from '@/content/copy'
+import { COPY } from '@/content/copy'
 import {
   BUNDLED_TAROT_ASSET_PATHS,
   type CardAssetState,
@@ -10,11 +10,11 @@ import type { CardId, ReadingResult } from '@/domain/tarot'
 /**
  * 结果页的纯展示组件（00 §8）。
  *
- * 只做三件事：按固定顺序渲染九个区块、把牌面状态交给 `CardAssetView`、
+ * 只做三件事：按固定顺序渲染七个区块、把牌面状态交给 `CardAssetView`、
  * 把用户动作以事件抛给装配层。不读 Store、不做路由、不生成文案 ——
  * 出口语义与降级决策留在 `ResultView`，这样组件测试可以完全脱离牌局状态。
  *
- * 九个区块的顺序是信息架构的一部分（00 §8），每个区块带 `data-block`，
+ * 七个区块的顺序是信息架构的一部分（00 §8），每个区块带 `data-block`，
  * 测试直接按 DOM 顺序断言；第 4/5/6 块（可以尝试 / 不妨留意 / 留给自己的问题）
  * 在列表为空时整块不渲染，连标题都不留。
  */
@@ -202,42 +202,7 @@ function assetFor(cardId: CardId): CardAssetState {
       </section>
     </div>
 
-    <!-- 以下三块走正常文档流，桌面排在两栏之后，手机紧接在解读之后。 -->
-    <section
-      class="result-block result-block--disclaimer"
-      data-block="disclaimer"
-    >
-      <h2 class="section-title">
-        {{ COPY.result.disclaimerTitle }}
-      </h2>
-      <p
-        class="section-copy"
-        data-testid="result-disclaimer"
-      >
-        {{ props.result.disclaimer }}
-      </p>
-    </section>
-
-    <section
-      class="result-block result-block--version"
-      data-block="version"
-    >
-      <p
-        class="version-copy"
-        data-testid="result-version"
-      >
-        {{ props.result.versionMetadata.schemaVersion }} ·
-        {{ props.result.versionMetadata.contentVersion }} ·
-        {{ props.result.versionMetadata.engineVersion }}
-      </p>
-      <p
-        class="content-notice"
-        data-testid="result-content-notice"
-      >
-        {{ TAROT_CONTENT_NOTICE }}
-      </p>
-    </section>
-
+    <!-- 操作按钮走正常文档流，桌面排在两栏之后，手机紧接在解读之后。 -->
     <footer
       class="result-controls"
       data-block="controls"
@@ -264,7 +229,7 @@ function assetFor(cardId: CardId): CardAssetState {
 
 <style scoped lang="scss">
 // 手机：自然流式长页，区块和牌面不依赖 rpx / vw 缩放字号。
-// 桌面横屏：正文卡片在左，综合解读在右；声明、版本与操作按钮在两栏之后。
+// 桌面横屏：正文卡片在左，综合解读在右；操作按钮在两栏之后。
 .reading-result {
   display: flex;
   flex-direction: column;
@@ -342,15 +307,6 @@ function assetFor(cardId: CardId): CardAssetState {
   background: rgba(33, 22, 44, 0.86);
 }
 
-.result-block--disclaimer {
-  background: rgba(96, 74, 117, 0.2);
-}
-
-.result-block--version {
-  padding: 0.75rem 1rem;
-  background: transparent;
-}
-
 .section-title {
   margin: 0;
   color: var(--color-accent);
@@ -386,16 +342,10 @@ function assetFor(cardId: CardId): CardAssetState {
   line-height: 1.5;
 }
 
-// 牌面按自身 5:8 比例居中；宽度只受手机内容宽上限约束。
+// 牌面使用统一 9:16 视口。宽度比旧 5:8 牌面收窄 10%，保持解读页原牌高。
 .card-visual {
-  width: min(11rem, 72%);
+  width: min(9.9rem, 64.8%);
   margin: 0.75rem auto 0;
-}
-
-.card-visual :deep(.card-asset-image) {
-  height: auto;
-  min-height: 0;
-  aspect-ratio: 640 / 1024;
 }
 
 .keyword-list {
@@ -436,21 +386,6 @@ function assetFor(cardId: CardId): CardAssetState {
 
 .section-copy {
   white-space: pre-line;
-}
-
-.version-copy {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.6;
-  word-break: break-all;
-}
-
-.content-notice {
-  margin: 0.25rem 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.6;
 }
 
 .result-controls {
@@ -514,14 +449,12 @@ function assetFor(cardId: CardId): CardAssetState {
     grid-row: 1;
   }
 
-  // 右栏只展示解读正文，不再使用 sticky + 内部滚动，也不再包住声明和按钮。
+  // 右栏只展示解读正文，不再使用 sticky + 内部滚动，也不再包住按钮。
   .reading-result__secondary {
     grid-column: 2;
     grid-row: 1;
   }
 
-  .result-block--disclaimer,
-  .result-block--version,
   .result-controls {
     grid-column: 1 / -1;
   }
@@ -556,10 +489,6 @@ function assetFor(cardId: CardId): CardAssetState {
     padding: 1.25rem;
   }
 
-  .result-block--version {
-    padding: 0.875rem 1.25rem;
-  }
-
   .card-reading {
     padding: 1rem 1.25rem;
   }
@@ -588,11 +517,6 @@ function assetFor(cardId: CardId): CardAssetState {
     font-size: var(--font-size-sm);
   }
 
-  .version-copy,
-  .content-notice {
-    font-size: var(--font-size-sm);
-  }
-
   .result-controls {
     flex-direction: row;
     justify-content: flex-start;
@@ -611,7 +535,7 @@ function assetFor(cardId: CardId): CardAssetState {
 
 // 全高清横屏：问题与结论标题先通栏，三张牌并排在同一行。
 // 每张牌内部改为左图右文，让三张完整牌面、正逆位、关键词与解读同时落在首屏；
-// 下方综合/建议/留意按信息量分栏，反思问题横排，声明与版本收在同一行。
+// 下方综合/建议/留意按信息量分栏，反思问题横排。
 @media (min-width: 1024px) and (orientation: landscape) {
   .reading-result {
     grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -770,30 +694,6 @@ function assetFor(cardId: CardId): CardAssetState {
     position: relative;
     padding-left: 1rem;
     border-left: 1px solid rgba(216, 179, 106, 0.36);
-  }
-
-  .result-block--disclaimer {
-    grid-column: 1 / span 8;
-    padding: 0.875rem 1.125rem;
-  }
-
-  .result-block--version {
-    grid-column: 9 / span 4;
-    align-self: stretch;
-    padding: 0.875rem 1.125rem;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-
-  .result-block--disclaimer .section-title {
-    font-size: var(--font-size-label);
-  }
-
-  .result-block--disclaimer .section-copy,
-  .result-block--version .version-copy,
-  .result-block--version .content-notice {
-    font-size: var(--font-size-xs);
-    line-height: 1.65;
   }
 
   .result-controls {

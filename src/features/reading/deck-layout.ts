@@ -32,8 +32,8 @@ const FALLBACK_LAYOUT: DeckFanLayout = {
   columns: 26,
   rows: 3,
   cellWidth: 48,
-  cardWidth: 40,
-  cardHeight: 66,
+  cardWidth: 36,
+  cardHeight: 64,
   rowGap: 8,
   arcDepth: 8,
   maxTilt: 3.4,
@@ -64,8 +64,9 @@ export function computeDeckFanLayout({
   const rows = Math.ceil(total / columns)
   const cellWidth = usableWidth / columns
   const gap = Math.max(2, Math.min(10, cellWidth * 0.18))
-  const cardWidth = Math.max(12, cellWidth - gap)
-  const cardHeight = cardWidth * 1.6
+  // 9:16 牌身比旧 5:8 牌身窄 10%，高度保持不变，因此不改变牌带行高与弧线空间。
+  const cardWidth = Math.max(12, (cellWidth - gap) * 0.9)
+  const cardHeight = (cardWidth * 16) / 9
   const rowGap = Math.max(4, Math.min(10, cardHeight * 0.1))
 
   return {

@@ -66,4 +66,18 @@ describe('CardAssetView component', () => {
     })
     expect(notRetryable.find('[data-testid="asset-retry"]').exists()).toBe(false)
   })
+
+  it('applies the calibrated framing inside the shared portrait frame', async () => {
+    const { wrapper } = await mountWebComponent(CardAssetView, {
+      props: { ...baseProps, asset: asset('ready') },
+    })
+    const frame = wrapper.get('[data-testid="asset-frame"]')
+    const image = wrapper.get('[data-testid="asset-image"]').element as HTMLElement
+
+    expect(frame.attributes('data-card-id')).toBe('major-04-the-emperor')
+    expect(wrapper.classes()).toContain('orientation-reversed')
+    expect(image.style.getPropertyValue('--card-face-scale')).toBe('1.05109')
+    expect(image.style.getPropertyValue('--card-face-x')).toBe('-0.365%')
+    expect(image.style.getPropertyValue('--card-face-y')).toBe('0.8725%')
+  })
 })

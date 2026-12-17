@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
-import { TAROT_CONTENT_NOTICE, TAROT_DISCLAIMER } from '@/content/tarot'
+import { TAROT_DISCLAIMER } from '@/content/tarot'
 import type { CardReading, ReadingResult } from '@/domain/tarot'
 import type { CardAssetState } from '@/features/reading/view-runtime'
 
 /**
  * 结果页展示组件用例（00 §8）：
  *
- *   - 九个区块按固定顺序渲染；
+ *   - 七个区块按固定顺序渲染；
  *   - 空列表的第 4/5/6 块整块不渲染（连标题都不留）；
  *   - 牌面失败只降级图片，文字解读完整，重试事件带对牌 id；
- *   - 免责声明与内容状态声明逐字渲染；
+ *   - 不再渲染免责声明、内容状态声明与版本号；
  *   - 两个出口各发一次事件。
  */
 function card(overrides: Partial<CardReading> = {}): CardReading {
@@ -91,7 +91,7 @@ function mountResult(
 }
 
 describe('ReadingResultView', () => {
-  it('按固定顺序渲染九个区块', () => {
+  it('按固定顺序渲染七个区块', () => {
     const wrapper = mountResult()
 
     const blocks = wrapper
@@ -105,8 +105,6 @@ describe('ReadingResultView', () => {
       'actions',
       'cautions',
       'reflection',
-      'disclaimer',
-      'version',
       'controls',
     ])
     expect(wrapper.get('.result-title').text()).toBe('先稳住，再选择')
@@ -157,18 +155,17 @@ describe('ReadingResultView', () => {
     expect(image.attributes('src')).toBe('/static/tarot/card-skeleton.svg')
   })
 
-  it('免责声明、内容状态声明与版本号逐字渲染', () => {
+  it('不渲染免责声明、内容状态声明与版本号', () => {
     const wrapper = mountResult()
 
-    expect(wrapper.get('[data-testid="result-disclaimer"]').text()).toBe(
-      TAROT_DISCLAIMER,
-    )
-    expect(wrapper.get('[data-testid="result-content-notice"]').text()).toBe(
-      TAROT_CONTENT_NOTICE,
-    )
-    expect(wrapper.get('[data-testid="result-version"]').text()).toBe(
-      'tarot-schema-v1 · tarot-content-v0.3 · tarot-engine-v2',
-    )
+    expect(wrapper.find('[data-block="disclaimer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-block="version"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="result-disclaimer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="result-content-notice"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="result-version"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('说明')
+    expect(wrapper.text()).not.toContain(TAROT_DISCLAIMER)
+    expect(wrapper.text()).not.toContain('tarot-content-v0.3')
   })
 
   it('「重新开始」「清除本次」各发一次事件', async () => {

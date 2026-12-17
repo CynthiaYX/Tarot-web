@@ -13,7 +13,7 @@ import { COPY } from '@/content/copy'
 import type { CardId } from '@/domain/tarot'
 
 /**
- * 结果页：渲染规则解牌的九个区块，并负责两条出口。
+ * 结果页：渲染规则解牌的七个区块，并负责两条出口。
  *
  * 展示部分在 `ReadingResultView`（纯展示 + 事件），本视图只管：
  *

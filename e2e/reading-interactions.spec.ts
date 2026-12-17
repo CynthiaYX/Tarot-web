@@ -321,13 +321,19 @@ test.describe('切牌：实时预览、确认提交与取消', () => {
     expect(storedAfterTap?.cutIndex).toBeNull()
     expect(storedAfterTap?.deckOrder).toEqual(originalDeckOrder)
 
-    // 横向拖动：按下即预览、拖动过程实时刷新（未松手也不写存储）
+    // 横向拖动：按下只进入待定态；越过分界阈值后才跟随指针实时刷新，未松手不写存储。
     await page.mouse.move(box.x + box.width * 0.3, y)
     await page.mouse.down()
+    await expect(stage).not.toHaveClass(/is-dragging/)
+    const pressState = await readCutPreview(page)
+    expect(pressState.now).toBe(tapped.now)
+    await page.mouse.move(box.x + box.width * 0.34, y, { steps: 2 })
     await expect(stage).toHaveClass(/is-dragging/)
-    await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThanOrEqual(20)
+    await expect
+      .poll(async () => (await readCutPreview(page)).now)
+      .toBeGreaterThanOrEqual(pressState.now + 8)
     const dragStartState = await readCutPreview(page)
-    expect(dragStartState.now).toBeLessThanOrEqual(28)
+    expect(dragStartState.now).toBeLessThanOrEqual(32)
     await expectCutPreview(page, dragStartState.now)
 
     await page.mouse.move(box.x + box.width * 0.6, y, { steps: 4 })
@@ -340,7 +346,7 @@ test.describe('切牌：实时预览、确认提交与取消', () => {
     await page.mouse.move(box.x + box.width * 0.86, y, { steps: 4 })
     await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThanOrEqual(60)
     const releaseState = await readCutPreview(page)
-    expect(releaseState.now).toBeLessThanOrEqual(72)
+    expect(releaseState.now).toBeLessThanOrEqual(77)
     await expectCutPreview(page, releaseState.now)
     expect((await readStoredSession(page))?.cutIndex).toBeNull()
 
@@ -355,9 +361,7 @@ test.describe('切牌：实时预览、确认提交与取消', () => {
     await expect(confirm).toBeEnabled()
 
     // 确认：铺牌 → 选牌；存储 cutIndex 等于预览值，牌序为真实旋转。
-    // 注：confirmCut 同步把 cutConfirmed 置为 true，但父级在同一微任务批次里把 phase 推进到
-    // spreading 并卸载 cut-stage，E2E 无法在 DOM 中观察到 disabled 的确认帧；
-    // 按钮的 disabled 绑定与防重复提交由组件测试覆盖，这里验证真实提交结果。
+    // 全动效下先锁定并收拢两叠牌 240ms，再提交切点并进入 spreading。
     const confirmedCut = releaseState.now
     await confirm.click()
     await waitForReadingPhase(page, '铺牌中')
@@ -413,9 +417,10 @@ test.describe('切牌：实时预览、确认提交与取消', () => {
     await page.mouse.move(box.x + box.width * 0.5, y)
     await page.mouse.down()
     await expect(arena).toBeFocused()
-    await expect(stage).toHaveClass(/is-dragging/)
-    await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThan(30)
+    await expect(stage).not.toHaveClass(/is-dragging/)
+    await expectCutPreview(page, 1)
     await page.mouse.move(box.x + box.width * 0.8, y, { steps: 5 })
+    await expect(stage).toHaveClass(/is-dragging/)
     await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThanOrEqual(55)
     const draggedByEscapeTest = await readCutPreview(page)
     expect(draggedByEscapeTest.now).toBeGreaterThan(1)
@@ -446,8 +451,10 @@ test.describe('切牌：实时预览、确认提交与取消', () => {
     })
     await page.mouse.move(box.x + box.width * 0.45, y)
     await page.mouse.down()
-    await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThan(25)
+    await expect(stage).not.toHaveClass(/is-dragging/)
+    await expectCutPreview(page, 1)
     await page.mouse.move(box.x + box.width * 0.78, y, { steps: 5 })
+    await expect(stage).toHaveClass(/is-dragging/)
     await expect.poll(async () => (await readCutPreview(page)).now).toBeGreaterThanOrEqual(52)
     const draggedByPointerTest = await readCutPreview(page)
     expect(draggedByPointerTest.now).toBeGreaterThan(1)

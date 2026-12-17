@@ -208,7 +208,7 @@ async function expectMobileLayout(page: Page, slug: (typeof PAGES)[number]['slug
     }),
   )
   expect(blocks.map((block) => block.name)).toEqual([
-    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'disclaimer', 'version', 'controls',
+    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'controls',
   ])
   expectTopOrder(blocks)
 
@@ -216,8 +216,8 @@ async function expectMobileLayout(page: Page, slug: (typeof PAGES)[number]['slug
   const visualBox = await boxOf(visual)
   const visualOwner = await boxOf(page.locator('.card-visual').first())
   expect(visualBox.width).toBeGreaterThanOrEqual(140)
-  expect(visualBox.height / visualBox.width).toBeGreaterThan(1.55)
-  expect(visualBox.height / visualBox.width).toBeLessThan(1.65)
+  expect(visualBox.height / visualBox.width).toBeGreaterThan(1.75)
+  expect(visualBox.height / visualBox.width).toBeLessThan(1.8)
   expect(Math.abs((visualBox.x + visualBox.width / 2) - (visualOwner.x + visualOwner.width / 2))).toBeLessThan(2)
   expect(await fontSize(page.locator('.result-title'))).toBeGreaterThanOrEqual(28)
   expect(await fontSize(page.locator('.interpretation').first())).toBeGreaterThanOrEqual(15)
@@ -312,8 +312,8 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
     const visual = visuals[index]!
     const text = interpretations[index]!
     expect(visual.width).toBeGreaterThanOrEqual(90)
-    expect(visual.height / visual.width).toBeGreaterThan(1.55)
-    expect(visual.height / visual.width).toBeLessThan(1.65)
+    expect(visual.height / visual.width).toBeGreaterThan(1.75)
+    expect(visual.height / visual.width).toBeLessThan(1.8)
     expect(text.x).toBeGreaterThan(visual.x + visual.width)
     expect(text.x + text.width).toBeLessThanOrEqual(card.x + card.width)
     expect(text.y).toBeLessThan(card.y + card.height)
@@ -351,25 +351,18 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
     expect(question.y).toBeLessThan(reflection.y + reflection.height)
   }
 
-  // 收尾同一行：声明为主、版本为辅，按钮紧随其后，不再被推到独立长列底部。
-  const disclaimer = await boxOf(page.locator('.reading-result [data-block="disclaimer"]'))
-  const version = await boxOf(page.locator('.reading-result [data-block="version"]'))
+  // 收尾：操作按钮紧随解读之后，不再展示声明与版本区块。
   const controls = await boxOf(page.locator('.reading-result > .result-controls'))
-  expect(version.x).toBeGreaterThan(disclaimer.x + disclaimer.width - 1)
-  expect(Math.abs(version.y - disclaimer.y)).toBeLessThanOrEqual(2)
-  expect(disclaimer.width).toBeGreaterThan(version.width)
-  expect(disclaimer.y).toBeGreaterThanOrEqual(reflection.y + reflection.height - 1)
-  expect(disclaimer.y - (reflection.y + reflection.height)).toBeLessThanOrEqual(40)
-  const footerBottom = Math.max(disclaimer.y + disclaimer.height, version.y + version.height)
-  expect(controls.y).toBeGreaterThanOrEqual(footerBottom - 1)
-  expect(controls.y - footerBottom).toBeLessThanOrEqual(32)
+  expect(controls.y).toBeGreaterThanOrEqual(reflection.y + reflection.height - 1)
+  expect(controls.y - (reflection.y + reflection.height)).toBeLessThanOrEqual(40)
   expect(controls.width).toBeGreaterThanOrEqual(ring.width - 3)
-  expect(await page.locator('.reading-result__secondary [data-block="disclaimer"]').count()).toBe(0)
+  expect(await page.locator('.reading-result [data-block="disclaimer"]').count()).toBe(0)
+  expect(await page.locator('.reading-result [data-block="version"]').count()).toBe(0)
   expect(await page.locator('.reading-result__secondary [data-block="controls"]').count()).toBe(0)
   expect(await page.locator('.reading-result > .result-controls').count()).toBe(1)
 
   expect(await schemaOrder(page)).toEqual([
-    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'disclaimer', 'version', 'controls',
+    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'controls',
   ])
   expect(await fontSize(page.locator('.result-title'))).toBeGreaterThanOrEqual(34)
   expect(await fontSize(page.locator('.reading-result__secondary .section-copy').first())).toBeGreaterThanOrEqual(16)

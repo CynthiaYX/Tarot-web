@@ -50,8 +50,9 @@ test.describe('步骤 9 · 全新开局到结果页', () => {
     for (const positionId of READING_POSITIONS) {
       await expect(page.getByTestId(`result-card-${positionId}`)).toBeVisible()
     }
-    await expect(page.getByTestId('result-disclaimer')).toBeVisible()
-    await expect(page.getByTestId('result-content-notice')).toBeVisible()
+    await expect(page.getByTestId('result-disclaimer')).toHaveCount(0)
+    await expect(page.getByTestId('result-content-notice')).toHaveCount(0)
+    await expect(page.getByTestId('result-version')).toHaveCount(0)
 
     expect(pageErrors).toEqual([])
   })
