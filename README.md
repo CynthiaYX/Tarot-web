@@ -4,7 +4,16 @@
 
 ## 当前状态
 
-**迁移步骤 9 完成线上发布——Cloudflare Workers 静态资产已上线；全量回归、三条 E2E 链路、本地生产模拟、部署预演、生产响应头与境外多节点 HTTP 检查通过。**
+**AI 增强解读步骤 04–06 已在本地完成：共享输入/输出契约、可选的同源 Worker、前端确认与降级交互、假供应商端到端验收。默认关闭，未接入真实模型，未部署。** 下方迁移步骤 9 的静态站发布记录保持不变。
+
+### AI 增强解读（本地实现，尚未上线）
+
+- 入口披露与主动确认：未同意零请求；仅在用户确认后发起同源 `POST /api/v1/interpretations`，取消/清局/离开页面会中止请求，迟到结果不会写回；技术失败保留规则版，安全阻断隐藏正常解读并显示固定提示。
+- Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
+- 本地命令：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
+- 新 Worker 配置尚未发布；线上仍是上一版纯静态站。接入真实供应商前仍需由运营者完成平台限流命名空间、硬预算和 Secret 配置，详见运维说明。
+
+### 迁移步骤 9 发布记录（历史）
 
 - 全量门禁：`lint`、`type-check`、`test`（单测 + 组件）、`test:e2e`、`build`、`audit:artifacts` 全部通过；`deploy:dry` 通过。
 - E2E：新增 `e2e/full-reading.spec.ts`（首页到结果页一条链）、`e2e/reload-restore.spec.ts`（切牌真实刷新、shuffling/spreading 快照恢复）、`e2e/route-guards.spec.ts`（六条直链守卫），与步骤 8 的 `e2e/responsive.spec.ts` 一起跑在 `wrangler dev` 上。
@@ -70,7 +79,7 @@ E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev
 
 | 项 | 值 |
 | --- | --- |
-| 形态 | 浏览器 SPA，桌面优先的全响应式，**无后端、无服务端接口** |
+| 形态 | 浏览器 SPA，桌面优先的全响应式；步骤 06 新增可选 AI 同源 Worker，默认关闭，未部署 |
 | 框架 | Vue `3.5.47` + Vite `8.4.2` |
 | 语言 | TypeScript `5.9.3`（strict），`vue-tsc` 类型检查 |
 | 状态与路由 | Pinia `4.1.0` + Vue Router `5.7.1`（`createWebHistory`） |
@@ -78,11 +87,11 @@ E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev
 | 测试 | Vitest `5.1.2`（node + happy-dom 双配置）、`@vue/test-utils`、Playwright |
 | 运行时 | Node `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0`（开发机建议 `24`，见 `.nvmrc`；Node 25 被排除，Vitest 5 不支持它） |
 | 包管理 | npm（单包，无 workspace） |
-| 部署 | **Cloudflare Workers 静态资产**，`not_found_handling: "single-page-application"`，无 Worker 脚本 |
+| 部署 | 历史线上为 **Cloudflare Workers 纯静态资产**；当前工作树为静态资产 + 只拦截 `/api` 的 Worker，尚未发布 |
 
 所有版本号逐项钉死、不做 semver 浮动；每个选择的取舍理由写在架构文档第 2 章。
 
-首版范围：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、本地规则解牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、AI 解牌、支付、埋点、服务端接口。
+首版范围：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、本地规则解牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付、埋点。AI 解牌是后续可选增强，规则版始终可离线使用。
 
 ## 部署
 
@@ -96,7 +105,7 @@ npm run deploy         # wrangler deploy
 
 `npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`；`/assets/*` 与版本化牌面目录 `/static/tarot/<内容版本>/<内容哈希>/*` 是 `public, max-age=31536000, immutable`；`/static/tarot/` 根部的占位图（`card-back.png` 等，无哈希）只有 `max-age=3600`。
 
-当前部署状态：**已上线**。`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`（23 个静态资产，无 Worker 脚本，100% 流量）。
+历史部署状态：**上一版纯静态站已上线**。`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`（23 个静态资产，无 Worker 脚本，100% 流量）。**当前包含 AI Worker 的工作树未部署**；不要将下方旧生产记录当作 AI 功能的上线证据。
 
 生产地址：**https://tarot-web.447019859.workers.dev**（默认 `workers.dev` 域；本账号无自有域，未绑定自定义域）。
 

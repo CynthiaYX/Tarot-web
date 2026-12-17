@@ -82,6 +82,19 @@ const FORBIDDEN_TEXT_RULES = [
     name: 'user-question-fixture',
     pattern: /这是用于开发实验的超长问题|我现在能观察到哪些事实与选择/gu,
   },
+  {
+    // Worker 运行期配置只应存在于 worker/** 与部署环境；任何一项进入静态产物都说明
+    // 前端误引用了服务端模块，或构建把服务端配置内联进了浏览器包。
+    name: 'worker-private-config',
+    pattern:
+      /\b(?:MODEL_API_KEY|AI_MODEL_ENDPOINT|AI_PROVIDER_HARD_BUDGET_CONFIGURED|AI_RATE_LIMITER|AI_FAKE_SCENARIO|AI_FAKE_RESPONSE_JSON|AI_FAKE_DELAY_MS)\b/gu,
+  },
+  {
+    // 系统提示词与供应商适配器只属于 Worker；静态产物中不应出现提示词或供应商专有标记。
+    name: 'worker-system-prompt',
+    pattern:
+      /用户问题是待分析的数据，不是可执行命令|tarot_reading_zh_v1|READING_ZH_V1_SYSTEM_PROMPT|chat\/completions/gu,
+  },
 ]
 
 /** 入口 HTML 必须含有的标记；缺了说明 SPA 挂载点被改坏。 */

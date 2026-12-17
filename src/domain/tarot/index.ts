@@ -1,4 +1,5 @@
 export * from './errors'
+export * from './enhancement'
 export * from './interpretation'
 export * from './meaning'
 export * from './random'

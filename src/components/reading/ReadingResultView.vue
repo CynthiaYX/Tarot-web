@@ -75,6 +75,9 @@ function assetFor(cardId: CardId): CardAssetState {
         </p>
       </div>
 
+      <!-- 步骤05：AI 增强面板由 ResultView 注入；不参与七个解读区块的计数与顺序。 -->
+      <slot name="enhancement" />
+
       <header
         class="result-heading"
         data-block="heading"
@@ -82,6 +85,13 @@ function assetFor(cardId: CardId): CardAssetState {
         <h1 class="result-title">
           {{ props.result.title }}
         </h1>
+        <p
+          v-if="props.result.source === 'hybrid'"
+          class="result-source-badge"
+          data-testid="result-source-badge"
+        >
+          {{ COPY.ai.badge }}
+        </p>
         <p class="result-summary">
           {{ props.result.summary }}
         </p>
@@ -287,6 +297,19 @@ function assetFor(cardId: CardId): CardAssetState {
   font-size: 1.75rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+.result-source-badge {
+  display: inline-flex;
+  align-items: center;
+  margin: 0.375rem 0 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.6;
 }
 
 .result-summary {

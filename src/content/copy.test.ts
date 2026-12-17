@@ -57,4 +57,76 @@ describe('用户可见固定文案', () => {
       'completed',
     ])
   })
+
+  it('AI 入口固定文案：明确主动确认、只内存保存与两版标签', () => {
+    expect(COPY.ai.entryAction).toBe('结合我的问题深入解读')
+    expect(COPY.ai.confirm).toBe('同意并发送')
+    expect(COPY.ai.dismiss).toBe('取消')
+    expect(COPY.ai.baseLabel).toBe('基础解读')
+    expect(COPY.ai.enhancedLabel).toBe('AI 辅助解读')
+    expect(COPY.ai.badge).toBe('AI 辅助解读')
+    expect(COPY.ai.entryDescription).toContain('未确认前不会发送任何内容')
+    expect(COPY.ai.readyNote).toContain('只保存在当前页面')
+    expect(COPY.ai.readyNote).toContain('刷新或离开后会恢复为基础解读')
+    expect(COPY.ai.retryHint).toContain('手动重试')
+    expect(COPY.ai.retryHint).toContain('新的请求')
+    expect(COPY.ai.retryHint).toContain('费用')
+  })
+
+  it('AI 隐私披露：服务商、问题主题三牌、最小事实、仅内存、可取消但不承诺撤销上游费用', () => {
+    expect(COPY.ai.providerLabel).toBe('实际接收服务商')
+    expect(COPY.ai.questionLabel).toBe('将发送的问题')
+    expect(COPY.ai.categoryLabel).toBe('探索主题')
+    expect(COPY.ai.cardsLabel).toBe('将发送的三张牌')
+    expect(COPY.ai.retentionLabel).toBe('服务商留存说明')
+    expect(COPY.ai.disclosureIntro).toContain('服务商处理')
+    expect(COPY.ai.dataNote).toContain('问题、主题')
+    expect(COPY.ai.dataNote).toContain('三张牌的牌位、牌名和正逆位')
+    expect(COPY.ai.dataNote).toContain('不会发送牌堆顺序、完整牌局快照、设备标识或历史记录')
+    expect(COPY.ai.privacyNote).toContain('姓名、单位或其他可识别信息')
+    expect(COPY.ai.privacyNote).toContain('先取消')
+    expect(COPY.ai.storageNote).toContain('内存')
+    expect(COPY.ai.storageNote).toContain('不会写入本地牌局记录')
+    expect(COPY.ai.storageNote).toContain('刷新或离开页面后会恢复为基础解读')
+    expect(COPY.ai.storageNote).toContain('再次使用需要重新确认')
+    expect(COPY.ai.cancelBoundary).toContain('随时取消正在进行的请求')
+    expect(COPY.ai.cancelBoundary).toContain('不承诺撤销服务商已经产生的处理或费用')
+  })
+
+  it('AI 技术失败文案固定、可理解且都声明基础解读完整保留', () => {
+    expect(Object.keys(COPY.ai.errors)).toEqual([
+      'timeout',
+      'network',
+      'rateLimited',
+      'budget',
+      'disabled',
+      'invalidInput',
+      'version',
+      'tooLarge',
+      'upstream',
+      'invalidResponse',
+      'generic',
+    ])
+    for (const message of Object.values(COPY.ai.errors)) {
+      expect(message.length).toBeGreaterThan(0)
+      expect(message).toContain('基础解读')
+    }
+    expect(COPY.ai.errors.timeout).toContain('超时')
+    expect(COPY.ai.errors.network).toContain('无法连接')
+    expect(COPY.ai.errors.rateLimited).toContain('过于频繁')
+    expect(COPY.ai.errors.invalidResponse).toContain('未通过校验')
+    expect(COPY.ai.errors.invalidResponse).toContain('整份忽略')
+    expect(COPY.ai.errors.invalidInput).toContain('未能接受')
+    expect(COPY.ai.blockedNote).toContain('安全复核')
+    expect(COPY.ai.blockedNote).toContain('重新开始或清除本次')
+  })
+
+  it('AI 文案不包含 HTML 或密钥/模型参数占位，避免被当成富文本或配置回显', () => {
+    const serialized = JSON.stringify(COPY.ai)
+    expect(serialized).not.toMatch(/<\/?[a-z][^>]*>/i)
+    expect(serialized).not.toMatch(/sk-[a-z0-9]/i)
+    expect(serialized).not.toContain('apiKey')
+    expect(serialized).not.toContain('temperature')
+    expect(serialized).not.toContain('maxTokens')
+  })
 })

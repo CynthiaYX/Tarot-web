@@ -1,9 +1,24 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "tarot-web",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-12",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "vars": {
+    "APP_ENV": "production",
+    "AI_ENABLED": "false",
+    "AI_PROVIDER": "chat-completions"
+  },
+  "ratelimits": [
+    {
+      "name": "AI_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 3, "period": 60 }
+    }
+  ]
 }

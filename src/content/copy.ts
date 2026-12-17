@@ -150,6 +150,56 @@ export const COPY = {
       pageOpen: '页面暂时无法打开，请返回首页后重试。',
     },
   },
+  ai: {
+    entryTitle: '结合我的问题深入解读',
+    entryDescription:
+      '除本地规则生成的基础解读外，你还可以选择让 AI 结合你的问题与三张牌生成一份增强解读。未确认前不会发送任何内容。',
+    entryAction: '结合我的问题深入解读',
+    disclosureTitle: '发送前，请确认',
+    disclosureIntro: '确认后，本次请求会通过本站同源接口交给以下服务商处理：',
+    providerLabel: '实际接收服务商',
+    questionLabel: '将发送的问题',
+    categoryLabel: '探索主题',
+    cardsLabel: '将发送的三张牌',
+    dataNote:
+      '只发送上述问题、主题，以及三张牌的牌位、牌名和正逆位；不会发送牌堆顺序、完整牌局快照、设备标识或历史记录。',
+    privacyNote:
+      '如果问题中包含姓名、单位或其他可识别信息，建议先取消并移除后再重新提问。',
+    storageNote:
+      'AI 增强解读只保存在当前页面的内存中，不会写入本地牌局记录；刷新或离开页面后会恢复为基础解读，再次使用需要重新确认。',
+    retentionLabel: '服务商留存说明',
+    cancelBoundary:
+      '你可以随时取消正在进行的请求。取消只表示不再接收本次结果，不承诺撤销服务商已经产生的处理或费用。',
+    confirm: '同意并发送',
+    dismiss: '取消',
+    loading: '正在生成 AI 辅助解读…',
+    loadingHint: '基础解读仍然完整可读，你可以继续阅读，或取消本次请求。',
+    cancelRequest: '取消本次请求',
+    baseLabel: '基础解读',
+    enhancedLabel: 'AI 辅助解读',
+    badge: 'AI 辅助解读',
+    toggleLabel: '切换解读版本',
+    retry: '重新请求 AI 辅助解读',
+    retryHint: '手动重试会发起一次新的请求，可能产生新的费用。',
+    readyNote: 'AI 增强解读只保存在当前页面，刷新或离开后会恢复为基础解读。',
+    errorTitle: 'AI 辅助解读暂时不可用',
+    blockedNote:
+      'AI 安全复核暂停了本次解读，下面是可以优先参考的支持与改写方向。你可以重新开始或清除本次。',
+    errors: {
+      timeout: 'AI 解读请求超时。基础解读完整保留，你可以稍后手动重试。',
+      network: '无法连接 AI 解读服务。基础解读完整保留，请检查网络后重试。',
+      rateLimited: 'AI 解读请求过于频繁，请稍后再试。基础解读完整保留。',
+      budget: 'AI 解读额度暂时受限，请稍后再试。基础解读完整保留。',
+      disabled: 'AI 辅助解读当前未开放或暂不可用。基础解读完整保留。',
+      invalidInput: 'AI 解读服务未能接受这次请求。基础解读完整保留，请重新检查问题后再试。',
+      version: '当前牌局与 AI 解读服务的版本不一致。基础解读完整保留，建议重新开始一次牌局。',
+      tooLarge: '本次请求内容超出限制，未能发送。基础解读完整保留。',
+      upstream: 'AI 解读服务暂时出现问题。基础解读完整保留，你可以稍后手动重试。',
+      invalidResponse:
+        'AI 解读返回的内容未通过校验，已整份忽略。基础解读完整保留，你可以稍后手动重试。',
+      generic: 'AI 辅助解读暂时无法完成。基础解读完整保留，你可以稍后手动重试。',
+    },
+  },
   cardAsset: {
     upright: '正位',
     reversed: '逆位',

@@ -1,11 +1,25 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
+import ReadingEnhancementPanel from '@/components/reading/ReadingEnhancementPanel.vue'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { warnToast, useToast } from '@/components/ui/toast'
+import {
+  createBrowserReadingEnhancer,
+  type ReadingEnhancer,
+} from '@/adapters/ai/interpretation-api'
+import {
+  normalizeEnhancementConfig,
+  readEnhancementConfigFromEnv,
+  type EnhancementEntryConfig,
+} from '@/features/reading/enhancement-config'
+import {
+  useReadingEnhancement,
+  type InterpretationVersion,
+} from '@/features/reading/enhancement-state'
 import { guardResultRoute, READING_ROUTES } from '@/features/reading/routes'
 import { useCardAssets } from '@/features/reading/use-card-assets'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
@@ -33,6 +47,10 @@ import {
  */
 const props = defineProps<{
   assetAdapter?: CardAssetAdapter
+  /** 运行时/测试注入的增强适配器；默认使用固定同源端点，不读取 URL/存储配置。 */
+  enhancer?: ReadingEnhancer
+  /** 运行时/测试注入的公开入口配置；默认读取 VITE_AI_* 构建变量。 */
+  aiConfig?: EnhancementEntryConfig | null
 }>()
 
 const router = useRouter()
@@ -53,6 +71,41 @@ const questionText = computed(() => currentSession.value?.question.text ?? '')
 const questionEvaluation = computed(() => evaluateQuestionText(questionText.value))
 const questionBlocked = computed(() =>
   isQuestionBlocked(questionEvaluation.value.assessment),
+)
+
+const aiEntryConfig = computed<EnhancementEntryConfig | null>(() =>
+  props.aiConfig === undefined
+    ? readEnhancementConfigFromEnv()
+    : normalizeEnhancementConfig(props.aiConfig),
+)
+const aiEntryEnabled = computed(
+  () => aiEntryConfig.value !== null && completedResult.value?.source === 'rules',
+)
+
+/**
+ * 步骤05：增强状态只存在于本组件内存（通过控制器），不写 Pinia 会话或快照。
+ * 刷新只恢复规则版，且初始为 idle，不会自动发送任何请求。
+ */
+const enhancement = useReadingEnhancement({
+  enhancer: props.enhancer ?? createBrowserReadingEnhancer(),
+  getSession: () => readingStore.currentSession,
+})
+const { displayedResult, blockedAssessment: aiBlockedAssessment } = enhancement
+const enhancementState = enhancement.state
+
+const aiSentQuestion = computed(() => questionEvaluation.value.normalizedText)
+const aiCategoryLabel = computed(() => {
+  const category = currentSession.value?.question.category
+  const entry = COPY.question.categories.find((item) => item.value === category)
+  return entry?.label ?? category ?? ''
+})
+const aiDisclosureCards = computed(() =>
+  (completedResult.value?.cards ?? []).map((card) => ({
+    positionId: card.positionId,
+    positionName: card.positionName,
+    cardName: card.cardName,
+    orientation: card.orientation,
+  })),
 )
 
 const resultCardIds = computed<readonly CardId[]>(() =>
@@ -84,6 +137,10 @@ function clearSession(): boolean {
 
 async function leaveTo(destination: string, clearFailedCopy: string): Promise<void> {
   if (busy.value) return
+  // 安全拦截态没有在途请求：先确认清局成功，避免清局失败时把规则版当成绕过路径。
+  const wasSafetyBlocked = aiBlockedAssessment.value !== null
+  // 清局/离开立即中止并清空增强内存状态；迟到响应不得再影响页面。
+  if (!wasSafetyBlocked) enhancement.invalidate()
   busy.value = true
   actionMessage.value = null
   routeMessage.value = null
@@ -93,6 +150,7 @@ async function leaveTo(destination: string, clearFailedCopy: string): Promise<vo
     busy.value = false
     return
   }
+  if (wasSafetyBlocked) enhancement.invalidate()
 
   try {
     await router.replace(destination)
@@ -144,6 +202,38 @@ async function onAssetRetry(cardId: CardId): Promise<void> {
   }
 }
 
+function onAiConfirm(): void {
+  void enhancement.start()
+}
+
+function onAiCancel(): void {
+  enhancement.invalidate()
+}
+
+function onAiRetry(): void {
+  void enhancement.retry()
+}
+
+function onAiVersionChange(version: InterpretationVersion): void {
+  enhancement.setVersion(version)
+}
+
+// 新牌局、清局（sessionId 变化）或基准结果被替换时，旧请求立即失效。
+watch(
+  [() => currentSession.value?.sessionId ?? null, completedResult],
+  () => {
+    enhancement.invalidate()
+  },
+)
+
+onBeforeRouteLeave(() => {
+  enhancement.invalidate()
+})
+
+onBeforeUnmount(() => {
+  enhancement.invalidate()
+})
+
 onMounted(() => {
   if (completedResult.value) return
 
@@ -191,15 +281,70 @@ onMounted(() => {
           </button>
         </div>
       </div>
+      <div
+        v-else-if="aiBlockedAssessment"
+        class="result-view__safety"
+        data-testid="result-ai-blocked"
+      >
+        <QuestionSafetyNotice
+          :assessment="aiBlockedAssessment"
+          data-testid="result-safety-block"
+        />
+        <p
+          class="result-view__message"
+          data-testid="result-ai-blocked-note"
+        >
+          {{ COPY.ai.blockedNote }}
+        </p>
+        <div class="result-view__actions">
+          <button
+            class="result-view__button"
+            type="button"
+            data-testid="result-restart"
+            :disabled="busy"
+            @click="onRestart"
+          >
+            {{ COPY.result.restart }}
+          </button>
+          <button
+            class="result-view__button result-view__button--secondary"
+            type="button"
+            data-testid="result-clear"
+            :disabled="busy"
+            @click="onDismiss"
+          >
+            {{ COPY.result.clear }}
+          </button>
+        </div>
+      </div>
       <ReadingResultView
-        v-else
-        :result="completedResult"
+        v-else-if="displayedResult"
+        :result="displayedResult"
         :assets="assetsByCardId"
         :question="questionText"
         @restart="onRestart"
         @clear="onDismiss"
         @asset-retry="onAssetRetry"
-      />
+      >
+        <template #enhancement>
+          <ReadingEnhancementPanel
+            v-if="aiEntryEnabled"
+            :enabled="aiEntryEnabled"
+            :provider-name="aiEntryConfig?.providerName ?? ''"
+            :provider-retention="aiEntryConfig?.providerRetention ?? ''"
+            :question="aiSentQuestion"
+            :category-label="aiCategoryLabel"
+            :cards="aiDisclosureCards"
+            :state="enhancementState.state"
+            :active-version="enhancementState.activeVersion"
+            :failure-message="enhancementState.failure?.message ?? null"
+            @confirm="onAiConfirm"
+            @cancel="onAiCancel"
+            @retry="onAiRetry"
+            @version-change="onAiVersionChange"
+          />
+        </template>
+      </ReadingResultView>
 
       <p
         v-if="actionMessage"

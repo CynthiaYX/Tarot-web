@@ -1,0 +1,219 @@
+/**
+ * Worker 运行配置：开关、供应商选择、模型端点与费用保护。
+ *
+ * 生产 fail-closed 约定：
+ * - AI_ENABLED 只有严格的字符串 "true" 才开启；默认/未设置 = 关闭。
+ * - fake 只允许 APP_ENV === "test" 且 AI_PROVIDER === "fake"；其他环境选择 fake
+ *   直接视为未配置，绝不回退到真实供应商。
+ * - 真实聊天接口必须同时提供 https 端点、模型 ID、MODEL_API_KEY（仅 Secret）、
+ *   Cloudflare Rate Limiting binding，以及供应商硬预算的显式声明。限流阈值只由
+ *   Wrangler 的 ratelimits binding 配置决定，不接受可被误认为生效的环境变量。
+ *   缺任何一项都不启用，不构造供应商，不调用上游。
+ * - 预算声明 AI_PROVIDER_HARD_BUDGET_CONFIGURED 只是操作者在供应商后台已设置硬预算的
+ *   声明，Worker 无法在本机验证它；实际硬上限必须在供应商侧配置并演练。
+ */
+
+export const MODEL_TIMEOUT_MS = 15_000
+export const MAX_OUTPUT_TOKENS = 1_600
+export const FAKE_MODEL_ID_DEFAULT = 'fake-reading-model'
+
+export interface RateLimiterBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
+export interface AssetsBinding {
+  fetch(request: Request): Promise<Response>
+}
+
+export interface WorkerEnv {
+  readonly APP_ENV?: string
+  readonly AI_ENABLED?: string
+  readonly AI_PROVIDER?: string
+  readonly AI_MODEL_ID?: string
+  readonly AI_MODEL_ENDPOINT?: string
+  readonly MODEL_API_KEY?: string
+  readonly AI_PROVIDER_HARD_BUDGET_CONFIGURED?: string
+  readonly AI_RATE_LIMITER?: RateLimiterBinding
+  readonly AI_FAKE_SCENARIO?: string
+  readonly AI_FAKE_RESPONSE_JSON?: string
+  readonly AI_FAKE_DELAY_MS?: string
+  readonly ASSETS?: AssetsBinding
+}
+
+export const FAKE_SCENARIOS = [
+  'ok',
+  'blocked',
+  'invalid-json',
+  'extra-field',
+  'truncated',
+  'upstream-error',
+  'disconnect',
+  'timeout',
+  'raw',
+] as const
+
+export type FakeScenario = (typeof FAKE_SCENARIOS)[number]
+
+export interface FakeProviderEnv {
+  readonly scenario: FakeScenario
+  readonly responseJson: string
+  readonly delayMs: number
+}
+
+export interface ProtectionConfig {
+  readonly rateLimiter: RateLimiterBinding
+  readonly hardBudgetConfigured: true
+}
+
+export interface FakeRuntimeConfig extends ProtectionConfig {
+  readonly provider: 'fake'
+  readonly appEnv: 'test'
+  readonly modelId: string
+  readonly fake: FakeProviderEnv
+}
+
+export interface ChatRuntimeConfig extends ProtectionConfig {
+  readonly provider: 'chat-completions'
+  readonly appEnv: string
+  readonly modelId: string
+  readonly endpoint: string
+  readonly apiKey: string
+}
+
+export type RuntimeConfig = FakeRuntimeConfig | ChatRuntimeConfig
+
+export type ConfigFailureReason =
+  | 'disabled'
+  | 'provider'
+  | 'fake-not-allowed'
+  | 'fake-scenario'
+  | 'fake-delay'
+  | 'endpoint'
+  | 'model-id'
+  | 'api-key'
+  | 'budget'
+  | 'rate-limiter'
+
+export type ConfigResult =
+  | { readonly ok: true; readonly config: RuntimeConfig }
+  | { readonly ok: false; readonly reason: ConfigFailureReason }
+
+function fail(reason: ConfigFailureReason): ConfigResult {
+  return { ok: false, reason }
+}
+
+function trimmed(value: string | undefined): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isRateLimiterBinding(value: unknown): value is RateLimiterBinding {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { limit?: unknown }).limit === 'function'
+  )
+}
+
+function parseDelay(value: string | undefined): number | null {
+  const raw = trimmed(value)
+  if (raw === '') return 0
+  if (!/^\d+$/u.test(raw)) return null
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 120_000) return null
+  return parsed
+}
+
+function parseEndpoint(value: string): string | null {
+  try {
+    const url = new URL(value)
+    if (
+      url.protocol !== 'https:' ||
+      url.hostname.length === 0 ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.hash !== ''
+    ) {
+      return null
+    }
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
+function readProtections(env: WorkerEnv): ConfigResult | ProtectionConfig {
+  if (env.AI_PROVIDER_HARD_BUDGET_CONFIGURED !== 'true') return fail('budget')
+  const rateLimiter = env.AI_RATE_LIMITER
+  if (!isRateLimiterBinding(rateLimiter)) return fail('rate-limiter')
+  return {
+    rateLimiter,
+    hardBudgetConfigured: true,
+  }
+}
+
+function isConfigFailure(value: ConfigResult | ProtectionConfig): value is ConfigResult {
+  return 'ok' in value
+}
+
+/**
+ * 解析本次请求可用的服务端配置。调用方必须先确认 AI_ENABLED === "true"，
+ * 否则关闭状态不应走到这里（也就不会读取任何密钥或模型字段）。
+ */
+export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
+  if (env.AI_ENABLED !== 'true') return fail('disabled')
+
+  const provider = trimmed(env.AI_PROVIDER)
+
+  if (provider === 'fake') {
+    if (env.APP_ENV !== 'test') return fail('fake-not-allowed')
+    const scenarioRaw = trimmed(env.AI_FAKE_SCENARIO) || 'ok'
+    if (!(FAKE_SCENARIOS as readonly string[]).includes(scenarioRaw)) {
+      return fail('fake-scenario')
+    }
+    const delayMs = parseDelay(env.AI_FAKE_DELAY_MS)
+    if (delayMs === null) return fail('fake-delay')
+    const protections = readProtections(env)
+    if (isConfigFailure(protections)) return protections
+    const requestedModelId = trimmed(env.AI_MODEL_ID)
+    if (requestedModelId.length > 200) return fail('model-id')
+    return {
+      ok: true,
+      config: {
+        provider: 'fake',
+        appEnv: 'test',
+        modelId: requestedModelId || FAKE_MODEL_ID_DEFAULT,
+        fake: {
+          scenario: scenarioRaw as FakeScenario,
+          responseJson: env.AI_FAKE_RESPONSE_JSON ?? '',
+          delayMs,
+        },
+        ...protections,
+      },
+    }
+  }
+
+  if (provider === 'chat-completions') {
+    const endpointRaw = trimmed(env.AI_MODEL_ENDPOINT)
+    const endpoint = endpointRaw === '' ? null : parseEndpoint(endpointRaw)
+    if (endpoint === null) return fail('endpoint')
+    const modelId = trimmed(env.AI_MODEL_ID)
+    if (modelId.length === 0 || modelId.length > 200) return fail('model-id')
+    const apiKey = trimmed(env.MODEL_API_KEY)
+    if (apiKey.length === 0) return fail('api-key')
+    const protections = readProtections(env)
+    if (isConfigFailure(protections)) return protections
+    return {
+      ok: true,
+      config: {
+        provider: 'chat-completions',
+        appEnv: trimmed(env.APP_ENV) || 'production',
+        modelId,
+        endpoint,
+        apiKey,
+        ...protections,
+      },
+    }
+  }
+
+  return fail('provider')
+}

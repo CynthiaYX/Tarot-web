@@ -1,5 +1,7 @@
 # 塔罗自我探索 · Cloudflare 部署定版
 
+> **历史基线说明（2026-12-17）**：本文记录步骤 9 的纯静态 SPA 部署方案及当次线上发布，仍适用于回滚和静态缓存核对；其中「无 `main` / 无 Worker / 无服务端接口」不再描述当前工作树。AI 步骤 06 新增默认关闭的可选 Worker，配置、运行限制、真实供应商接入与上线前待办以 [`worker/README.md`](../worker/README.md) 和 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 为准。当前未部署 AI 版本，未完成真实模型验收。
+
 ## 0. 元信息
 
 | 项 | 值 |

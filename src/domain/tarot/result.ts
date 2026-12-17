@@ -6,15 +6,19 @@ import type {
   SpreadDefinition,
 } from './types'
 import { validateReadingResultFacts } from '../../shared/tarot/reading-facts'
+import { validateSynthesisRelation } from '../../shared/tarot/enhancement-contract'
+import type { ReadingFact } from '../../shared/tarot/reading-facts'
 
 export interface ReadingResultValidationContext {
   readonly spread: SpreadDefinition
-  readonly drawnCards: readonly DrawnCard[]
+  readonly drawnCards?: readonly DrawnCard[]
   readonly schemaVersion: string
   readonly contentVersion: string
   readonly engineVersion: string
   readonly disclaimer?: string
-  readonly expectedSource?: 'rules'
+  readonly expectedSource?: 'rules' | 'hybrid'
+  /** 仅增强路径使用：已校验的最小事实，不接受伪造的牌堆索引。 */
+  readonly facts?: readonly ReadingFact[]
 }
 
 export type ReadingResultValidationReason =
@@ -131,6 +135,7 @@ function validateCardReading(value: unknown): CardReading {
 function validateVersionMetadata(
   value: unknown,
   context: ReadingResultValidationContext,
+  source: 'rules' | 'hybrid',
 ): void {
   if (
     !isRecord(value) ||
@@ -161,19 +166,59 @@ function validateVersionMetadata(
   ) {
     invalid('invalid-version', '解牌结果版本与活动牌局不一致')
   }
+  if (
+    source === 'hybrid' &&
+    (!isNonEmptyString(value.promptVersion) || !isNonEmptyString(value.modelId))
+  ) {
+    invalid('invalid-shape', '增强解读必须带有模型和提示词版本')
+  }
 }
 
 function validateSpreadAndDrawnCards(
   context: ReadingResultValidationContext,
-): void {
+): readonly ReadingFact[] {
   const positionIds = context.spread.positions.map((position) => position.id)
   if (
     context.spread.cardCount !== 3 ||
     context.spread.positions.length !== 3 ||
     new Set(positionIds).size !== 3 ||
-    context.drawnCards.length !== 3
+    (context.drawnCards?.length ?? context.facts?.length) !== 3
   ) {
     invalid('invalid-facts', '解牌结果必须对应完整的三牌阵牌局')
+  }
+
+  if (context.drawnCards === undefined) {
+    if (!Array.isArray(context.facts)) {
+      invalid('invalid-facts', '解牌输入中的抽牌事实无效')
+    }
+    const facts: ReadingFact[] = []
+    const seenCards = new Set<string>()
+    const seenPositions = new Set<string>()
+    for (const fact of context.facts) {
+      if (
+        !isRecord(fact) ||
+        !hasExactKeys(fact, ['positionId', 'cardId', 'orientation']) ||
+        !isNonEmptyString(fact.cardId) ||
+        !ORIENTATIONS.includes(fact.orientation as Orientation) ||
+        !isNonEmptyString(fact.positionId) ||
+        !positionIds.includes(fact.positionId) ||
+        seenCards.has(fact.cardId) ||
+        seenPositions.has(fact.positionId)
+      ) {
+        invalid('invalid-facts', '解牌输入中的抽牌事实无效')
+      }
+      seenCards.add(fact.cardId)
+      seenPositions.add(fact.positionId)
+      facts.push({
+        positionId: fact.positionId,
+        cardId: fact.cardId,
+        orientation: fact.orientation as Orientation,
+      })
+    }
+    if (seenPositions.size !== 3) {
+      invalid('invalid-facts', '解牌输入没有完整覆盖三牌阵牌位')
+    }
+    return facts
   }
 
   const drawnCardIds = new Set<string>()
@@ -210,18 +255,35 @@ function validateSpreadAndDrawnCards(
   if (drawnPositionIds.size !== 3) {
     invalid('invalid-facts', '解牌输入没有完整覆盖三牌阵牌位')
   }
+  return context.drawnCards.map(({ positionId, cardId, orientation }) => ({
+    positionId,
+    cardId,
+    orientation,
+  }))
 }
 
+function validateHybridSynthesis(
+  synthesis: string,
+  spread: SpreadDefinition,
+): void {
+  if (!validateSynthesisRelation(synthesis, spread)) {
+    invalid('invalid-facts', '综合解读必须说明三个牌位之间的联系')
+  }
+}
 export function validateReadingResult(
   value: unknown,
   context: ReadingResultValidationContext,
 ): ReadingResult {
-  validateSpreadAndDrawnCards(context)
+  const facts = validateSpreadAndDrawnCards(context)
+  const expectedSource = context.expectedSource ?? 'rules'
+  if (!['rules', 'hybrid'].includes(expectedSource)) {
+    invalid('invalid-shape', '解牌结果来源无效')
+  }
 
   if (
     !isRecord(value) ||
     !hasExactKeys(value, RESULT_KEYS) ||
-    value.source !== (context.expectedSource ?? 'rules') ||
+    value.source !== expectedSource ||
     !isNonEmptyString(value.title) ||
     !isNonEmptyString(value.summary) ||
     !Array.isArray(value.cards) ||
@@ -236,7 +298,7 @@ export function validateReadingResult(
   validateStringList(value.actions, 'actions', false)
   validateStringList(value.cautions, 'cautions')
   validateStringList(value.reflectionQuestions, 'reflectionQuestions', false)
-  validateVersionMetadata(value.versionMetadata, context)
+  validateVersionMetadata(value.versionMetadata, context, expectedSource)
 
   if (
     context.disclaimer !== undefined &&
@@ -247,9 +309,6 @@ export function validateReadingResult(
 
   const cardReadings = value.cards.map((card) =>
     validateCardReading(card),
-  )
-  const facts = context.drawnCards.map(
-    ({ positionId, cardId, orientation }) => ({ positionId, cardId, orientation }),
   )
   const factValidation = validateReadingResultFacts(
     cardReadings,
@@ -266,6 +325,9 @@ export function validateReadingResult(
   ).length
   if (referencedPositionCount < 2) {
     invalid('invalid-facts', '综合解读必须至少引用两个牌位')
+  }
+  if (expectedSource === 'hybrid') {
+    validateHybridSynthesis(synthesis, context.spread)
   }
 
   return value as unknown as ReadingResult
