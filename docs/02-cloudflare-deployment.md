@@ -2,13 +2,15 @@
 
 > **历史基线说明（2026-12-17）**：本文记录步骤 9 的纯静态 SPA 部署方案及当次线上发布，仍适用于回滚和静态缓存核对；其中「无 `main` / 无 Worker / 无服务端接口」不再描述当前工作树。AI 步骤 06 新增默认关闭的可选 Worker，配置、运行限制、真实供应商接入与上线前待办以 [`worker/README.md`](../worker/README.md) 和 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 为准。当前未部署 AI 版本，未完成真实模型验收。
 
+> **现行部署入口（2026-12-18）**：当前工作树是「静态资产 + 仅 `/api` 优先进入 Worker」。默认 `AI_ENABLED="false"`，此时 API `503 {"code":"DISABLED"}` 且零上游，业务直链仍由静态资产与 SPA 回退处理。发布预检、本地开关/回滚演练、监控与仍阻塞上线的项目统一记录在 [AI 本地运维与验收记录](./04-ai-release-readiness.md)；配置和供应商适配细节见 [`worker/README.md`](../worker/README.md)。**没有执行 `npm run deploy`、没有真实供应商评测、没有上线证据。** 下文的无 `main`、无密钥、无 Worker 表与 §13.3 均按首版历史读取。
+
 ## 0. 元信息
 
 | 项 | 值 |
 | --- | --- |
 | 文档性质 | **定版**。每个配置项都是已做的决定，不是候选。 |
 | 上游 | `docs/01-web-architecture.md`（架构与技术栈）、`docs/00-tarot-business-flow.md`（行为契约） |
-| 部署目标 | Cloudflare **Workers 静态资产（Static Assets）**，纯静态 SPA，无 Worker 脚本 |
+| 部署目标 | 首版：Cloudflare **Workers 静态资产（Static Assets）**，纯静态 SPA，无 Worker 脚本；现行可选 AI Worker 见顶部更新 |
 | 事实核实时间 | 2026-12-12（全部来自 developers.cloudflare.com 官方页面，非记忆） |
 | 适用地区 | 中国大陆访问 Workers 默认域可能不稳定，见 §12 |
 
@@ -490,11 +492,13 @@ X-Frame-Options: DENY
 
 **首版不启用的理由**：`VITE_TAROT_ASSET_BASE_URL` 将来可能指向 R2 自定义域，`img-src` 需要同步调整；过早启用 CSP 只会在接素材时制造一次线上故障。**启用时机 = 牌面资源定稿之后**——牌面已于本版定稿并随站点自托管（`img-src 'self'` 即可覆盖，无需 `https:` 白名单），故 CSP 现在可以随时单独启用；是否启用仍属未决项（§16 第 3 条）。
 
-### 13.3 无密钥、无后端
+### 13.3 无密钥、无后端（首版历史基线）
 
 本项目**没有任何运行时密钥**：无 API token、无数据库、无 session cookie、无第三方分析。`localStorage` 只存一个本地牌局快照，不含任何身份信息。
 
 这条要在 README 里写明——它是「不需要登录体系」的技术依据，也是隐私面最小的证明。
+
+**现行例外（2026-12-18）**：可选 AI Worker 需要服务端 Secret `MODEL_API_KEY`（真实启用时）、模型端点/ID 与限流绑定；密钥只在 Cloudflare Secret，不进入 `VITE_*`、静态构建、日志或响应。未启用时仍不读取模型密钥。用户主动确认的 AI 请求会把业务契约 §2.1 列出的有限事实传给披露的服务商；牌局快照与增强正文仍只在前端本地/内存，详见 [发布预检与回滚记录](./04-ai-release-readiness.md)。
 
 ---
 

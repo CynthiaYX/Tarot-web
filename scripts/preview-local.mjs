@@ -14,6 +14,7 @@
  * - 退出时清理临时目录；Ctrl+C 会转发给子进程。
  */
 import { spawn } from 'node:child_process'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { access, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -49,6 +50,22 @@ if (!/^\d{4,5}$/u.test(port) || Number(port) < 1024 || Number(port) > 65535) {
 }
 const host = '127.0.0.1'
 const url = `http://${host}:${port}`
+const assetsDir =
+  process.env.PREVIEW_ASSETS_DIR === undefined
+    ? join(repoRoot, 'dist')
+    : process.env.PREVIEW_ASSETS_DIR === 'dist-ai-e2e'
+      ? join(repoRoot, 'dist-ai-e2e')
+      : fail('PREVIEW_ASSETS_DIR 只允许 dist-ai-e2e')
+const logFile = process.env.PREVIEW_LOG_FILE
+if (logFile) {
+  const absoluteLog = resolve(logFile)
+  if (!absoluteLog.startsWith(repoRoot + '\\') && !absoluteLog.startsWith(repoRoot + '/')) {
+    fail('PREVIEW_LOG_FILE 必须位于项目目录内')
+  }
+  mkdirSync(dirname(absoluteLog), { recursive: true })
+  // 每个预览实例只记录自己的聚合事件，避免复用端口时读到上一次运行。
+  writeFileSync(absoluteLog, '', 'utf8')
+}
 
 /** @type {Map<string, string>} */
 const vars = new Map()
@@ -92,9 +109,9 @@ if (mode === 'disabled') {
 }
 
 try {
-  await access(join(repoRoot, 'dist', 'index.html'))
+  await access(join(assetsDir, 'index.html'))
 } catch {
-  fail('未找到 dist/index.html；请先运行 npm run build（或使用 npm run preview:ai）')
+  fail(`未找到 ${assetsDir}/index.html；请先运行 npm run build（或使用 npm run preview:ai）`)
 }
 
 const wranglerBin = join(repoRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js')
@@ -116,6 +133,11 @@ const args = [
   port,
   '--ip',
   host,
+  '--assets',
+  assetsDir,
+  // 每次预览使用独立状态；否则上一轮本地限流桶会污染新的测试或手工验证。
+  '--persist-to',
+  join(tempDir, 'state'),
   // 空 env 文件使 wrangler 不读取项目下的 .dev.vars；配置全部来自下方 --var。
   '--env-file',
   emptyEnvFile,
@@ -140,9 +162,21 @@ process.stdout.write(
 const child = spawn(process.execPath, args, {
   cwd: repoRoot,
   env: childEnv,
-  stdio: 'inherit',
+  stdio: ['inherit', 'pipe', 'pipe'],
   windowsHide: false,
 })
+
+function forward(stream, chunk) {
+  stream.write(chunk)
+  if (!logFile) return
+  try {
+    appendFileSync(resolve(logFile), chunk)
+  } catch {
+    // 测试日志写入失败不应改变预览进程行为。
+  }
+}
+child.stdout.on('data', (chunk) => forward(process.stdout, chunk))
+child.stderr.on('data', (chunk) => forward(process.stderr, chunk))
 
 let cleanedUp = false
 async function cleanup() {
@@ -152,6 +186,11 @@ async function cleanup() {
 }
 
 let forwarded = false
+if (typeof process.send === 'function') {
+  process.on('message', (message) => {
+    if (message === 'shutdown' && child.exitCode === null) child.kill()
+  })
+}
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     if (forwarded) return

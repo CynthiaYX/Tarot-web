@@ -8,6 +8,8 @@ const browserChannel = process.env.PLAYWRIGHT_CHANNEL as
 
 export default defineConfig({
   testDir: './e2e',
+  // 真实 Worker + 假供应商的 AI 验收有独立构建、端口和状态，只由 AI 配置收集。
+  testIgnore: ['ai/**'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

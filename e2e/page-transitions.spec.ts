@@ -134,20 +134,52 @@ test.describe('移动视口与减少动态效果', () => {
     await page.goto('/question')
     await page.getByTestId('question-input').fill(QUESTION)
     await delayViewChunk(page, 'ReadingView', 2000)
+    // 进入态的 100ms 淡化可能很快切到 loading；在 DOM 提交的同一观察回调里读取，
+    // 避免先断言 phase 再异步 evaluate 时跨阶段采到 loading 的基础时长。
+    await page.evaluate(() => {
+      type SnapshotWindow = Window & {
+        __transitionEnteringSnapshot?: { duration: string; cardAnimation: string } | null
+      }
+      const target = window as SnapshotWindow
+      target.__transitionEnteringSnapshot = null
+      const observer = new MutationObserver(() => {
+        const node = document.querySelector<HTMLElement>('[data-testid="page-transition"]')
+        const card = node?.querySelector<HTMLElement>('.reading-card')
+        if (
+          !node ||
+          !card ||
+          !node.classList.contains('mode-reduced') ||
+          !node.classList.contains('is-entering')
+        ) {
+          return
+        }
+        target.__transitionEnteringSnapshot = {
+          duration: getComputedStyle(node).transitionDuration,
+          cardAnimation: getComputedStyle(card).animationName,
+        }
+        observer.disconnect()
+      })
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'data-phase'],
+      })
+    })
     await page.getByTestId('question-submit').click()
 
     const overlay = page.getByTestId('page-transition')
     await expect(overlay).toHaveClass(/mode-reduced/)
-    await expect(overlay).toHaveAttribute('data-phase', 'entering')
-    const fade = await overlay.evaluate((node) => {
-      const style = getComputedStyle(node)
-      const card = node.querySelector<HTMLElement>('.reading-card')!
-      return {
-        duration: style.transitionDuration,
-        cardAnimation: getComputedStyle(card).animationName,
+    const fadeHandle = await page.waitForFunction(() => {
+      const target = window as Window & {
+        __transitionEnteringSnapshot?: { duration: string; cardAnimation: string } | null
       }
+      return target.__transitionEnteringSnapshot ?? false
     })
+    const fade = await fadeHandle.jsonValue()
+    await fadeHandle.dispose()
     expect(fade).toEqual({ duration: '0.1s', cardAnimation: 'none' })
+    await expect(overlay).toHaveAttribute('data-phase', /^(entering|loading)$/)
 
     await expect(page.getByTestId('page-transition-hint')).toHaveText('正在准备牌阵…')
     const geometry = await overlay.evaluate((node) => {

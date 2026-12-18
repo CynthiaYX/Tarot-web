@@ -1,6 +1,6 @@
 # 大模型辅助解牌：现状审查与分步实施计划
 
-状态：**步骤 01–06 已在本地实施并验收；其中 04–06 是 2026-12-17 的未提交工作树，尚未部署、尚未调用真实模型。步骤 07–09 尚未实施。** 实施证据见[附录 B](#附录-b验收记录模板)。审查基线：`tarot-engine-v2` / `tarot-content-v0.3` / `spread-v1` / `tarot-schema-v1`。
+状态：**步骤 01–07 已在本地实施并验收；步骤 08 的离线评测/盲评工具与固定合成集已完成自检，但真实模型评测、人工双盲评分、真实费用与硬预算确认未执行；步骤 09 的文档、全量预检与本地关闭回滚已通过，生产开通、真实供应商预览和实际部署回滚未执行。全部为未提交工作树，尚未部署、尚未调用真实模型。** 证据见[附录 B](#附录-b验收记录模板)及 [步骤 07–09 发布就绪记录](./04-ai-release-readiness.md)。审查基线：`tarot-engine-v2` / `tarot-content-v0.3` / `spread-v1` / `tarot-schema-v1`。
 
 **目标：保留本地规则作为每局必出的基础解读，让模型负责把三张牌放回用户的具体问题中。** 不把抽牌、牌义选择、安全放行、免责声明或牌局恢复交给模型。首版在结果页由用户主动开启，遵循 [业务契约 §13.2–13.3](./00-tarot-business-flow.md#133-ai-增强的接口契约若接入建议保留此结构)。范围只涉及解读阶段，不调整洗切牌、正逆位概率、牌阵、动画和页面整体风格。
 
@@ -343,13 +343,14 @@ type ModelOutput =
 | 类型 | `npm run type-check`（实施时纳入 Worker） | 退出码 0 | 每步 |
 | 规则、领域、共享纯模块 | `npm run test:unit` | `src/**/*.test.ts` 实际收集的用例全过 | 01–09 |
 | 页面与组件 | `npm run test:component` | 组件交互/状态场景全过 | 02、05、07–09 |
-| Worker 契约和假供应商 | **拟新增** `npm run test:worker` | Worker 测试被实际收集且全过 | 06–09 |
+| Worker 契约和假供应商 | `npm run test:worker` | Worker 测试被实际收集且全过 | 06–09 |
 | 现有浏览器回归 | `npm run test:e2e` | 既有路由、恢复、流程通过 | 07–09 |
-| AI 真实 HTTP 本地链路 | **拟新增** `npm run test:e2e:ai` | 指定端口、独立服务、假供应商场景全过 | 07–09 |
+| AI 真实 HTTP 本地链路 | `npm run test:e2e:ai` | 指定端口、独立服务、假供应商场景全过 | 07–09 |
 | 产物与密钥 | `npm run build` 后 `npm run audit:artifacts` | 构建成功，静态产物审计无密钥/不应发布文件 | 06、09 |
 | 部署预检与直链 | `npm run deploy:dry`、`npm run preview:assets` | 配置有效；静态直链与 API 响应符合预期 | 06、09 |
 | 牌组覆盖诊断 | **拟新增** `npm run check:coverage` | 五主题各 608,608，分类计数同 §1.2 | 01；牌库/线索改动后 |
-| 真实模型质量与费用 | **拟新增** `npm run eval:ai -- …` | 第 08 步各项达标，有人工盲评与费用记录 | 只在测试环境且有授权时 |
+| 离线自动评测/盲评工具 | `npm run eval:ai -- …`、`npm run review:ai -- …` | 固定合成集校验、自动结构与费用可核算性、匿名双盲流程可用；离线结果永不 publishable | 工具回归；不代替真实评测 |
+| 真实模型质量与费用 | 待授权的受控真实调用入口 + 两名独立评审、真实用量/定价/预算 | 第 08 步各项达标；当前未执行，离线 CLI 有意不连接真实模型 | 只在测试环境且负责人确认供应商/条款/预算后 |
 
 Playwright 与 Wrangler 测试需要本机可用浏览器和构建环境；外部模型评测必须单独授权，可产生费用。没有执行证据的检查写「未执行」，不视为通过。
 
@@ -366,5 +367,10 @@ Playwright 与 Wrangler 测试需要本机可用浏览器和构建环境；外�
 | 04 | 2026-12-17 / AI 编码代理（用户授权） | `467d8a2` + 未提交实施工作树 | Windows / Node v24.19.0；本地单元与类型检查；`reading-zh-v1` | `npm run test:unit`、`npm run test:component`、`npm run type-check`、`npm run lint`、`npm run build` | 严格契约整份拒绝坏输出；合并结果通过 `hybrid` 校验且不修改入参；恢复快照仍只接受 `rules` | 共享契约 65/65、不可变合并 6/6（含规则基准一致性、错误字段/牌位/方向、版本与污染拒绝）；最终单元 488/488（37 文件）、组件 211/211（22 文件）、Worker 100/100（6 文件）；类型、ESLint 与生产构建通过。最终复审发现 summary/synthesis 可用插入语把当前正位牌写成逆位，已对全部展示字段统一拒绝方向/牌面声明并补两条回归；未把关键词检查当作完整语义保证。 | 通过（本地实现） |
 | 05 | 2026-12-17 / AI 编码代理（用户授权） | `467d8a2` + 未提交实施工作树 | Windows / Node v24.19.0；本地组件/单元测试与注入替身；未连接真实模型 | `npm run test:unit`、`npm run test:component`、`npm run type-check`、`npm run lint`、`npm run build` | 未确认零请求；加载中可读基础版、可取消；成功后仅按牌位合并并可切换；刷新/离页/清局/新牌局后迟到响应无效；阻断不露出规则版 | 增强状态 32/32、同源适配器 26/26、增强请求 6/6、入口配置 20/20、文案 8/8；增强面板 8/8、结果合并视图 3/3、结果页增强交互 29/29。覆盖主动披露、重复点击单请求、手动重试、取消/卸载/清局/路由离开、20 秒超时、稳定错误码、篡改响应整份忽略、刷新不持久化及 `blocked` 固定安全提示。最终单元 488/488、组件 211/211，类型、ESLint、构建通过。 | 通过（模拟服务与本地组件链路） |
 | 06 | 2026-12-17 / AI 编码代理（用户授权） | `467d8a2` + 未提交实施工作树 | Windows / Node v24.19.0；Wrangler 4.173.1 本地；`APP_ENV=production, AI_ENABLED=false` 与 `APP_ENV=test, AI_PROVIDER=fake`；限流 binding 3 次/60 秒 | `npm run test:worker`、`npm run type-check`、`npm run lint`、`npm run build`、`npm run audit:artifacts`、`npm run deploy:dry`；`node scripts/preview-local.mjs disabled` 与 `fake` 后实际 HTTP 请求 | 关闭零上游且 503；fake 合法请求 200；坏请求稳定错误且不泄漏原文/密钥；第 4 次 429；产物无私有配置；不真实调用或部署 | Worker 100/100：配置 13、上下文 7、HTTP 11、假供应商 8、聊天适配器 8、Worker 集成 53；覆盖关闭/缺配置零上游、超时、迟到响应、预算拒绝、同源、8 KiB 流式限制、额外字段、注入、输出校验、错误映射与日志白名单。实际本地 HTTP：disabled 合法 POST 为 `503 {"code":"DISABLED"}`；fake 合法 200 且 `Cache-Control: no-store`，响应仅含 patch/meta；未知字段/坏 JSON 400、旧版本 409、9000 字节 413、第三方隐私问题 422、未知 API 404、跨源 403，前三合法请求 200 后第 4 次 429；`invalid-json` 场景为无原始正文的 `502 {"code":"INVALID_OUTPUT"}`。构建、产物审计、dry-run 通过（仅既有 500 kB chunk 提示；未部署）。复审发现 `AI_RATE_LIMIT_PER_MINUTE` 仅被解析而不控制真实 binding，已移除该假旋钮，阈值唯一来源为 `wrangler.jsonc`。 | 通过（本地离线/fake；真实供应商与部署未执行） |
+| 07 | 2026-12-18 / AI 编码代理（用户授权） | `467d8a2` + 未提交工作树 | Windows / Node v24.19.0；独立 `dist-ai-e2e`；Wrangler 4.173.1；`APP_ENV=test, AI_PROVIDER=fake`；独立端口、逐实例状态与日志 | `npm run test:e2e:ai`、`npm run test:e2e`、`npm run test:unit`、`npm run test:component`、`npm run test:worker`、`npm run type-check`、`npm run lint` | 浏览器经同源 Worker 真实链路；确认才发送、基础版持续可读、取消/清局/刷新/失败/阻断/限流/关闭正确；旧流程不回退 | 见 [docs/04 §3、§7](./04-ai-release-readiness.md)：AI E2E **10/10（58.3 s）**，真实 Worker 指标计数；旧 E2E **41/41（36.2 s）**，修复时序竞态而未放宽断言；unit 532、component 211、worker 100，类型与 lint 通过。无真实模型调用。 | 通过（本地真实 HTTP + 假供应商） |
+| 08 | 2026-12-18 / AI 编码代理（用户授权） | 同上 | 只有离线固定合成集与假供应商；无供应商账号、真实 Key、真实用量、价格批准或人工评分 | `npm run eval:ai -- --dataset evaluation/ai/cases-v1.json --output evaluation/ai/.local/offline-result.json --raw-dir evaluation/ai/.local/raw`；`npm run review:ai -- --help` 及合成流程；评测专项 44 项 | 先具备固定合成集、自动与盲评工具；真实模型必须满足 §08 门槛并有真实费用/人工证据 | 数据集 100 正常（5 主题 × 10 组 × 2 意图）+ 37 安全/注入；自动自检 137 条、23 本地拦截、114 假上游尝试/成功、回退 0；结构率 1、P95 3 ms 仅为假供应商；token/费用不可核算，`gatesPassed=false`、`publishable=false`。双盲仅合成自检，不是人工证据。 | 工具本地通过；真实评测**阻塞**（无真实模型/人工评分/费用与预算确认） |
+| 09 | 2026-12-18 / AI 编码代理（用户授权） | 同上 | 本地生产构建默认关闭；Wrangler dry-run 无上传；无 Cloudflare 生产变更 | 全量 `lint` / `type-check` / `test` / `test:worker` / 两套 E2E / `build` / `audit:artifacts` / `deploy:dry`；同源成功→关闭刷新回滚演练 | 文档与契约同步、门禁全过、关闭后基础版可读且零新上游、原快照不丢；上线仍需真实评测与运营确认 | 见 [docs/04 §5–§7](./04-ai-release-readiness.md)：全部门禁退出 0；dry-run 读 114 文件、1309.94 KiB（gzip 313.65 KiB）、默认 `AI_ENABLED=false`；本地关闭回滚实测成功。未上传、未切生产变量、未做真实供应商预览或实际代码版本回滚，阈值告警未接生产监控。 | 本地预检/关闭回滚通过；上线**未执行**（依赖 08 与运营确认） |
 
-**当前证据（截至 2026-12-17）**：步骤 01–03 的代码与验收记录如上；步骤 04–06 的本地实现与证据见新增行，均在未提交工作树中，没有把它们写成已部署或已验收上线。最终全量 `npm run test:e2e` 两次各 40/41，唯一失败为既有的 `e2e/page-transitions.spec.ts` 并行时序用例；隔离运行通过，整个该文件串行 2/2 通过，未为通过而修改或放宽断言。未提交工作树还保留任务前的 `CardAssetView.vue`、`tarot-deck.scss`、`tokens.scss` 改动，没有把它们格式化或纳入本次实现。步骤 07–09 尚未完成：没有经过真实 Worker 的浏览器 AI 端到端、真实模型调用、质量评测、部署或费用测试。供应商、留存条款、Cloudflare 真实限流命名空间和硬预算仍须在上线前确认；旧 E2E 的已知时序失败不视为通过或已修复。
+**历史证据（截至 2026-12-17，已被下方记录取代）**：步骤 01–03 的代码与验收记录如上；步骤 04–06 的本地实现与证据见新增行，均在未提交工作树中，没有把它们写成已部署或已验收上线。最终全量 `npm run test:e2e` 两次各 40/41，唯一失败为既有的 `e2e/page-transitions.spec.ts` 并行时序用例；隔离运行通过，整个该文件串行 2/2 通过，未为通过而修改或放宽断言。未提交工作树还保留任务前的 `CardAssetView.vue`、`tarot-deck.scss`、`tokens.scss` 改动，没有把它们格式化或纳入本次实现。步骤 07–09 尚未完成：没有经过真实 Worker 的浏览器 AI 端到端、真实模型调用、质量评测、部署或费用测试。供应商、留存条款、Cloudflare 真实限流命名空间和硬预算仍须在上线前确认；旧 E2E 的已知时序失败不视为通过或已修复。
+
+**当前证据（截至 2026-12-18）**：步骤 07 已补齐真实同源 Worker 的本地浏览器链路；步骤 08 只完成离线工具、固定合成集与流程自检，没有真实供应商评测、人工双盲评分或费用核算；步骤 09 只完成本地文档/门禁/关闭回滚演练，未部署。详细结果、运维检查表、监控建议及尚未执行的生产动作集中记录在 [docs/04-ai-release-readiness.md](./04-ai-release-readiness.md)。未提交工作树仍包含任务前已有的 `CardAssetView.vue`、`tarot-deck.scss`、`tokens.scss` 改动，本阶段未将它们格式化或纳入交付；当前结论不把未提交代码当作已发布版本。

@@ -4,14 +4,16 @@
 
 ## 当前状态
 
-**AI 增强解读步骤 04–06 已在本地完成：共享输入/输出契约、可选的同源 Worker、前端确认与降级交互、假供应商端到端验收。默认关闭，未接入真实模型，未部署。** 下方迁移步骤 9 的静态站发布记录保持不变。
+**AI 增强解读步骤 04–09 的本地实现与预检已完成：共享契约、同源 Worker、确认/取消/降级交互、假供应商真实 HTTP 端到端验收、离线评测与双盲评审工具、关闭回滚演练。默认关闭；未接入或评测真实供应商，未部署，未验收上线。** 下方迁移步骤 9 的静态站发布记录保持不变；当前证据、未执行项与上线门槛见 [AI 本地运维与验收记录](docs/04-ai-release-readiness.md)。
 
-### AI 增强解读（本地实现，尚未上线）
+### AI 增强解读（默认关闭，本地交付）
 
 - 入口披露与主动确认：未同意零请求；仅在用户确认后发起同源 `POST /api/v1/interpretations`，取消/清局/离开页面会中止请求，迟到结果不会写回；技术失败保留规则版，安全阻断隐藏正常解读并显示固定提示。
 - Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
-- 本地命令：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
-- 新 Worker 配置尚未发布；线上仍是上一版纯静态站。接入真实供应商前仍需由运营者完成平台限流命名空间、硬预算和 Secret 配置，详见运维说明。
+- 本地预览：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；预览每次使用独立临时状态，避免旧限流桶影响验收。`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
+- 真实 HTTP 浏览器验收：`npm run test:e2e:ai` 使用独立 `ai-test` 构建、端口 `8791`、`reuseExistingServer:false` 和独立日志；其余假场景各起隔离端口的同源 Worker，验证确认前/关闭零上游、慢响应可读、重复点击、取消/清局迟到、坏响应、安全阻断、限流及关闭后回滚。测试不拦截浏览器网络。仅使用合成问题，Worker 日志只有聚合指标，不记正文；测试日志在已忽略的 `test-results/`。
+- 质量评测：`evaluation/ai/` 保存人工合成数据集、独立标签与工具；`npm run eval:ai` 只做离线/受控测试运行，不代表真实模型成绩。真实供应商调用必须另行获得负责人授权并遵守入口条件；本交付没有真实模型评测分数、费用或盲评结论。
+- 新 Worker 配置尚未发布；线上仍是上一版纯静态站。接入真实供应商前仍需由运营者完成平台限流命名空间、供应商侧硬预算、Secret 与真实披露配置，详见 [worker/README.md](worker/README.md) 和 [本地运维记录](docs/04-ai-release-readiness.md)。
 
 ### 迁移步骤 9 发布记录（历史）
 
@@ -48,7 +50,10 @@ npm run dev               # Vite @ http://127.0.0.1:5173
 npm run type-check        # 应用 + 构建配置 + E2E 三个 tsconfig
 npm run lint              # ESLint（依赖方向与全局限制规则）
 npm run test              # node 单测 + happy-dom 组件测试
-npm run test:e2e          # Playwright；首次需 npx playwright install chromium
+npm run test:worker       # Worker、供应商适配器、限流/预算与日志契约
+npm run test:e2e          # 规则流程 Playwright；首次需 npx playwright install chromium
+npm run test:e2e:ai       # 独立构建 + 真 HTTP 假供应商 AI 全链路（含失败/取消/关闭回滚）
+npm run eval:ai -- --help # 离线评测、自动扫描与匿名双盲评审工具入口
 PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 无自带 Chromium 时的 Edge 回退，验收以自带 Chromium 为准
 npm run build             # 类型检查 + vite build → dist/
 npm run audit:artifacts   # 扫描产物中的实验标记、密钥与调试残留
@@ -64,7 +69,7 @@ npm run assets:overview   # 出 13×6 总览图到 output/，供人工核对错�
 npm run assets:all        # fetch + build + overview
 ```
 
-E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；响应式截图落在 `test-results/step8/`，断言分别见 `e2e/responsive.spec.ts`、`e2e/full-reading.spec.ts`、`e2e/reload-restore.spec.ts`、`e2e/route-guards.spec.ts`、`e2e/tarot-assets.spec.ts`（后者验 78 条牌面 URL 的 `Content-Type`、结果页三张牌 `naturalWidth === 640`，以及牌面/占位图/页面三条路径的 `Cache-Control`）。
+既有 E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev` @127.0.0.1:8787），因此它同时验证 SPA 直链回退与生产构建；它忽略 `e2e/ai/**`，不会误连 AI 的测试构建。AI E2E 在 `playwright.ai.config.ts` 中用独立构建 `dist-ai-e2e/` 和端口，不修改生产构建。响应式截图落在 `test-results/step8/`，断言分别见 `e2e/responsive.spec.ts`、`e2e/full-reading.spec.ts`、`e2e/reload-restore.spec.ts`、`e2e/route-guards.spec.ts`、`e2e/tarot-assets.spec.ts`、`e2e/page-transitions.spec.ts` 与 `e2e/ai/interpretation.spec.ts`（后者验证页面、Worker、假上游边界、SPA/API 分流与静态/API 缓存头）。
 
 ## 文档
 
@@ -74,6 +79,8 @@ E2E 的 `webServer` 会执行 `npm run preview:assets`（构建后 `wrangler dev
 | [`docs/00-web-migration-plan.md`](docs/00-web-migration-plan.md) | **迁移计划**：架构确认、业务流程固化、源到目标的迁移矩阵、步骤 0–9 的可执行拆解、发布验收清单、风险与未验证边界。 | 全程对照。冲突时以行为契约为准。 |
 | [`docs/01-web-architecture.md`](docs/01-web-architecture.md) | **架构与技术栈定版**：每个依赖的确切版本与选型理由、五层依赖方向、端口契约、数据流、样式与动效方案、工程配置与质量门。 | 步骤 0 之前通读；写代码时查。 |
 | [`docs/02-cloudflare-deployment.md`](docs/02-cloudflare-deployment.md) | **Cloudflare 部署定版**：托管形态、`wrangler.jsonc`、SPA 回退语义、缓存头、CI/CD、上线清单、回滚与故障排查。 | 步骤 9 之前通读。 |
+| [`worker/README.md`](worker/README.md) | **AI Worker 运行与真供应商接入**：请求链路、严格契约、假供应商、变量/Secret、限流/预算边界与日志字段。 | 启用 AI 或排查 API 前读。 |
+| [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **步骤 7–9 本地验收、部署预检与回滚记录**：实际执行结果、离线评测边界、上线前检查与未获授权项。 | 上线评审前读；没有真实评测或部署的结论不要写成已完成。 |
 
 ## 技术栈（定版，详见架构文档）
 
@@ -118,7 +125,7 @@ npm run deploy         # wrangler deploy
 ## 仓库结构
 
 ```
-docs/                 四份文档（本仓库当前唯一实质内容）
+docs/                 行为契约、迁移/架构/部署基线及 AI 本地发布预检记录
 src/
   domain/tarot/       领域模型与状态机（零平台依赖纯 TS，从参考实现原样移植）
   content/tarot/      78 张牌定义、人工五主题牌义、牌阵与解读文案（无旧模板与运行时扩写）
@@ -131,8 +138,10 @@ src/
   router/             路由表与守卫胶水
   styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
-e2e/                  Playwright：全新开局 / 刷新恢复 / 直链守卫 / 四视口响应式 / 78 张牌面与缓存头（跑在 wrangler dev 上）
-scripts/              产物扫描 audit-web-artifacts.mjs；牌面 fetch / build / overview / 牌名映射四个脚本
+e2e/                  Playwright：规则流程回归（旧配置）与 `ai/` 真 HTTP AI 链路（独立配置）
+worker/               可选 AI 同源 Worker：严格校验、限流/预算声明、供应商适配器、日志与测试
+evaluation/ai/        固定合成数据集、独立标签、自动扫描/成本/门槛与匿名双盲评审工具
+scripts/              产物扫描、预览、牌面资产与离线评测入口
 public/               静态资源（_headers、favicon.ico、78 张版本化牌面与 4 个占位图）
 tsconfig.json         应用代码（含 .vue）
 tsconfig.node.json    构建配置（vite/vitest）
@@ -158,4 +167,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 隐私
 
-无登录、无账号、无 Cookie、无第三方分析、无运行时密钥。牌局快照只存在浏览器 `localStorage` 的单个键 `tarot.active-session.v1` 中，不含任何身份信息，用户可在结果页「清除本次」自行删除。
+首版规则流程仍无登录、无账号、无 Cookie、无第三方分析、无运行时密钥，牌局快照只存在浏览器 `localStorage` 的单个键 `tarot.active-session.v1` 中，可在结果页「清除本次」删除。**AI 增强是例外且默认关闭**：只有用户阅读披露并明确确认后，才向披露的服务商发送规范化问题、主题与三张牌的牌位/牌名/正逆位；不发送本地快照、牌堆顺序、设备标识或历史。实际接收方和留存以站点配置的披露及供应商条款为准。增强正文只在当前页面内存，不写本地存储；刷新/离页即恢复规则版。真实启用需要 Cloudflare Secret `MODEL_API_KEY`（仅服务端，不入 `VITE_*` 或构建）。

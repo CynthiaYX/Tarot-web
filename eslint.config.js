@@ -7,8 +7,9 @@ export default tseslint.config(
   {
     // public/** 是原样拷贝目录：放图片、_headers 与（将来的）第三方压缩脚本，
     // 不是本项目源码，不参与 lint。若不排除，第三方 js 会带来数百条 error。
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', '.wrangler/**',
-      'playwright-report/**', 'test-results/**', 'blob-report/**', 'public/**'],
+    ignores: ['dist/**', 'dist-ai-e2e/**', 'coverage/**', 'node_modules/**', '.wrangler/**',
+      'playwright-report/**', 'test-results/**', 'blob-report/**', 'public/**',
+      'evaluation/ai/.local/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

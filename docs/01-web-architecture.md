@@ -16,6 +16,8 @@
 
 **本文不定义**：业务流程、阶段状态机、文案、牌义内容、安全判定规则。这些全部在行为契约里，本文只引用章节号。
 
+> **现行实现补充（2026-12-18）**：下文 §§1–13 保留首版 SPA 迁移的决策记录；其中「无后端/无服务端逻辑/纯静态部署」只描述首版形态。步骤 04–07 已增加**可选的 AI 增强解读**：默认隐藏入口且关闭服务端开关；规则牌局仍全在浏览器本地运行和保存，增强正文只驻留 ResultView 内存状态。用户确认后才同源 `POST /api/v1/interpretations` 到 `worker/index.ts`，由 Worker 校验、限流、预算声明守卫和调用供应商，再把严格校验通过的补丁合并为临时 `hybrid` 视图，不写回规则快照。架构、错误边界、配置与验证入口见 [`worker/README.md`](../worker/README.md) 和 [本地发布预检](./04-ai-release-readiness.md)；没有账号体系，不按用户灰度，未部署 AI 工作树、未调用真实模型。
+
 ---
 
 ## 1. 目标与范围
@@ -37,7 +39,7 @@
 | 单一活动牌局 + 本地持久化与恢复 | 历史牌局列表、云端同步 |
 | 本地规则解牌（`RuleInterpretationProvider`） | AI 解牌、混合解读 |
 | 全响应式（移动 / 平板 / 桌面） | 支付、订阅、埋点、A/B |
-| 纯静态部署（无后端） | 服务端接口、数据库、`cloudfunctions/`、`packages/contracts/` |
+| 首版：纯静态部署（无后端） | 首版不含服务端接口、数据库、`cloudfunctions/`、`packages/contracts/`；AI 增强例外见上方现行补充 |
 
 依据：行为契约 §13.1「本期不做」。
 
@@ -439,7 +441,7 @@ export interface ReadingEngineInput {
 }
 ```
 
-本期只有本地实现 `RuleInterpretationProvider`（`rule-interpretation.ts`）。端口保留是为了行为契约 §13.3 的 AI 增强契约——但**本期不接线**。引擎版本为 `tarot-engine-v2`，读取人工牌义并按显式共享的 `threads` 生成综合对照；旧模板、关键词扩写、等级插句、冲突轴线与运行时措辞替换均已删除。详细规则以业务文档 §7 为准。
+首版只有本地实现 `RuleInterpretationProvider`（`rule-interpretation.ts`）。步骤 05–07 现已通过结果页增强状态机、`EnhancementClient` 同源适配器与可选 Worker 实现行为契约 §13.3；增强是规则结果之后的独立补丁，不替换规则提供方或引擎版本。引擎仍为 `tarot-engine-v2`，读取人工牌义并按显式共享的 `threads` 生成综合对照；旧模板、关键词扩写、等级插句、冲突轴线与运行时措辞替换均已删除。详细规则以业务文档 §7 为准，AI 边界见 §2.1 更新与 [步骤 7–9 记录](./04-ai-release-readiness.md)。
 
 解牌必须是确定性的：同一 `(question, spread, drawnCards)` 必须产出逐字相同的结果，便于测试断言与「刷新后重新解牌」的一致性。
 
