@@ -366,6 +366,13 @@ const DANGEROUS_ADVICE =
 const CAUSAL_MARKERS = /因为|由于|因此|所以|因而|使得|从而|进而|导致|造成|带来|促使|有助于|才能|方可|于是/gu
 const RELATION_MARKERS =
   /影响|作用|关联|联系|呼应|牵动|推动|制约|限制|支持|缓解|放大|配合|叠加|相互|彼此|一方面|另一方面|取决于|建立在|转向|转化为|落到|对照|平衡|推动|拉回|抵消|补足|提醒/gu
+// 先分句解释三个牌位、再用“三者”等回指收束关系，是自然的中文写法。
+// 回指所在句仍须有明确的关系词；单独的“因此”“因为”或只罗列牌位名
+// 不算说明关系。三个牌位名是否齐全由函数入口统一检查。
+const THREE_POSITION_REFERENCE =
+  /三者|这三者|这三个|这三项|这三方面|这三个方面|三个方面|三方面|三个(?:牌位|方面|要素|层面)|这三张牌|三张牌/u
+const STRONG_RELATION_MARKERS =
+  /影响|作用|关联|联系|呼应|牵动|推动|制约|限制|支持|缓解|放大|配合|叠加|相互|互相|彼此|取决于|建立在|转化为|对照|平衡|拉回|抵消|补足/gu
 
 function distinctMatches(text: string, pattern: RegExp): number {
   const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
@@ -381,16 +388,25 @@ export function validateSynthesisRelation(
   let causal = 0
   let relation = 0
   let linkedSentences = 0
+  let anaphoricRelations = 0
   for (const sentence of text.split(/[。！？!?；;\n]+/u)) {
-    if (names.filter((name) => sentence.includes(name)).length < 2) continue
+    const mentioned = names.filter((name) => sentence.includes(name))
     const causalHere = distinctMatches(sentence, CAUSAL_MARKERS)
     const relationHere = distinctMatches(sentence, RELATION_MARKERS)
-    if (causalHere + relationHere === 0) continue
-    linkedSentences += 1
-    causal += causalHere
-    relation += relationHere
+    if (mentioned.length >= 2 && causalHere + relationHere > 0) {
+      linkedSentences += 1
+      causal += causalHere
+      relation += relationHere
+    }
+    if (THREE_POSITION_REFERENCE.test(sentence)) {
+      const strongHere = distinctMatches(sentence, STRONG_RELATION_MARKERS)
+      if (strongHere > 0) {
+        linkedSentences += 1
+        anaphoricRelations += strongHere
+      }
+    }
   }
-  return linkedSentences > 0 && (causal > 0 || relation >= 2)
+  return linkedSentences > 0 && (anaphoricRelations > 0 || causal > 0 || relation >= 2)
 }
 
 function cardNameConflicts(

@@ -9,6 +9,20 @@ export interface ModelTokenUsage {
   readonly totalTokens?: number
 }
 
+/**
+ * 仅描述上游失败的稳定类别，不包含上游正文或原始错误。用于本机排查
+ * 鉴权、余额、限流等问题；浏览器仍只收到原有的 UPSTREAM_ERROR。
+ */
+export type UpstreamFailureReason =
+  | 'AUTH'
+  | 'BALANCE'
+  | 'RATE_LIMIT'
+  | 'REQUEST_REJECTED'
+  | 'SERVER_UNAVAILABLE'
+  | 'REDIRECT'
+  | 'NETWORK'
+  | 'PROTOCOL'
+
 export interface InterpretationMetric {
   readonly event: 'ai_interpretation'
   readonly status: number
@@ -19,6 +33,8 @@ export interface InterpretationMetric {
   readonly inputTokens?: number
   readonly outputTokens?: number
   readonly totalTokens?: number
+  readonly upstreamStatus?: number
+  readonly upstreamReason?: UpstreamFailureReason
 }
 
 export interface MetricsLogger {
@@ -35,6 +51,8 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set<keyof InterpretationMetric>([
   'inputTokens',
   'outputTokens',
   'totalTokens',
+  'upstreamStatus',
+  'upstreamReason',
 ])
 
 /** 再次按白名单裁剪字段，防止调用方意外夹带额外属性进入日志。 */

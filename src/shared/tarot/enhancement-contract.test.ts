@@ -170,6 +170,34 @@ describe('模型输出和响应校验', () => {
       message: '增强正文不应出现正位、逆位或牌面字样',
     })
   })
+
+  it('接受先分句说明三个牌位、再用三者回指关系的综合解读', () => {
+    const output = okOutput({
+      synthesis:
+        '现状显示你愿意通过实践了解方向，但若只凭热情或模糊感受推进，反馈需求容易说不清；阻碍在于把猜测和等待当成准备，可能让沟通延后；建议则要求先厘清边界与优先事项，再用具体问题换取可核对的反馈。三者相互影响：小范围实践提供谈反馈的素材，澄清猜测减少沟通偏差，明确边界让反馈更聚焦。',
+    })
+    expect(validateModelOutput(output, CAREER_REQUEST)).toMatchObject({ ok: true })
+    expect(
+      validateModelOutput(
+        okOutput({ synthesis: '现状、阻碍与建议分别给出线索。三者之间存在联系。' }),
+        CAREER_REQUEST,
+      ),
+    ).toMatchObject({ ok: true })
+    expect(
+      validateModelOutput(
+        okOutput({ synthesis: '现状已经说明。三者相互影响，阻碍与建议仍需观察。' }),
+        CAREER_REQUEST,
+      ),
+    ).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    ['回指句完全没有关系词', '现状、阻碍与建议都已说明。三者都需要留意。'],
+    ['回指句只有因果连接词', '现状、阻碍与建议都已说明。三者因此很重要。'],
+  ])('仍拒绝没有说明三牌关系的综合解读：%s', (_name, synthesis) => {
+    expect(validateModelOutput(okOutput({ synthesis }), CAREER_REQUEST).ok).toBe(false)
+  })
+
   it('按 Unicode 码点计算长度并拒绝空白充数和截断', () => {
     const atLimit = '𠮷'.repeat(100)
     expect(validateModelOutput(okOutput({ summary: atLimit }), CAREER_REQUEST).ok).toBe(true)

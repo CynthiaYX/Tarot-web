@@ -3,6 +3,7 @@ node_modules/
 .npm-cache/
 dist/
 dist-ai-e2e/
+dist-ai-live/
 coverage/
 *.tsbuildinfo
 
@@ -22,6 +23,7 @@ pnpm-debug.log*
 # Cloudflare
 .wrangler/
 .dev.vars
+.dev.vars.live.local
 
 # Playwright
 playwright-report/

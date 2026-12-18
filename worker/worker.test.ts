@@ -35,6 +35,8 @@ const METRIC_KEYS = [
   'inputTokens',
   'outputTokens',
   'totalTokens',
+  'upstreamStatus',
+  'upstreamReason',
 ]
 
 function setup(deps: WorkerDeps = {}) {
@@ -44,6 +46,18 @@ function setup(deps: WorkerDeps = {}) {
     ...deps,
   })
   return { worker, metrics }
+}
+
+function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    APP_ENV: 'test',
+    AI_ENABLED: 'true',
+    AI_PROVIDER: 'deepseek',
+    MODEL_API_KEY: FAKE_API_KEY,
+    AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
+    AI_RATE_LIMITER: createMemoryRateLimiter(1000),
+    ...overrides,
+  }
 }
 
 async function readBody(response: Response): Promise<Record<string, unknown>> {
@@ -1354,5 +1368,135 @@ describe('内部错误与日志健壮性', () => {
       totalTokens: 15,
     })
     expectSafeMetrics(metrics, ['RAW-UPSTREAM-MARKER', FAKE_API_KEY, '我该怎样向主管争取更多反馈'])
+  })
+})
+
+describe('DeepSeek 官方供应商经 Worker 的本地调试链路（全部注入 fetch，不联网）', () => {
+  it('合法 JSON 经严格校验成功：保持 patch/meta 契约，日志只有聚合指标和用量', async () => {
+    const fetchSpy = makeChatFetch(FAKE_OK_CONTENT, {
+      usage: { prompt_tokens: 321, completion_tokens: 123, total_tokens: 444 },
+    })
+    const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+    const response = await worker.fetch(
+      makeJsonRequest(makeValidRequest()),
+      makeDeepSeekEnv(),
+    )
+    expect(response.status).toBe(200)
+    const body = await readBody(response)
+    expect(body.meta).toMatchObject({ modelId: 'deepseek-flash', promptVersion: 'reading-zh-v1' })
+    const expectedPatch = { ...fakeOkPayload() }
+    delete expectedPatch.status
+    expect(body.patch).toEqual(expectedPatch)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.deepseek.com/chat/completions')
+    expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${FAKE_API_KEY}`)
+    const sent = JSON.parse(init.body as string) as {
+      messages: Array<{ role: string; content: string }>
+      response_format: unknown
+      thinking: unknown
+      stream: boolean
+    }
+    expect(sent.response_format).toEqual({ type: 'json_object' })
+    expect(sent.thinking).toEqual({ type: 'disabled' })
+    expect(sent.stream).toBe(false)
+    expect(sent.messages).toHaveLength(2)
+    expect(sent.messages[0]?.content).toContain(READING_ZH_V1_SYSTEM_PROMPT)
+    expect(sent.messages[0]?.content).not.toContain('我该怎样向主管争取更多反馈')
+    expect(sent.messages[1]?.role).toBe('user')
+    expect(sent.messages[1]?.content).toContain('我该怎样向主管争取更多反馈')
+    expect(init.body as string).not.toContain(FAKE_API_KEY)
+    expect(metrics).toEqual([
+      expect.objectContaining({
+        event: 'ai_interpretation',
+        status: 200,
+        modelId: 'deepseek-flash',
+        promptVersion: 'reading-zh-v1',
+        inputTokens: 321,
+        outputTokens: 123,
+        totalTokens: 444,
+      }),
+    ])
+    expectSafeMetrics(metrics, [FAKE_API_KEY, '我该怎样向主管争取更多反馈', '新的摘要'])
+  })
+
+  it('鉴权/余额/上游限流只记录安全分类与状态；浏览器仍收到既有错误，不重试、不泄漏正文', async () => {
+    const cases: Array<[number, string]> = [
+      [401, 'AUTH'],
+      [402, 'BALANCE'],
+      [429, 'RATE_LIMIT'],
+      [503, 'SERVER_UNAVAILABLE'],
+    ]
+    for (const [status, reason] of cases) {
+      const upstreamText = `RAW-UPSTREAM-${FAKE_API_KEY}-我该怎样向主管争取更多反馈`
+      const fetchSpy = makeChatFetch('', {
+        status,
+        rawBody: upstreamText,
+      })
+      const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+      const response = await worker.fetch(makeJsonRequest(), makeDeepSeekEnv())
+      await expectError(response, 502, 'UPSTREAM_ERROR')
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(metrics).toHaveLength(1)
+      expect(metrics[0]).toMatchObject({
+        event: 'ai_interpretation',
+        status: 502,
+        code: 'UPSTREAM_ERROR',
+        modelId: 'deepseek-flash',
+        upstreamStatus: status,
+        upstreamReason: reason,
+      })
+      expectSafeMetrics(metrics, [FAKE_API_KEY, 'RAW-UPSTREAM', '我该怎样向主管争取更多反馈'])
+    }
+  })
+
+  it('模型返回安全阻断：映射 QUESTION_BLOCKED，不伪装成规则或增强成功', async () => {
+    const blocked = JSON.stringify({ status: 'blocked', category: 'future-prediction' })
+    const fetchSpy = makeChatFetch(blocked, {
+      usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+    })
+    const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+    const response = await worker.fetch(makeJsonRequest(), makeDeepSeekEnv())
+    await expectError(response, 422, 'QUESTION_BLOCKED', 'future-prediction')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(metrics[0]).toMatchObject({
+      status: 422,
+      code: 'QUESTION_BLOCKED',
+      inputTokens: 10,
+      outputTokens: 4,
+      totalTokens: 14,
+    })
+    expect(metrics[0]).not.toHaveProperty('upstreamReason')
+  })
+
+  it('Markdown 围栏、额外字段、空白与截断都整份拒绝，不修补不重试', async () => {
+    const ok = JSON.parse(FAKE_OK_CONTENT) as Record<string, unknown>
+    const cases = [
+      `\`\`\`json\n${FAKE_OK_CONTENT}\n\`\`\``,
+      JSON.stringify({ ...ok, source: 'model-guess' }),
+      '',
+      FAKE_OK_CONTENT.slice(0, 90),
+    ]
+    for (const content of cases) {
+      const fetchSpy = makeChatFetch(content)
+      const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+      const response = await worker.fetch(makeJsonRequest(), makeDeepSeekEnv())
+      await expectError(response, 502, 'INVALID_OUTPUT')
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(metrics[0]).toMatchObject({ status: 502, code: 'INVALID_OUTPUT' })
+      expectSafeMetrics(metrics, [FAKE_API_KEY, 'model-guess'])
+    }
+  })
+
+  it('非 test 环境即使配置齐全也拒绝 DeepSeek，零上游调用', async () => {
+    const fetchSpy = makeChatFetch()
+    const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+    const response = await worker.fetch(
+      makeJsonRequest(),
+      makeDeepSeekEnv({ APP_ENV: 'production' }),
+    )
+    await expectError(response, 503, 'NOT_CONFIGURED')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(metrics[0]).toMatchObject({ status: 503, code: 'NOT_CONFIGURED' })
   })
 })

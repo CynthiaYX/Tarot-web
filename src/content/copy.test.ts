@@ -78,7 +78,7 @@ describe('用户可见固定文案', () => {
     expect(COPY.ai.questionLabel).toBe('将发送的问题')
     expect(COPY.ai.categoryLabel).toBe('探索主题')
     expect(COPY.ai.cardsLabel).toBe('将发送的三张牌')
-    expect(COPY.ai.retentionLabel).toBe('服务商留存说明')
+    expect(COPY.ai.retentionLabel).toBe('数据发送说明')
     expect(COPY.ai.disclosureIntro).toContain('服务商处理')
     expect(COPY.ai.dataNote).toContain('问题、主题')
     expect(COPY.ai.dataNote).toContain('三张牌的牌位、牌名和正逆位')

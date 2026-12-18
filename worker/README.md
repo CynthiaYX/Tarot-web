@@ -86,9 +86,9 @@ Content-Type: application/json
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `AI_ENABLED` | 未设置/false | 必须是字符串 `"true"` 才启用；其它任何值均 `503 DISABLED` |
-| `AI_PROVIDER` | — | 生产：`chat-completions`；`fake` 只允许 `APP_ENV=test` |
-| `AI_MODEL_ID` | — | 服务端选择并发送给上游的模型 ID（1–200 字符）；fake 默认 `fake-reading-model` |
-| `AI_MODEL_ENDPOINT` | — | chat-completions 的 HTTPS 端点，不允许内嵌用户名/密码/hash；fake 不读取 |
+| `AI_PROVIDER` | — | 生产：`chat-completions`；`fake` 只允许 `APP_ENV=test`；`deepseek` 是仅 `APP_ENV=test` 的本机调试入口（固定官方端点） |
+| `AI_MODEL_ID` | — | 服务端选择并发送给上游的模型 ID（1–200 字符）；fake 默认 `fake-reading-model`；deepseek 未填时默认 `deepseek-flash`，只允许 `deepseek-flash` / `deepseek-v4-pro` |
+| `AI_MODEL_ENDPOINT` | — | chat-completions 的 HTTPS 端点，不允许内嵌用户名/密码/hash；fake 与 deepseek 不读取 |
 | `MODEL_API_KEY` | — | **仅** Cloudflare Secret（`wrangler secret put MODEL_API_KEY`），只放在 Authorization 头；不进 wrangler vars、`VITE_*`、响应或日志。fake 不读取 |
 | `AI_PROVIDER_HARD_BUDGET_CONFIGURED` | — | 必须是 `"true"`（运营者声明已在供应商侧设置硬预算）。**代码无法核验平台预算是否真实生效，不能把该声明当成已实配** |
 | `AI_RATE_LIMITER` | 绑定 | Cloudflare Rate Limiting binding `{ limit({ key }): Promise<{ success: boolean }> }`；`key` 为 `CF-Connecting-IP`（缺失时 `anonymous`），不写日志 |
@@ -139,11 +139,37 @@ Content-Type: application/json
   `finish_reason === "length"` → `INVALID_OUTPUT`
 - 适配器只解析并返回模型文本与 token 用量，**不在适配器内修补/改写模型输出**
 
+## DeepSeek 官方适配器（仅本机真实调试）
+
+`npm run dev:ai:live` 使用独立启动器；它先要求你填写 `.dev.vars.live.local`，再构建
+公开披露完整的 `dist-ai-live/` 并启动 `APP_ENV=test` / `AI_PROVIDER=deepseek`。详见
+[本地 DeepSeek 调试说明](../docs/05-ai-local-live-debug.md)。生产默认配置与
+`preview:ai` 都不会选择这个适配器。
+
+- `worker/providers/deepseek.ts` 只 POST 固定 `https://api.deepseek.com/chat/completions`；
+  端点不接受环境变量覆写。非 `APP_ENV=test` 或模型不在已知官方白名单时配置失败、
+  零上游调用。
+- 使用 OpenAI 风格 `messages`（固定系统提示词 + 独立 user 白名单 JSON），但输出格式为
+  `response_format: {type:"json_object"}`，并显式 `thinking:{type:"disabled"}`、非流式、
+  无工具、`max_tokens=1600`。由于 JSON Output 要求提示词含 json 与示例，适配器在原系统
+  提示词后追加固定的 `DEEPSEEK_JSON_MODE_GUIDANCE`（含现有 ok/blocked 契约示例），
+  不含任何用户数据；核心 `reading-zh-v1` 规则不变，输出仍由共享契约严格校验。
+- 只解析 `choices[0].message.content` 与 usage；`finish_reason=length` 视为
+  `INVALID_OUTPUT`。不修补代码围栏、空白或额外字段；任何非法输出整份拒绝且不重试。
+- 非 2xx 不读取正文，先取消响应流；只映射为原 `UPSTREAM_ERROR`，并在本机聚合日志附
+  `upstreamStatus` 与安全枚举 `upstreamReason`（`AUTH` / `BALANCE` / `RATE_LIMIT` /
+  `REQUEST_REJECTED` / `SERVER_UNAVAILABLE` / `REDIRECT` / `NETWORK` / `PROTOCOL`）。
+  浏览器仍收到固定通用错误；绝不记录或返回上游正文、密钥、问题或回答，不自动重试。
+- 本机 Key 只在临时 `--env-file` 中交给 Wrangler；命令行只带非密钥 `--var`，构建进程
+  只接收公开 `VITE_AI_*`。启动器扫描产物无 Key 后审计，并脱敏转发子进程输出。
+- 当前实现仅用注入 fetch 的离线测试验证，未代你发起真实 DeepSeek 请求，也未部署。
+
 ## 日志
 
 `InterpretationMetric` 只允许：`event`、`status`、`code`、`durationMs`、`modelId`、
-`promptVersion`、`inputTokens`、`outputTokens`、`totalTokens`。不包含请求/响应正文、
-问题、IP、密钥、完整上游错误或堆栈。日志 sink 抛错会被吞掉，不影响响应。
+`promptVersion`、`inputTokens`、`outputTokens`、`totalTokens`、`upstreamStatus`、
+`upstreamReason`。后两项仅在 DeepSeek 上游失败时给出安全状态码/分类。不包含请求/响应
+正文、问题、IP、密钥、完整上游错误或堆栈。日志 sink 抛错会被吞掉，不影响响应。
 
 ## 假供应商（仅本地/测试）
 
@@ -162,6 +188,7 @@ npm run audit:artifacts      # 静态产物扫描，含 Worker 私有配置/系�
 
 npm run preview:assets       # build 后启动 disabled 模式：production + AI_ENABLED=false
 npm run preview:ai           # build 后启动 test+fake 模式（仅本地，不联网/不用密钥）
+npm run dev:ai:live          # 本人手动真实调试：先完成 .dev.vars.live.local，仅本机，可能计费
 ```
 
 预览脚本 `scripts/preview-local.mjs` 只监听 `127.0.0.1:8787`（可用 `PREVIEW_PORT`），用
@@ -180,5 +207,6 @@ curl -i -X POST http://127.0.0.1:8787/api/v1/interpretations \
   --data-binary @valid-request.json
 ```
 
-本次交付**未部署、未调用任何真实模型 API**；真实供应商行为仅通过注入 fetch 的契约
-测试验证。
+本次交付**未部署、未调用任何真实模型 API**；DeepSeek 官方适配器只通过注入 fetch 的
+契约/Worker 测试验证。真实调用由你在本机页面自行确认后触发；详见
+[本地 DeepSeek 调试说明](../docs/05-ai-local-live-debug.md)。

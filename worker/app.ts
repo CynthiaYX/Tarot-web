@@ -22,7 +22,6 @@ import {
   MAX_OUTPUT_TOKENS,
   MODEL_TIMEOUT_MS,
   resolveRuntimeConfig,
-  type ChatRuntimeConfig,
   type RuntimeConfig,
   type WorkerEnv,
 } from './config'
@@ -49,6 +48,7 @@ import {
   type InterpretationMetric,
   type MetricsLogger,
   type ModelTokenUsage,
+  type UpstreamFailureReason,
 } from './logger'
 import { READING_ZH_V1_SYSTEM_PROMPT } from './prompts'
 import { createModelProvider, type FetchLike } from './providers'
@@ -73,9 +73,11 @@ interface Outcome {
   readonly modelId?: string
   readonly promptVersion?: string
   readonly usage?: ModelTokenUsage
+  readonly upstreamStatus?: number
+  readonly upstreamReason?: UpstreamFailureReason
 }
 
-type ProviderConfig = ChatRuntimeConfig | Extract<RuntimeConfig, { provider: 'fake' }>
+type ProviderConfig = RuntimeConfig
 
 function failure(
   code: WorkerErrorCode,
@@ -85,6 +87,8 @@ function failure(
     readonly modelId?: string
     readonly promptVersion?: string
     readonly usage?: ModelTokenUsage
+    readonly upstreamStatus?: number
+    readonly upstreamReason?: UpstreamFailureReason
   },
 ): Outcome {
   return {
@@ -97,6 +101,8 @@ function failure(
     ...(extra?.modelId !== undefined ? { modelId: extra.modelId } : {}),
     ...(extra?.promptVersion !== undefined ? { promptVersion: extra.promptVersion } : {}),
     ...(extra?.usage !== undefined ? { usage: extra.usage } : {}),
+    ...(extra?.upstreamStatus !== undefined ? { upstreamStatus: extra.upstreamStatus } : {}),
+    ...(extra?.upstreamReason !== undefined ? { upstreamReason: extra.upstreamReason } : {}),
   }
 }
 
@@ -313,7 +319,15 @@ export function createWorker(deps: WorkerDeps = {}) {
     }
 
     if (!result.ok) {
-      return failure(result.error, undefined, modelInfo)
+      return failure(result.error, undefined, {
+        ...modelInfo,
+        ...(result.upstreamStatus !== undefined
+          ? { upstreamStatus: result.upstreamStatus }
+          : {}),
+        ...(result.upstreamReason !== undefined
+          ? { upstreamReason: result.upstreamReason }
+          : {}),
+      })
     }
 
     const usage = result.usage
@@ -392,6 +406,12 @@ export function createWorker(deps: WorkerDeps = {}) {
             : {}),
           ...(outcome.usage?.totalTokens !== undefined
             ? { totalTokens: outcome.usage.totalTokens }
+            : {}),
+          ...(outcome.upstreamStatus !== undefined
+            ? { upstreamStatus: outcome.upstreamStatus }
+            : {}),
+          ...(outcome.upstreamReason !== undefined
+            ? { upstreamReason: outcome.upstreamReason }
             : {}),
         }
         safeLog(logger, metric)

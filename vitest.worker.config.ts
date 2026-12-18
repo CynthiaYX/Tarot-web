@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['worker/**/*.test.ts'],
+    include: ['worker/**/*.test.ts', 'scripts/**/*.test.mjs'],
     restoreMocks: true,
   },
 })

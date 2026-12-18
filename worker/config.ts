@@ -16,6 +16,10 @@
 export const MODEL_TIMEOUT_MS = 15_000
 export const MAX_OUTPUT_TOKENS = 1_600
 export const FAKE_MODEL_ID_DEFAULT = 'fake-reading-model'
+/** 本地真实调试只允许固定官方端点；不从环境变量读取可改写端点。 */
+export const DEEPSEEK_API_ENDPOINT = 'https://api.deepseek.com/chat/completions'
+export const DEEPSEEK_DEFAULT_MODEL = 'deepseek-flash'
+export const DEEPSEEK_MODEL_IDS = ['deepseek-flash', 'deepseek-v4-pro'] as const
 
 export interface RateLimiterBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>
@@ -80,7 +84,15 @@ export interface ChatRuntimeConfig extends ProtectionConfig {
   readonly apiKey: string
 }
 
-export type RuntimeConfig = FakeRuntimeConfig | ChatRuntimeConfig
+export interface DeepSeekRuntimeConfig extends ProtectionConfig {
+  readonly provider: 'deepseek'
+  readonly appEnv: 'test'
+  readonly modelId: string
+  readonly endpoint: typeof DEEPSEEK_API_ENDPOINT
+  readonly apiKey: string
+}
+
+export type RuntimeConfig = FakeRuntimeConfig | ChatRuntimeConfig | DeepSeekRuntimeConfig
 
 export type ConfigFailureReason =
   | 'disabled'
@@ -93,6 +105,8 @@ export type ConfigFailureReason =
   | 'api-key'
   | 'budget'
   | 'rate-limiter'
+  | 'deepseek-not-allowed'
+  | 'deepseek-model'
 
 export type ConfigResult =
   | { readonly ok: true; readonly config: RuntimeConfig }
@@ -209,6 +223,31 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
         appEnv: trimmed(env.APP_ENV) || 'production',
         modelId,
         endpoint,
+        apiKey,
+        ...protections,
+      },
+    }
+  }
+
+  if (provider === 'deepseek') {
+    // 真实模型仅开放给本机显式 test 启动；生产即使误设该值也不会出站。
+    if (env.APP_ENV !== 'test') return fail('deepseek-not-allowed')
+    const requestedModelId = trimmed(env.AI_MODEL_ID)
+    const modelId = requestedModelId === '' ? DEEPSEEK_DEFAULT_MODEL : requestedModelId
+    if (!(DEEPSEEK_MODEL_IDS as readonly string[]).includes(modelId)) {
+      return fail('deepseek-model')
+    }
+    const apiKey = trimmed(env.MODEL_API_KEY)
+    if (apiKey.length === 0) return fail('api-key')
+    const protections = readProtections(env)
+    if (isConfigFailure(protections)) return protections
+    return {
+      ok: true,
+      config: {
+        provider: 'deepseek',
+        appEnv: 'test',
+        modelId,
+        endpoint: DEEPSEEK_API_ENDPOINT,
         apiKey,
         ...protections,
       },

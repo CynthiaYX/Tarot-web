@@ -22,8 +22,8 @@ export const COPY = {
   pageTransition: {
     reading: '正在准备牌阵…',
     result: '正在打开解读…',
-  },
-  home: {
+},
+home: {
     eyebrow: 'SELF-EXPLORATION',
     subtitle: '塔罗辅助下的自我探索与行动启发',
     intro:
@@ -167,7 +167,7 @@ export const COPY = {
       '如果问题中包含姓名、单位或其他可识别信息，建议先取消并移除后再重新提问。',
     storageNote:
       'AI 增强解读只保存在当前页面的内存中，不会写入本地牌局记录；刷新或离开页面后会恢复为基础解读，再次使用需要重新确认。',
-    retentionLabel: '服务商留存说明',
+    retentionLabel: '数据发送说明',
     cancelBoundary:
       '你可以随时取消正在进行的请求。取消只表示不再接收本次结果，不承诺撤销服务商已经产生的处理或费用。',
     confirm: '同意并发送',

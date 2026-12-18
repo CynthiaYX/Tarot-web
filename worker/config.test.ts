@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   FAKE_MODEL_ID_DEFAULT,
   FAKE_SCENARIOS,
+  DEEPSEEK_API_ENDPOINT,
+  DEEPSEEK_DEFAULT_MODEL,
+  DEEPSEEK_MODEL_IDS,
   MAX_OUTPUT_TOKENS,
   MODEL_TIMEOUT_MS,
   resolveRuntimeConfig,
@@ -16,6 +19,18 @@ import {
   makeChatEnv,
   makeFakeEnv,
 } from './testing/fixtures'
+
+function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    APP_ENV: 'test',
+    AI_ENABLED: 'true',
+    AI_PROVIDER: 'deepseek',
+    MODEL_API_KEY: FAKE_API_KEY,
+    AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
+    AI_RATE_LIMITER: createMemoryRateLimiter(1000),
+    ...overrides,
+  }
+}
 
 describe('resolveRuntimeConfig — 功能开关与供应商选择', () => {
   it('AI_ENABLED 只有严格字符串 "true" 才开启', () => {
@@ -211,5 +226,88 @@ describe('resolveRuntimeConfig — 真实聊天供应商', () => {
     expect(result.ok).toBe(true)
     if (!result.ok || result.config.provider !== 'chat-completions') throw new Error('expected chat')
     expect(result.config.appEnv).toBe('production')
+  })
+})
+
+describe('resolveRuntimeConfig — 仅本机 test 的 DeepSeek 官方供应商', () => {
+  it('默认 deepseek-flash，固定官方端点；仅允许已知官方模型', () => {
+    const result = resolveRuntimeConfig(makeDeepSeekEnv())
+    expect(result.ok).toBe(true)
+    if (!result.ok || result.config.provider !== 'deepseek') throw new Error('expected deepseek')
+    expect(result.config).toMatchObject({
+      provider: 'deepseek',
+      appEnv: 'test',
+      modelId: DEEPSEEK_DEFAULT_MODEL,
+      endpoint: DEEPSEEK_API_ENDPOINT,
+      apiKey: FAKE_API_KEY,
+      hardBudgetConfigured: true,
+    })
+    expect(DEEPSEEK_API_ENDPOINT).toBe('https://api.deepseek.com/chat/completions')
+    expect(DEEPSEEK_DEFAULT_MODEL).toBe('deepseek-flash')
+    for (const modelId of DEEPSEEK_MODEL_IDS) {
+      const withModel = resolveRuntimeConfig(makeDeepSeekEnv({ AI_MODEL_ID: modelId }))
+      expect(withModel.ok && withModel.config.modelId).toBe(modelId)
+    }
+  })
+
+  it('固定端点：环境中的 AI_MODEL_ENDPOINT 被忽略，不能指向代理或其它地址', () => {
+    const result = resolveRuntimeConfig(
+      makeDeepSeekEnv({ AI_MODEL_ENDPOINT: 'https://proxy.example/v1/chat/completions' }),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok || result.config.provider !== 'deepseek') throw new Error('expected deepseek')
+    expect(result.config.endpoint).toBe('https://api.deepseek.com/chat/completions')
+  })
+
+  it('非 test 环境拒绝 deepseek，且不读取密钥', () => {
+    for (const appEnv of [undefined, '', 'production', 'staging', 'development', 'TEST']) {
+      const env = makeDeepSeekEnv(appEnv === undefined ? { APP_ENV: undefined } : { APP_ENV: appEnv })
+      Object.defineProperty(env, 'MODEL_API_KEY', {
+        get() {
+          throw new Error('deepseek 在非 test 不应读取密钥')
+        },
+        configurable: true,
+      })
+      expect(resolveRuntimeConfig(env)).toEqual({ ok: false, reason: 'deepseek-not-allowed' })
+    }
+  })
+
+  it('模型未知、缺密钥、缺预算声明、缺限流任一都拒绝', () => {
+    for (const modelId of ['deepseek-chat', 'other', 'gpt-4o', 'deepseek-flash-v2']) {
+      expect(resolveRuntimeConfig(makeDeepSeekEnv({ AI_MODEL_ID: modelId }))).toEqual({
+        ok: false,
+        reason: 'deepseek-model',
+      })
+    }
+    for (const apiKey of [undefined, '', '   ']) {
+      expect(resolveRuntimeConfig(makeDeepSeekEnv({ MODEL_API_KEY: apiKey }))).toEqual({
+        ok: false,
+        reason: 'api-key',
+      })
+    }
+    for (const flag of [undefined, '', 'false', 'TRUE', '1', 'yes']) {
+      expect(
+        resolveRuntimeConfig(makeDeepSeekEnv({ AI_PROVIDER_HARD_BUDGET_CONFIGURED: flag })),
+      ).toEqual({ ok: false, reason: 'budget' })
+    }
+    const withoutBinding = { ...makeDeepSeekEnv() }
+    delete withoutBinding.AI_RATE_LIMITER
+    expect(resolveRuntimeConfig(withoutBinding)).toEqual({
+      ok: false,
+      reason: 'rate-limiter',
+    })
+  })
+
+  it('AI_ENABLED 未严格为 true 时不读取密钥', () => {
+    for (const value of [undefined, '', 'false', 'TRUE', 'true ', '1']) {
+      const env = makeDeepSeekEnv(value === undefined ? { AI_ENABLED: undefined } : { AI_ENABLED: value })
+      Object.defineProperty(env, 'MODEL_API_KEY', {
+        get() {
+          throw new Error('disabled 不应读取密钥')
+        },
+        configurable: true,
+      })
+      expect(resolveRuntimeConfig(env)).toEqual({ ok: false, reason: 'disabled' })
+    }
   })
 })

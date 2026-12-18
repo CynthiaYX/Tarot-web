@@ -1,4 +1,4 @@
-import type { ModelTokenUsage } from '../logger'
+import type { ModelTokenUsage, UpstreamFailureReason } from '../logger'
 
 export interface ModelInvocation {
   /** 服务端选择的静态系统提示词；不得包含任何请求内容。 */
@@ -12,7 +12,13 @@ export type ModelProviderError = 'UPSTREAM_ERROR' | 'TIMEOUT' | 'INVALID_OUTPUT'
 
 export type ModelInvocationResult =
   | { readonly ok: true; readonly content: string; readonly usage?: ModelTokenUsage }
-  | { readonly ok: false; readonly error: ModelProviderError }
+  | {
+      readonly ok: false
+      readonly error: ModelProviderError
+      /** 仅安全枚举与 HTTP 状态码，不携带上游响应正文。 */
+      readonly upstreamReason?: UpstreamFailureReason
+      readonly upstreamStatus?: number
+    }
 
 export interface ModelProvider {
   readonly modelId: string

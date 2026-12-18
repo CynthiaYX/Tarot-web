@@ -26,6 +26,7 @@
     "assets:all": "npm run assets:fetch && npm run assets:build && npm run assets:overview",
     "preview:assets": "npm run build && node scripts/preview-local.mjs disabled",
     "preview:ai": "npm run build && node scripts/preview-local.mjs fake",
+    "dev:ai:live": "node scripts/dev-ai-live.mjs",
     "audit:artifacts": "node scripts/audit-web-artifacts.mjs",
     "deploy": "wrangler deploy",
     "deploy:dry": "wrangler deploy --dry-run --outdir=.wrangler/dry-run"

@@ -1,9 +1,11 @@
 import type { RuntimeConfig } from '../config'
 import { createChatCompletionsProvider } from './chat-completions'
+import { createDeepSeekProvider } from './deepseek'
 import { createFakeProvider } from './fake'
 import type { ModelProvider, ModelProviderDeps } from './types'
 
 export { createChatCompletionsProvider } from './chat-completions'
+export { createDeepSeekProvider } from './deepseek'
 export { FAKE_OK_CONTENT, createFakeProvider } from './fake'
 export type * from './types'
 
@@ -17,6 +19,16 @@ export function createModelProvider(
 ): ModelProvider {
   if (config.provider === 'fake') {
     return createFakeProvider(config.modelId, config.fake)
+  }
+  if (config.provider === 'deepseek') {
+    return createDeepSeekProvider(
+      {
+        endpoint: config.endpoint,
+        modelId: config.modelId,
+        apiKey: config.apiKey,
+      },
+      deps.fetchImpl ?? fetch,
+    )
   }
   return createChatCompletionsProvider(
     {

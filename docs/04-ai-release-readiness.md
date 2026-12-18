@@ -21,12 +21,13 @@
 | --- | --- | --- |
 | `npm run preview:assets` | 生产构建 + Worker 默认关闭配置 | 仅本机 `127.0.0.1:8787`，不部署；`/api` 返回 `503 DISABLED`，零上游 |
 | `npm run preview:ai` | 生产构建 + 本地假供应商 | 仅 `APP_ENV=test`、`AI_PROVIDER=fake`；不读 `.dev.vars`，清除模型/Cloudflare 凭据，不联网 |
+| `npm run dev:ai:live` | 独立公开披露构建 + 本地 DeepSeek 官方 API 调试 | **会真实调用并可能计费**；仅手动执行与手动发送，固定官方端点，配置来自已忽略的 `.dev.vars.live.local`；生产配置不变，不部署。见 [本地 DeepSeek 调试说明](05-ai-local-live-debug.md) |
 | `npm run build:e2e:ai` | 独立 `ai-test` 构建到 `dist-ai-e2e/` | `.env.ai-test` 仅含公开测试披露；不覆盖生产 `dist/` |
 | `npm run test:e2e:ai` | 独立构建 + Playwright 真实 HTTP 链路 | 独立端口/配置 `playwright.ai.config.ts`，`reuseExistingServer:false`，失败不重试；不使用路由拦截代替网络 |
 
 `scripts/preview-local.mjs` 的测试支持只接受已忽略的 `dist-ai-e2e`、仓库内日志文件与 `127.0.0.1` 端口；每次使用临时 `--persist-to` 状态并在退出时清理。该隔离修复了验收时发现的真实问题：Wrangler 本地持久化会让上一轮限流桶污染下一实例，导致独立测试假 429。`PREVIEW_*` 假场景旋钮仅测试脚本白名单，生产 Worker 不接受 HTTP 参数切换场景。
 
-真实模型未配置、未调用。假供应商的 `200`、质量/成本数字或评审占位结果不能作为真实模型证据。
+本记录的真实模型验收仍未执行；DeepSeek 官方适配器仅完成离线契约测试，真实调用由用户按 [操作说明](05-ai-local-live-debug.md) 自行触发。假供应商或注入 fetch 测试的 `200`、质量/成本数字、评审占位结果不能作为真实模型质量或费用证据。
 
 ## 3. 步骤 07：真实 HTTP 本地验收
 
