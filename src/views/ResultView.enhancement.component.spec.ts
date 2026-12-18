@@ -22,16 +22,19 @@ import {
 import { createEnhancementResponse } from '@/features/reading/enhancement-test-fixtures'
 
 class MemoryAiCache implements AiReadingCacheRepository {
+  sessionId?: string
   value: AiReadingCacheValue | null = null
   saves = 0
   loads = 0
 
-  load(): AiReadingCacheValue | null {
+  load(session: ReadingSession): AiReadingCacheValue | null {
     this.loads += 1
+    if (this.sessionId && this.sessionId !== session.sessionId) return null
     return this.value
   }
 
-  save(_session: ReadingSession, value: AiReadingCacheValue): void {
+  save(session: ReadingSession, value: AiReadingCacheValue): void {
+    this.sessionId = session.sessionId
     this.saves += 1
     this.value = value
   }
@@ -90,11 +93,11 @@ function expectRuleResult(wrapper: Awaited<ReturnType<typeof mountResultView>>['
   }
 }
 
-describe('ResultView · 默认 AI 解读', () => {
+describe('ResultView · 逐局 AI 解读', () => {
   beforeEach(() => dismissToast())
 
-  it('未记录 AI 说明的旧牌局零请求，只展示规则版并说明未发送', async () => {
-    const session = createCompletedSession()
+  it.each([undefined, 1] as const)('未勾选或旧牌局（版本 %s）零请求，只展示规则版并说明未发送', async (version) => {
+    const session = version ? { ...createCompletedSession(), aiDisclosureVersion: version } : createCompletedSession()
     const controlled = createControlledEnhancer()
     const { wrapper } = await mountResultView(session, {
       enhancer: controlled.enhancer,
@@ -128,7 +131,7 @@ describe('ResultView · 默认 AI 解读', () => {
     expect(wrapper.text()).toContain(session.result!.summary)
     expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-clear"]').exists()).toBe(true)
-    expect(cache.saves).toBe(0)
+    expect(cache.value).toEqual({ status: 'pending' })
 
     await flushView()
     expect(controlled.enhance).toHaveBeenCalledTimes(1)
@@ -146,7 +149,7 @@ describe('ResultView · 默认 AI 解读', () => {
       expect(rendered.get('.card-asset-name').text()).toBe(card.cardName)
       expect(rendered.findAll('.keyword').map((item) => item.text())).toEqual(card.keywords)
     }
-    expect(cache.saves).toBe(1)
+    expect(cache.saves).toBe(2)
     expect(cache.value?.status).toBe('ready')
     expect(wrapper.find('[data-testid="ai-retry"]').exists()).toBe(false)
   })
@@ -167,7 +170,7 @@ describe('ResultView · 默认 AI 解读', () => {
     expect(wrapper.get('[data-testid="ai-error"]').text()).toContain(COPY.ai.errorTitle)
     expect(wrapper.get('[data-testid="ai-error-message"]').text()).toBe(COPY.ai.errors.network)
     expect(wrapper.text()).not.toContain('secret-provider-body')
-    expect(wrapper.find('button[data-testid="ai-retry"]').exists()).toBe(false)
+    expect(wrapper.get('button[data-testid="ai-retry"]').text()).toBe(COPY.ai.retry)
     expectRuleResult(wrapper, session.result!)
     expect(controlled.enhance).toHaveBeenCalledTimes(1)
   })
@@ -210,7 +213,34 @@ describe('ResultView · 默认 AI 解读', () => {
     expect(refreshed.wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
   })
 
-  it('卸载立即中止在途请求；迟到结果不写缓存也不影响任何视图', async () => {
+  it.each(['pending', 'failed'])('%s 状态刷新不重发；仅显式重试一次，成功后不再出现重试', async (status) => {
+    const cache = new MemoryAiCache()
+    const controlled = createControlledEnhancer()
+    const props = { enhancer: controlled.enhancer, aiConfig: AI_TEST_CONFIG, aiCache: cache }
+    const first = await mountResultView(eligibleSession(), props)
+    if (status === 'failed') {
+      controlled.latest().reject({ code: 'CLIENT_TIMEOUT' })
+      await flushView()
+    }
+    expect(cache.value?.status).toBe(status)
+    first.wrapper.unmount()
+    const { wrapper } = await mountResultView(first.session, props)
+    expect(controlled.enhance).toHaveBeenCalledTimes(1)
+    expectRuleResult(wrapper, first.session!.result!)
+    expect(wrapper.get('[data-testid="ai-error-message"]').text()).toBe(
+      status === 'failed' ? COPY.ai.errors.timeout : COPY.ai.errors.interrupted,
+    )
+    const retry = wrapper.get('[data-testid="ai-retry"]')
+    await Promise.all([retry.trigger('click'), retry.trigger('click')])
+    expect(controlled.enhance).toHaveBeenCalledTimes(2)
+    expect(cache.value?.status).toBe('pending')
+    controlled.latest().resolve(createEnhancementResponse(controlled.latest().request))
+    await flushView()
+    expect(wrapper.find('[data-testid="ai-retry"]').exists()).toBe(false)
+    expect(cache.value?.status).toBe('ready')
+  })
+
+  it('卸载立即中止在途请求；迟到结果不覆盖防重标记', async () => {
     const cache = new MemoryAiCache()
     const controlled = createControlledEnhancer()
     const { wrapper } = await mountResultView(eligibleSession(), {
@@ -223,8 +253,8 @@ describe('ResultView · 默认 AI 解读', () => {
     expect(call.signal.aborted).toBe(true)
     call.resolve(createEnhancementResponse(call.request))
     await flushView()
-    expect(cache.saves).toBe(0)
-    expect(cache.value).toBeNull()
+    expect(cache.saves).toBe(1)
+    expect(cache.value).toEqual({ status: 'pending' })
   })
 
   it('清局会中止请求；清局失败时仍保留规则版与当前状态', async () => {
@@ -306,6 +336,21 @@ describe('ResultView · 默认 AI 解读', () => {
     await flushView()
     expect(mounted.wrapper.get('[data-testid="result-question"]').text()).toBe(secondSession.question.text)
     expect(mounted.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(true)
+  })
+
+  it('关闭配置或旧局仍遵守已缓存的安全阻断，零请求、无重试', async () => {
+    const cache = new MemoryAiCache()
+    cache.value = { status: 'blocked', category: 'crisis' }
+    const controlled = createControlledEnhancer()
+    for (const aiConfig of [null, AI_TEST_CONFIG]) {
+      const session = aiConfig ? createCompletedSession() : eligibleSession()
+      const { wrapper } = await mountResultView(session, { aiConfig, aiCache: cache, enhancer: controlled.enhancer })
+      expect(wrapper.find('[data-testid="result-ai-blocked"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="ai-retry"]').exists()).toBe(false)
+      expect(controlled.enhance).not.toHaveBeenCalled()
+      wrapper.unmount()
+    }
   })
 
   it('配置未启用时零请求，直接展示规则版', async () => {

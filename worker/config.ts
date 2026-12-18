@@ -3,8 +3,8 @@
  *
  * 生产 fail-closed 约定：
  * - AI_ENABLED 只有严格的字符串 "true" 才开启；默认/未设置 = 关闭。
- * - fake 只允许 APP_ENV === "test" 且 AI_PROVIDER === "fake"；其他环境选择 fake
- *   直接视为未配置，绝不回退到真实供应商。
+ * - 生产只允许显式 production + deepseek + deepseek-flash；fake、通用聊天端点和
+ *   DeepSeek 模型默认值/其它白名单模型只允许在 test 使用。绝不回退到其它供应商。
  * - 真实聊天接口必须同时提供 https 端点、模型 ID、MODEL_API_KEY（仅 Secret）、
  *   Cloudflare Rate Limiting binding，以及供应商硬预算的显式声明。限流阈值只由
  *   Wrangler 的 ratelimits binding 配置决定，不接受可被误认为生效的环境变量。
@@ -16,9 +16,10 @@
 export const MODEL_TIMEOUT_MS = 15_000
 export const MAX_OUTPUT_TOKENS = 1_600
 export const FAKE_MODEL_ID_DEFAULT = 'fake-reading-model'
-/** 本地真实调试只允许固定官方端点；不从环境变量读取可改写端点。 */
+/** DeepSeek 只允许固定官方端点；不从环境变量读取可改写端点。 */
 export const DEEPSEEK_API_ENDPOINT = 'https://api.deepseek.com/chat/completions'
-export const DEEPSEEK_DEFAULT_MODEL = 'deepseek-flash'
+export const DEEPSEEK_PRODUCTION_MODEL = 'deepseek-flash'
+export const DEEPSEEK_DEFAULT_MODEL = DEEPSEEK_PRODUCTION_MODEL
 export const DEEPSEEK_MODEL_IDS = ['deepseek-flash', 'deepseek-v4-pro'] as const
 
 export interface RateLimiterBinding {
@@ -78,7 +79,7 @@ export interface FakeRuntimeConfig extends ProtectionConfig {
 
 export interface ChatRuntimeConfig extends ProtectionConfig {
   readonly provider: 'chat-completions'
-  readonly appEnv: string
+  readonly appEnv: 'test'
   readonly modelId: string
   readonly endpoint: string
   readonly apiKey: string
@@ -86,7 +87,7 @@ export interface ChatRuntimeConfig extends ProtectionConfig {
 
 export interface DeepSeekRuntimeConfig extends ProtectionConfig {
   readonly provider: 'deepseek'
-  readonly appEnv: 'test'
+  readonly appEnv: 'test' | 'production'
   readonly modelId: string
   readonly endpoint: typeof DEEPSEEK_API_ENDPOINT
   readonly apiKey: string
@@ -176,7 +177,7 @@ function isConfigFailure(value: ConfigResult | ProtectionConfig): value is Confi
 export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
   if (env.AI_ENABLED !== 'true') return fail('disabled')
 
-  const provider = trimmed(env.AI_PROVIDER)
+  const provider = env.APP_ENV === 'test' ? trimmed(env.AI_PROVIDER) : env.AI_PROVIDER
 
   if (provider === 'fake') {
     if (env.APP_ENV !== 'test') return fail('fake-not-allowed')
@@ -207,6 +208,7 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
   }
 
   if (provider === 'chat-completions') {
+    if (env.APP_ENV !== 'test') return fail('provider')
     const endpointRaw = trimmed(env.AI_MODEL_ENDPOINT)
     const endpoint = endpointRaw === '' ? null : parseEndpoint(endpointRaw)
     if (endpoint === null) return fail('endpoint')
@@ -220,7 +222,7 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
       ok: true,
       config: {
         provider: 'chat-completions',
-        appEnv: trimmed(env.APP_ENV) || 'production',
+        appEnv: 'test',
         modelId,
         endpoint,
         apiKey,
@@ -230,22 +232,28 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
   }
 
   if (provider === 'deepseek') {
-    // 真实模型仅开放给本机显式 test 启动；生产即使误设该值也不会出站。
-    if (env.APP_ENV !== 'test') return fail('deepseek-not-allowed')
-    const requestedModelId = trimmed(env.AI_MODEL_ID)
-    const modelId = requestedModelId === '' ? DEEPSEEK_DEFAULT_MODEL : requestedModelId
-    if (!(DEEPSEEK_MODEL_IDS as readonly string[]).includes(modelId)) {
-      return fail('deepseek-model')
+    const appEnv = env.APP_ENV
+    let modelId: string
+    if (appEnv === 'production') {
+      if (env.AI_MODEL_ID !== DEEPSEEK_PRODUCTION_MODEL) return fail('deepseek-model')
+      modelId = DEEPSEEK_PRODUCTION_MODEL
+    } else if (appEnv === 'test') {
+      modelId = trimmed(env.AI_MODEL_ID) || DEEPSEEK_DEFAULT_MODEL
+      if (!(DEEPSEEK_MODEL_IDS as readonly string[]).includes(modelId)) {
+        return fail('deepseek-model')
+      }
+    } else {
+      return fail('deepseek-not-allowed')
     }
-    const apiKey = trimmed(env.MODEL_API_KEY)
-    if (apiKey.length === 0) return fail('api-key')
     const protections = readProtections(env)
     if (isConfigFailure(protections)) return protections
+    const apiKey = trimmed(env.MODEL_API_KEY)
+    if (apiKey.length === 0) return fail('api-key')
     return {
       ok: true,
       config: {
         provider: 'deepseek',
-        appEnv: 'test',
+        appEnv,
         modelId,
         endpoint: DEEPSEEK_API_ENDPOINT,
         apiKey,

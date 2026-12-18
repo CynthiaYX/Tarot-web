@@ -154,7 +154,7 @@ describe('QuestionView', () => {
     },
   )
 
-  it('discloses the provider before submission and marks a new session as AI-noticed', async () => {
+  it('discloses the provider before submission and records explicit consent only for this session', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
 
@@ -163,17 +163,53 @@ describe('QuestionView', () => {
     expect(notice.text()).toContain(AI_TEST_CONFIG.providerRetention)
     expect(notice.text()).toContain(COPY.ai.sendingFacts)
     expect(notice.text()).toContain(COPY.ai.aiStorageNote)
+    expect(notice.find('a').exists()).toBe(false)
     expect(wrapper.text().indexOf(notice.text())).toBeLessThan(
       wrapper.text().indexOf('开始探索'),
     )
 
+    const consent = notice.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(false)
+    await consent.setValue(true)
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(readingStore.commitSession).toHaveBeenCalledWith(
-      expect.objectContaining({ aiDisclosureVersion: 1 }),
+      expect.objectContaining({ aiDisclosureVersion: 2 }),
     )
+    expect(consent.element.checked).toBe(false)
+  })
+
+  it.each([false, true])('allows a local reading without consent (revoked: %s)', async (revoked) => {
+    const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const consent = wrapper.get('[data-testid="ai-consent"]')
+    if (revoked) {
+      await consent.setValue(true)
+      await consent.setValue(false)
+    }
+    await enterQuestion(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const committed = vi.mocked(useReadingStore(pinia).commitSession).mock.calls[0]?.[0]
+    expect(committed).toBeDefined()
+    expect(committed).not.toHaveProperty('aiDisclosureVersion')
+    expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
+  })
+
+  it('links the DeepSeek policy and clears consent when the provider changes', async () => {
+    const { wrapper } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    await consent.setValue(true)
+    await wrapper.setProps({ aiConfig: { ...AI_TEST_CONFIG, providerName: 'DeepSeek API' } })
+    expect(consent.element.checked).toBe(false)
+    const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
+    expect(notice.text()).toContain('请勿发送敏感信息或未成年人信息')
+    expect(notice.get('a').attributes()).toMatchObject({
+      href: 'https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    })
   })
 
   it('shows no AI disclosure and records no AI marker when the feature is disabled', async () => {

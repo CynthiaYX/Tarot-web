@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useReadingStore } from '@/stores/reading'
 import { validateQuestionDraft } from '@/features/reading/question-form'
@@ -47,6 +47,9 @@ const aiConfig = computed<EnhancementEntryConfig | null>(() =>
     ? readEnhancementConfigFromEnv()
     : normalizeEnhancementConfig(props.aiConfig),
 )
+
+const aiConsent = ref(false)
+watch(aiConfig, () => { aiConsent.value = false })
 
 const availableCategories = getAvailableQuestionCategories(
   TAROT_CARD_DEFINITIONS,
@@ -105,7 +108,7 @@ async function submit(): Promise<void> {
     const nextSession = createSessionFromQuestion({
       category: validation.category,
       text: validation.normalizedText,
-    }, aiConfig.value
+    }, aiConfig.value && aiConsent.value
       ? { aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
       : {})
     if (readingStore.hasActiveSession) {
@@ -114,6 +117,8 @@ async function submit(): Promise<void> {
       readingStore.commitSession(nextSession)
     }
 
+    // 即使跳转失败，重新提交也会新建一局，不能沿用上次授权。
+    aiConsent.value = false
     try {
       const failure = await router.replace(READING_ROUTES.session)
       if (failure) showNavigationError()
@@ -174,6 +179,8 @@ async function submit(): Promise<void> {
         #ai-notice
       >
         <AiDisclosureNotice
+          v-model="aiConsent"
+          :disabled="isSubmitting"
           :provider-name="aiConfig.providerName"
           :provider-retention="aiConfig.providerRetention"
         />

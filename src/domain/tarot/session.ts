@@ -1,3 +1,4 @@
+import { READING_AI_DISCLOSURE_VERSION } from './types'
 import type {
   CardId,
   DrawnCard,
@@ -412,7 +413,8 @@ export function validateReadingSessionSnapshot(
   }
   if (
     Object.prototype.hasOwnProperty.call(value, 'aiDisclosureVersion') &&
-    value.aiDisclosureVersion !== 1
+    value.aiDisclosureVersion !== 1 &&
+    value.aiDisclosureVersion !== READING_AI_DISCLOSURE_VERSION
   ) {
     invalid('invalid-shape', '活动牌局 AI 说明版本无效')
   }

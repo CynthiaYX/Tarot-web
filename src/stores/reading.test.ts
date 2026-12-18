@@ -27,6 +27,7 @@ import {
   useReadingStore,
 } from './reading'
 import { bootstrapReadingStore } from '@/features/reading/app-bootstrap'
+import { createCompletedSession } from '@/test/component/fixtures'
 import type { AiReadingCacheRepository } from '@/features/reading/ai-reading-cache'
 
 const CARD_IDS = TAROT_CARD_DEFINITIONS.map((card) => card.id)
@@ -321,6 +322,21 @@ describe('reading store persistence and recovery', () => {
     store.clearActiveSession()
     expect(clears).toBe(2)
     expect(repository.load()).toBeNull()
+  })
+
+  it('restores the safety block when clearing or replacing the active snapshot fails', () => {
+    const block = { status: 'blocked', category: 'crisis' } as const
+    const cache = { load: () => block, save: vi.fn(), clear: vi.fn() }
+    const { store, repository } = createTestStore(cache)
+    const original = createCompletedSession()
+    store.commitSession(original)
+    vi.spyOn(repository, 'clear').mockImplementation(() => { throw new Error('clear failed') })
+    expect(() => store.clearActiveSession()).toThrow('clear failed')
+    expect(cache.save).toHaveBeenCalledWith(original, block)
+    vi.spyOn(repository, 'save').mockImplementation(() => { throw new Error('replace failed') })
+    expect(() => store.commitSession(createSession('other'))).toThrow('replace failed')
+    expect(cache.save).toHaveBeenCalledTimes(2)
+    expect(store.currentSession).toBe(original)
   })
 
   it('keeps the current session when the AI cache cannot be cleared', () => {

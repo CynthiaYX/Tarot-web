@@ -132,27 +132,31 @@ export const useReadingStore = defineStore('reading', () => {
     configuredNow = dependencies.now ?? (() => new Date().toISOString())
   }
 
-  function commitSession(nextSession: ReadingSession): void {
+  function persistChange(change: () => void, clearCache: boolean): void {
     const current = session.value
-    if (
-      current &&
-      (current.sessionId !== nextSession.sessionId ||
-        current.result !== nextSession.result ||
-        nextSession.phase !== 'completed')
-    ) {
+    try {
+      const previous = clearCache && current?.phase === 'completed' ? aiCache().load(current) : null
+      if (clearCache) aiCache().clear()
       try {
-        aiCache().clear()
+        change()
       } catch (error) {
-        setStorageFailure(error)
+        // 活动快照仍然有效；恢复安全阻断、结果或防重标记，避免刷新后再次发送。
+        if (current && previous) aiCache().save(current, previous)
         throw error
       }
-    }
-    try {
-      repository().save(nextSession)
     } catch (error) {
       setStorageFailure(error)
       throw error
     }
+  }
+
+  function commitSession(nextSession: ReadingSession): void {
+    const current = session.value
+    const clearCache = current !== null &&
+      (current.sessionId !== nextSession.sessionId ||
+        current.result !== nextSession.result ||
+        nextSession.phase !== 'completed')
+    persistChange(() => repository().save(nextSession), clearCache)
 
     session.value = nextSession
     recoveryStatus.value = 'idle'
@@ -243,18 +247,7 @@ export const useReadingStore = defineStore('reading', () => {
   }
 
   function clearActiveSession(): void {
-    try {
-      aiCache().clear()
-    } catch (error) {
-      setStorageFailure(error)
-      throw error
-    }
-    try {
-      repository().clear()
-    } catch (error) {
-      setStorageFailure(error)
-      throw error
-    }
+    persistChange(() => repository().clear(), true)
 
     session.value = null
     resetResourceAvailability()

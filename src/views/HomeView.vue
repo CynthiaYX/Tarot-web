@@ -63,7 +63,7 @@ const showRecoveryNote = computed(
     readingStore.recoveryStatus === 'invalid-cleared' ||
     readingStore.recoveryStatus === 'version-outdated',
 )
-const legacyAiConfig = computed(() => {
+const unconsentedAiConfig = computed(() => {
   const config = props.aiConfig === undefined
     ? readEnhancementConfigFromEnv()
     : normalizeEnhancementConfig(props.aiConfig)
@@ -179,9 +179,9 @@ async function onStartNew(): Promise<void> {
         </article>
 
         <AiDisclosureNotice
-          v-if="legacyAiConfig"
-          :provider-name="legacyAiConfig.providerName"
-          :provider-retention="legacyAiConfig.providerRetention"
+          v-if="unconsentedAiConfig"
+          :provider-name="unconsentedAiConfig.providerName"
+          :provider-retention="unconsentedAiConfig.providerRetention"
           legacy
         />
 

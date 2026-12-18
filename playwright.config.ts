@@ -14,7 +14,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: 'list',
-  use: { baseURL: 'http://127.0.0.1:8787', trace: 'on-first-retry' },
+  use: { baseURL: 'http://127.0.0.1:8788', trace: 'on-first-retry' },
   projects: [
     {
       name: 'chromium',
@@ -26,7 +26,9 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run preview:assets',
-    url: 'http://127.0.0.1:8787',
-    reuseExistingServer: !process.env.CI,
+    // 不复用可能已启用真实供应商的本机调试服务。
+    env: { PREVIEW_PORT: '8788' },
+    url: 'http://127.0.0.1:8788',
+    reuseExistingServer: false,
   },
 })

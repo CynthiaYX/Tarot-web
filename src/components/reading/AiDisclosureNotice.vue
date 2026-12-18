@@ -5,7 +5,9 @@ withDefaults(defineProps<{
   readonly providerName: string
   readonly providerRetention: string
   readonly legacy?: boolean
-}>(), { legacy: false })
+  readonly disabled?: boolean
+}>(), { legacy: false, disabled: false })
+const consent = defineModel<boolean>({ default: false })
 </script>
 
 <template>
@@ -31,10 +33,27 @@ withDefaults(defineProps<{
       <p class="ai-notice__copy">
         {{ COPY.ai.aiRetentionLabel }}：
         <span data-testid="ai-provider-retention">{{ providerRetention }}</span>
+        <a
+          v-if="providerName.startsWith('DeepSeek')"
+          class="ai-notice__policy"
+          href="https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{{ COPY.ai.deepSeekPolicy }}</a>
       </p>
       <p class="ai-notice__copy">{{ COPY.ai.sendingFacts }}</p>
       <p class="ai-notice__copy">{{ COPY.ai.aiNoticePrivacy }}</p>
       <p class="ai-notice__copy">{{ COPY.ai.aiStorageNote }}</p>
+      <label class="ai-notice__consent">
+        <input
+          v-model="consent"
+          type="checkbox"
+          autocomplete="off"
+          data-testid="ai-consent"
+          :disabled="disabled"
+        >
+        {{ COPY.ai.consentLabel }}
+      </label>
     </template>
   </aside>
 </template>
@@ -62,6 +81,29 @@ withDefaults(defineProps<{
 .ai-notice__legacy {
   color: var(--color-text);
   font-weight: 600;
+}
+
+.ai-notice__policy {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.ai-notice__consent {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--touch-target);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+
+  input {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    accent-color: var(--color-accent);
+  }
 }
 
 .ai-notice strong {

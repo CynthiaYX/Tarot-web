@@ -12,12 +12,14 @@
   "vars": {
     "APP_ENV": "production",
     "AI_ENABLED": "false",
-    "AI_PROVIDER": "chat-completions"
+    "AI_PROVIDER": "deepseek",
+    "AI_MODEL_ID": "deepseek-flash",
+    "AI_PROVIDER_HARD_BUDGET_CONFIGURED": "false"
   },
   "ratelimits": [
     {
       "name": "AI_RATE_LIMITER",
-      "namespace_id": "1001",
+      "namespace_id": "826714395",
       "simple": { "limit": 3, "period": 60 }
     }
   ]

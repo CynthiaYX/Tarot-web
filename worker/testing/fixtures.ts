@@ -99,7 +99,7 @@ export function makeFakeEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
 
 export function makeChatEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
   return {
-    APP_ENV: 'production',
+    APP_ENV: 'test',
     AI_ENABLED: 'true',
     AI_PROVIDER: 'chat-completions',
     AI_MODEL_ID: CHAT_MODEL,
@@ -109,6 +109,22 @@ export function makeChatEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     AI_RATE_LIMITER: createMemoryRateLimiter(1000),
     ...overrides,
   }
+}
+
+export function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    APP_ENV: 'test',
+    AI_ENABLED: 'true',
+    AI_PROVIDER: 'deepseek',
+    MODEL_API_KEY: FAKE_API_KEY,
+    AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
+    AI_RATE_LIMITER: createMemoryRateLimiter(1000),
+    ...overrides,
+  }
+}
+
+export function makeProductionEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return makeDeepSeekEnv({ APP_ENV: 'production', AI_MODEL_ID: 'deepseek-flash', ...overrides })
 }
 
 export interface RequestOptions {

@@ -4,17 +4,17 @@
 
 ## 当前状态
 
-**AI 增强解读步骤 04–09 的本地实现与预检已完成：共享契约、同源 Worker、确认/取消/降级交互、假供应商真实 HTTP 端到端验收、离线评测与双盲评审工具、关闭回滚演练。默认关闭；新增仅本机显式启用的 DeepSeek 官方 API 调试适配器，但未执行真实调用、未评测真实供应商、未部署，未验收上线。** 下方迁移步骤 9 的静态站发布记录保持不变；当前证据、未执行项与上线门槛见 [AI 本地运维与验收记录](docs/04-ai-release-readiness.md)，本人付费实测操作见 [本地 DeepSeek 调试说明](docs/05-ai-local-live-debug.md)。
+**2026-12-18 已在 [Cloudflare](https://tarot-web.447019859.workers.dev) 公开试运行 DeepSeek 解牌，真实线上解读待站点负责人验收。** 生产发布与回退见下方「部署」。[早期预检记录](docs/04-ai-release-readiness.md)中的手动触发、内存缓存与未部署状态仅代表当时版本。
 
-### AI 增强解读（默认关闭，本地交付）
+### AI 增强解读（生产逐局选择，默认构建关闭）
 
-- 入口披露与主动确认：未同意零请求；仅在用户确认后发起同源 `POST /api/v1/interpretations`，取消/清局/离开页面会中止请求，迟到结果不会写回；技术失败保留规则版，安全阻断隐藏正常解读并显示固定提示。
+- 仅提问页主动勾选的本局写入 `aiDisclosureVersion: 2`，完成翻牌后自动发起同源 `POST /api/v1/interpretations`。未勾选、无版本和版本 1 均不自动发送。成功后刷新复用独立本机缓存，失败或在途刷新须手动重试。清局/离页中止前端等待，不保证撤销在途费用；技术失败保留规则版，安全阻断隐藏正常解读。
 - Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
 - 本地预览：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；预览每次使用独立临时状态，避免旧限流桶影响验收。`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
-- 本人手动真实调试：`npm run dev:ai:live` 只在本机 `127.0.0.1` 启动，使用固定 DeepSeek 官方端点、默认 `deepseek-flash`、非思考非流式 JSON 输出。只需把你的官方 Key 和可选模型填入已忽略的 `.dev.vars.live.local`，不要求填写供应商留存或责任确认字段；只有你在页面确认并点击发送才可能计费，不部署、不自动重试。
+- 本人手动真实调试：`npm run dev:ai:live` 只在本机 `127.0.0.1` 启动，使用固定 DeepSeek 官方端点、默认 `deepseek-flash`、非思考非流式 JSON 输出。Key 和可选模型填入已忽略的 `.dev.vars.live.local`。勾选并完成翻牌后可能计费，不部署、不自动重试。
 - 真实 HTTP 浏览器验收：`npm run test:e2e:ai` 使用独立 `ai-test` 构建、端口 `8791`、`reuseExistingServer:false` 和独立日志；其余假场景各起隔离端口的同源 Worker，验证确认前/关闭零上游、慢响应可读、重复点击、取消/清局迟到、坏响应、安全阻断、限流及关闭后回滚。测试不拦截浏览器网络。仅使用合成问题，Worker 日志只有聚合指标，不记正文；测试日志在已忽略的 `test-results/`。
 - 质量评测：`evaluation/ai/` 保存人工合成数据集、独立标签与工具；`npm run eval:ai` 只做离线/受控测试运行，不代表真实模型成绩。真实供应商调用必须另行获得负责人授权并遵守入口条件；本交付没有真实模型评测分数、费用或盲评结论。
-- 新 Worker 配置尚未发布；线上仍是上一版纯静态站。接入真实供应商前仍需由运营者完成平台限流命名空间、供应商侧硬预算、Secret 与真实披露配置，详见 [worker/README.md](worker/README.md) 和 [本地运维记录](docs/04-ai-release-readiness.md)。
+- 限流按边缘节点、客户端 IP 实施（3 次/60 秒），不是全站消费上限。供应商硬预算由负责人确认；配置和守卫见 [Worker 运维说明](worker/README.md)。
 
 ### 迁移步骤 9 发布记录（历史）
 
@@ -87,7 +87,7 @@ npm run assets:all        # fetch + build + overview
 
 | 项 | 值 |
 | --- | --- |
-| 形态 | 浏览器 SPA，桌面优先的全响应式；步骤 06 新增可选 AI 同源 Worker，默认关闭，未部署 |
+| 形态 | 浏览器 SPA，桌面优先的全响应式；可选 AI 同源 Worker |
 | 框架 | Vue `3.5.47` + Vite `8.4.2` |
 | 语言 | TypeScript `5.9.3`（strict），`vue-tsc` 类型检查 |
 | 状态与路由 | Pinia `4.1.0` + Vue Router `5.7.1`（`createWebHistory`） |
@@ -95,7 +95,7 @@ npm run assets:all        # fetch + build + overview
 | 测试 | Vitest `5.1.2`（node + happy-dom 双配置）、`@vue/test-utils`、Playwright |
 | 运行时 | Node `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0`（开发机建议 `24`，见 `.nvmrc`；Node 25 被排除，Vitest 5 不支持它） |
 | 包管理 | npm（单包，无 workspace） |
-| 部署 | 历史线上为 **Cloudflare Workers 纯静态资产**；当前工作树为静态资产 + 只拦截 `/api` 的 Worker，尚未发布 |
+| 部署 | Cloudflare 静态资产 + 只拦截 `/api` 及子路径的 Worker |
 
 所有版本号逐项钉死、不做 semver 浮动；每个选择的取舍理由写在架构文档第 2 章。
 
@@ -107,13 +107,18 @@ npm run assets:all        # fetch + build + overview
 npm ci
 npm run build          # vue-tsc（三个 tsconfig）+ vite build → dist/
 npm run preview:assets # 构建 + wrangler dev @127.0.0.1:8787，本地模拟生产
-npm run deploy:dry     # 预演，不真发布
-npm run deploy         # wrangler deploy
+npm run deploy:dry     # 关闭版，重建、审计并预演
+npm run deploy         # 发布关闭版（也可用于紧急关闭）
+node scripts/check-deployment.mjs off
+# 首次启用需在关闭状态配置 MODEL_API_KEY Secret，确认供应商硬预算再执行：
+npm run deploy:dry -- --ai-budget-confirmed
+npm run deploy -- --ai-budget-confirmed
+node scripts/check-deployment.mjs on  # 与本次 dist 比对，不发有效牌局
 ```
 
 `npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`；`/assets/*` 与版本化牌面目录 `/static/tarot/<内容版本>/<内容哈希>/*` 是 `public, max-age=31536000, immutable`；`/static/tarot/` 根部的占位图（`card-back.png` 等，无哈希）只有 `max-age=3600`。
 
-历史部署状态：**上一版纯静态站已上线**。`npm run deploy` 于 `2026-12-13T15:10:35Z` 发布版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1`（23 个静态资产，无 Worker 脚本，100% 流量）。**当前包含 AI Worker 的工作树未部署**；不要将下方旧生产记录当作 AI 功能的上线证据。
+2026-12-18 22:49（北京时间）公开版本 `09e9e9cb-41ec-4164-ab3b-0b9c9858be02`，流量 100%。已验证四页、牌图、前端配置与缓存；关闭版返回 503，公开版无效请求分别返回 405/400/403，未知 API 返回 404。均未提交有效牌局。回退到保留 Secret 的关闭版：`npx wrangler rollback 68d5f5b7-e677-4f35-a8e8-a6880bed2576`。原静态版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1` 仅作历史参考。
 
 生产地址：**https://tarot-web.447019859.workers.dev**（默认 `workers.dev` 域；本账号无自有域，未绑定自定义域）。
 
@@ -168,4 +173,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 隐私
 
-首版规则流程仍无登录、无账号、无 Cookie、无第三方分析、无运行时密钥，牌局快照只存在浏览器 `localStorage` 的单个键 `tarot.active-session.v1` 中，可在结果页「清除本次」删除。**AI 增强是例外且默认关闭**：只有用户阅读披露并明确确认后，才向披露的服务商发送规范化问题、主题与三张牌的牌位/牌名/正逆位；不发送本地快照、牌堆顺序、设备标识或历史。实际接收方和留存以站点配置的披露及供应商条款为准。增强正文只在当前页面内存，不写本地存储；刷新/离页即恢复规则版。真实启用需要 Cloudflare Secret `MODEL_API_KEY`（仅服务端，不入 `VITE_*` 或构建）。
+浏览器 `localStorage` 的 `tarot.active-session.v1` 保存规则牌局，`tarot.ai-reading-cache.v1` 保存本局 AI 状态及成功结果。清局或重开时删除本局缓存，不代表删除服务商记录。勾选后经 Cloudflare Worker 向 DeepSeek 发送规范化问题、主题、三张牌的牌位/牌名/方向及服务端规则上下文，不转发整个快照、牌堆顺序或历史。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。

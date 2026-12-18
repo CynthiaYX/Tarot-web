@@ -26,10 +26,7 @@ import { useCardAssets } from '@/features/reading/use-card-assets'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
-import {
-  READING_AI_DISCLOSURE_VERSION,
-  type CardId,
-} from '@/domain/tarot'
+import type { CardId } from '@/domain/tarot'
 import {
   evaluateQuestionText,
   isQuestionBlocked,
@@ -84,19 +81,11 @@ const aiEntryConfig = computed<EnhancementEntryConfig | null>(() =>
     ? readEnhancementConfigFromEnv()
     : normalizeEnhancementConfig(props.aiConfig),
 )
-const aiAutoEligible = computed(() =>
-  aiEntryConfig.value !== null &&
-  completedResult.value?.source === 'rules' &&
-  currentSession.value?.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION,
-)
-
-/**
- * 步骤05：增强状态只存在于本组件内存（通过控制器），不写 Pinia 会话或快照。
- * 刷新只恢复规则版，且初始为 idle，不会自动发送任何请求。
- */
+// 独立缓存记录请求和结果，Pinia 活动快照始终只保留规则版。
 const enhancement = useReadingEnhancement({
   enhancer: props.enhancer ?? createBrowserReadingEnhancer(),
   getSession: () => readingStore.currentSession,
+  isEnabled: () => aiEntryConfig.value !== null,
   cache: props.aiCache ?? createDefaultAiReadingCacheRepository(),
 })
 const { displayedResult, blockedAssessment: aiBlockedAssessment } = enhancement
@@ -194,7 +183,7 @@ async function onAssetRetry(cardId: CardId): Promise<void> {
 }
 
 function activateEnhancement(): void {
-  if (aiAutoEligible.value) void enhancement.start()
+  if (completedResult.value?.source === 'rules' && !questionBlocked.value) void enhancement.start()
 }
 
 // 自动入口在首次渲染前同步进入 loading 或命中缓存；加载期间仍可阅读规则正文。
@@ -202,7 +191,8 @@ activateEnhancement()
 
 // 新牌局、清局（sessionId 变化）或基准结果被替换时，旧请求立即失效。
 watch(
-  [() => currentSession.value?.sessionId ?? null, completedResult],
+  [() => currentSession.value?.sessionId ?? null, completedResult,
+    () => currentSession.value?.aiDisclosureVersion, questionText, aiEntryConfig],
   () => {
     enhancement.invalidate()
     activateEnhancement()
@@ -210,7 +200,8 @@ watch(
 )
 
 onBeforeRouteLeave(() => {
-  enhancement.invalidate()
+  // 导航可能被取消；切勿在真正卸载前解除已生效的安全阻断。
+  if (enhancementState.state === 'loading') enhancement.invalidate()
 })
 
 onBeforeUnmount(() => {
@@ -314,6 +305,7 @@ onMounted(() => {
             :state="enhancementState.state"
             :configured="aiEntryConfig !== null"
             :failure-message="enhancementState.failure?.message ?? null"
+            @retry="enhancement.retry()"
           />
         </template>
       </ReadingResultView>

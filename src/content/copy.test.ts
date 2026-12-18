@@ -58,6 +58,16 @@ describe('用户可见固定文案', () => {
     ])
   })
 
+  it('提问页说明 AI 可选、本局授权范围和本地缓存', () => {
+    expect(COPY.ai.aiNoticeTitle).toContain('可选')
+    expect(COPY.ai.aiNoticeIntro).toContain('不勾选也能查看完整的本地规则解读')
+    expect(COPY.ai.aiNoticeIntro).toContain('首次进入本局结果页')
+    expect(COPY.ai.consentLabel).toContain('仅为本局')
+    expect(COPY.ai.aiStorageNote).toContain('当前浏览器')
+    expect(COPY.ai.aiStorageNote).toContain('新开或清除牌局时一并删除')
+    expect(COPY.ai.legacyDisclosureNote).not.toContain('旧版本')
+  })
+
   it('AI 入口固定文案：明确主动确认、只内存保存与两版标签', () => {
     expect(COPY.ai.entryAction).toBe('结合我的问题深入解读')
     expect(COPY.ai.confirm).toBe('同意并发送')
@@ -95,6 +105,8 @@ describe('用户可见固定文案', () => {
 
   it('AI 技术失败文案固定、可理解且都声明基础解读完整保留', () => {
     expect(Object.keys(COPY.ai.errors)).toEqual([
+      'interrupted',
+      'storage',
       'timeout',
       'network',
       'rateLimited',
@@ -111,7 +123,10 @@ describe('用户可见固定文案', () => {
       expect(message.length).toBeGreaterThan(0)
       expect(message).toContain('基础解读')
     }
+    expect(COPY.ai.errors.interrupted).toContain('未完成')
+    expect(COPY.ai.errors.storage).toContain('未自动发送')
     expect(COPY.ai.errors.timeout).toContain('超时')
+    expect(COPY.ai.errors.timeout).toContain('手动重试')
     expect(COPY.ai.errors.network).toContain('无法连接')
     expect(COPY.ai.errors.rateLimited).toContain('过于频繁')
     expect(COPY.ai.errors.invalidResponse).toContain('未通过校验')

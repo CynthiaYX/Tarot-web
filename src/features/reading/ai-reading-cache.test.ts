@@ -73,6 +73,17 @@ describe('AI reading browser cache', () => {
     expect(raw).not.toContain(session.result?.summary ?? 'never')
   })
 
+  it.each([{ status: 'pending' }, { status: 'failed', code: 'NETWORK_ERROR' }] as const)('stores only a minimal $status marker', (value) => {
+    const storage = new MemoryStorage()
+    const repository = new LocalAiReadingCacheRepository(storage)
+    const { session } = readyCacheValue()
+    repository.save(session, value)
+    expect(repository.load(session)).toEqual(value)
+    const raw = storage.values.get(AI_READING_CACHE_KEY) as string
+    expect(raw).not.toContain(session.question.text)
+    expect(raw).not.toContain('summary')
+  })
+
   it('rejects changed sessions, changed questions, unknown categories and malformed results', () => {
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
@@ -85,7 +96,7 @@ describe('AI reading browser cache', () => {
         ...session,
         question: { ...session.question, text: `${session.question.text}？` },
       }),
-    ).toBeNull()
+    ).toEqual({ status: 'failed', code: 'INTERRUPTED' })
 
     repository.save(session, { status: 'blocked', category: 'high-risk' })
     const savedBlock = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
@@ -93,24 +104,24 @@ describe('AI reading browser cache', () => {
       AI_READING_CACHE_KEY,
       JSON.stringify({ ...savedBlock, category: 'unknown-category' }),
     )
-    expect(repository.load(session)).toBeNull()
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
 
     repository.save(session, value)
     const savedReady = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
     delete savedReady.result.summary
     storage.values.set(AI_READING_CACHE_KEY, JSON.stringify(savedReady))
-    expect(repository.load(session)).toBeNull()
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
   })
 
-  it('treats malformed or unreadable storage as a miss and clears the cache key', () => {
+  it('does not treat malformed or unreadable storage as a miss and clears the cache key', () => {
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
     const { session } = readyCacheValue()
 
     storage.values.set(AI_READING_CACHE_KEY, '{not-json')
-    expect(repository.load(session)).toBeNull()
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
     storage.readError = true
-    expect(repository.load(session)).toBeNull()
+    expect(() => repository.load(session)).toThrow('storage unavailable')
 
     repository.save(session, { status: 'blocked', category: 'crisis' })
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(true)

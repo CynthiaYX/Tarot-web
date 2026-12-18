@@ -74,7 +74,7 @@ function upstreamFailure(
 }
 
 /**
- * DeepSeek 官方聊天补全适配器（仅显式本机 test 配置使用）。
+ * DeepSeek 官方聊天补全适配器（生产与本机 test 共用）。
  *
  * - 仅用 response_format=json_object；不使用通用适配器的 json_schema。
  * - 关闭思考模式、非流式、无工具，不跟随重定向，不自动重试。

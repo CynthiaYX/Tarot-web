@@ -5,7 +5,7 @@ import type {
   EnhancementResponse,
   QuestionBlockCategory,
 } from '@/domain/tarot/enhancement'
-import type { ReadingSession } from '@/domain/tarot'
+import { READING_AI_DISCLOSURE_VERSION, type ReadingSession } from '@/domain/tarot'
 import type { ReadingEnhancer } from '@/adapters/ai/interpretation-api'
 import { createCompletedSession } from '@/test/component/fixtures'
 import type { AiReadingCacheRepository, AiReadingCacheValue } from './ai-reading-cache'
@@ -24,11 +24,15 @@ interface PendingCall {
   readonly reject: (error: unknown) => void
 }
 
+function eligibleSession(): ReadingSession {
+  return { ...createCompletedSession(), aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
+}
+
 function createHarness(options: {
   initial?: ReadingSession | null
   cache?: AiReadingCacheRepository
 } = {}) {
-  let current = options.initial === undefined ? createCompletedSession() : options.initial
+  let current = options.initial === undefined ? eligibleSession() : options.initial
   const pending: PendingCall[] = []
   const enhance = vi.fn<ReadingEnhancer['enhance']>((request, requestOptions) =>
     new Promise<EnhancementResponse>((resolve, reject) => {
@@ -100,7 +104,7 @@ const FAILURE_COPY_CASES: readonly [string, string][] = [
 
 describe('自动增强状态与迟到响应', () => {
   it('start 同步进入 loading 并保持规则正文可读，只发一次；成功展示校验后的增强结果', async () => {
-    const baseline = createCompletedSession()
+    const baseline = eligibleSession()
     const h = createHarness({ initial: baseline })
 
     const first = h.controller.start()
@@ -206,7 +210,7 @@ describe('自动增强状态与迟到响应', () => {
     const h = createHarness()
     const pending = h.controller.start()
     const call = h.latest()
-    const other = { ...createCompletedSession(), sessionId: 'another-session' }
+    const other = { ...eligibleSession(), sessionId: 'another-session' }
     h.setSession(other)
     call.resolve(createEnhancementResponse(call.request))
     await pending
@@ -236,8 +240,7 @@ describe('AI 解读缓存衔接', () => {
     const pending = seeded.controller.start()
     seeded.latest().resolve(createEnhancementResponse(seeded.latest().request))
     await pending
-    expect(cache.saves).toHaveLength(1)
-    expect(cache.saves[0]?.status).toBe('ready')
+    expect(cache.saves.map((v) => v.status)).toEqual(['pending', 'ready'])
 
     const refreshed = createHarness({ cache })
     await refreshed.controller.start()
@@ -265,20 +268,41 @@ describe('AI 解读缓存衔接', () => {
     const pending = h.controller.start()
     h.latest().reject({ code: 'QUESTION_BLOCKED', category: 'future-prediction' })
     await pending
-    expect(cache.saves).toEqual([{ status: 'blocked', category: 'future-prediction' }])
+    expect(cache.saves).toEqual([{ status: 'pending' }, { status: 'blocked', category: 'future-prediction' }])
   })
 
-  it('缓存读抛错按未命中处理；写抛错不丢掉已校验结果', async () => {
+  it('缓存读写异常不自动发送；恢复后可手动重试；写终态失败仍展示已校验结果', async () => {
     const cache = new MemoryCache()
     cache.loadsToThrow = true
     cache.savesToThrow = true
     const h = createHarness({ cache })
-    const pending = h.controller.start()
+    await h.controller.start()
+    expect(h.controller.state.failure?.message).toBe(COPY.ai.errors.storage)
+    cache.loadsToThrow = false
+    await h.controller.retry()
+    expect(h.enhance).not.toHaveBeenCalled()
+    cache.savesToThrow = false
+    const pending = h.controller.retry()
+    cache.savesToThrow = true
     expect(h.enhance).toHaveBeenCalledTimes(1)
     h.latest().resolve(createEnhancementResponse(h.latest().request))
     await pending
     expect(h.controller.state.state).toBe('ready')
     expect(h.controller.displayedResult.value?.source).toBe('hybrid')
+    expect(cache.value).toEqual({ status: 'pending' })
+  })
+
+  it('不缓存未知错误文本；重试前重新检查是否已有安全阻断', async () => {
+    const cache = new MemoryCache()
+    const h = createHarness({ cache })
+    const pending = h.controller.start()
+    h.latest().reject({ code: 'upstream private message' })
+    await pending
+    expect(cache.value).toEqual({ status: 'failed', code: 'UNKNOWN' })
+    cache.value = { status: 'blocked', category: 'crisis' }
+    await h.controller.retry()
+    expect(h.enhance).toHaveBeenCalledTimes(1)
+    expect(h.controller.displayedResult.value).toBeNull()
   })
 
   it('无会话或规则基准缺失时不会发送请求', async () => {

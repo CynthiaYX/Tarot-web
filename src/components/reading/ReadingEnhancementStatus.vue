@@ -3,6 +3,8 @@ import { computed } from 'vue'
 import { COPY } from '@/content/copy'
 import type { EnhancementState } from '@/features/reading/enhancement-state'
 
+defineEmits<{ retry: [] }>()
+
 const props = withDefaults(defineProps<{
   readonly state: EnhancementState
   readonly configured: boolean
@@ -56,6 +58,15 @@ const mode = computed(() => {
     >
       {{ failureMessage }}
     </p>
+    <button
+      v-if="configured"
+      type="button"
+      class="ai-status__retry"
+      data-testid="ai-retry"
+      @click="$emit('retry')"
+    >
+      {{ COPY.ai.retry }}
+    </button>
   </aside>
 
   <aside
@@ -117,6 +128,18 @@ const mode = computed(() => {
   color: var(--color-accent);
   font-size: var(--font-size-xs);
   font-weight: 600;
+}
+
+.ai-status__retry {
+  justify-self: start;
+  min-height: var(--touch-target);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  cursor: pointer;
 }
 
 .ai-status__spinner {

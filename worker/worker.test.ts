@@ -19,8 +19,10 @@ import {
   TEST_ORIGIN,
   createMemoryRateLimiter,
   makeChatEnv,
+  makeDeepSeekEnv,
   makeFakeEnv,
   makeJsonRequest,
+  makeProductionEnv,
   makeStreamRequest,
   makeValidRequest,
 } from './testing/fixtures'
@@ -46,18 +48,6 @@ function setup(deps: WorkerDeps = {}) {
     ...deps,
   })
   return { worker, metrics }
-}
-
-function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
-  return {
-    APP_ENV: 'test',
-    AI_ENABLED: 'true',
-    AI_PROVIDER: 'deepseek',
-    MODEL_API_KEY: FAKE_API_KEY,
-    AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
-    AI_RATE_LIMITER: createMemoryRateLimiter(1000),
-    ...overrides,
-  }
 }
 
 async function readBody(response: Response): Promise<Record<string, unknown>> {
@@ -1371,15 +1361,15 @@ describe('内部错误与日志健壮性', () => {
   })
 })
 
-describe('DeepSeek 官方供应商经 Worker 的本地调试链路（全部注入 fetch，不联网）', () => {
-  it('合法 JSON 经严格校验成功：保持 patch/meta 契约，日志只有聚合指标和用量', async () => {
+describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部注入 fetch，不联网）', () => {
+  it.each(['test', 'production'])('%s 合法 JSON 经严格校验成功：保持 patch/meta 契约及聚合日志', async (appEnv) => {
     const fetchSpy = makeChatFetch(FAKE_OK_CONTENT, {
       usage: { prompt_tokens: 321, completion_tokens: 123, total_tokens: 444 },
     })
     const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
     const response = await worker.fetch(
       makeJsonRequest(makeValidRequest()),
-      makeDeepSeekEnv(),
+      appEnv === 'test' ? makeDeepSeekEnv() : makeProductionEnv({ AI_MODEL_ENDPOINT: CHAT_ENDPOINT }),
     )
     expect(response.status).toBe(200)
     const body = await readBody(response)
@@ -1390,13 +1380,16 @@ describe('DeepSeek 官方供应商经 Worker 的本地调试链路（全部注�
     expect(fetchSpy).toHaveBeenCalledTimes(1)
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.deepseek.com/chat/completions')
+    expect(init.redirect).toBe('manual')
     expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${FAKE_API_KEY}`)
     const sent = JSON.parse(init.body as string) as {
+      model: string
       messages: Array<{ role: string; content: string }>
       response_format: unknown
       thinking: unknown
       stream: boolean
     }
+    expect(sent.model).toBe('deepseek-flash')
     expect(sent.response_format).toEqual({ type: 'json_object' })
     expect(sent.thinking).toEqual({ type: 'disabled' })
     expect(sent.stream).toBe(false)
@@ -1488,15 +1481,32 @@ describe('DeepSeek 官方供应商经 Worker 的本地调试链路（全部注�
     }
   })
 
-  it('非 test 环境即使配置齐全也拒绝 DeepSeek，零上游调用', async () => {
+  it('生产缺少显式模型、密钥或保护，或选错供应商/环境：503 且零上游', async () => {
     const fetchSpy = makeChatFetch()
     const { worker, metrics } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
-    const response = await worker.fetch(
-      makeJsonRequest(),
-      makeDeepSeekEnv({ APP_ENV: 'production' }),
-    )
-    await expectError(response, 503, 'NOT_CONFIGURED')
+    for (const overrides of [
+      { APP_ENV: 'staging' },
+      { AI_PROVIDER: 'chat-completions', AI_MODEL_ENDPOINT: CHAT_ENDPOINT },
+      { AI_PROVIDER: 'fake' },
+      { AI_MODEL_ID: undefined },
+      { AI_MODEL_ID: 'deepseek-v4-pro' },
+      { MODEL_API_KEY: '  ' },
+      { AI_PROVIDER_HARD_BUDGET_CONFIGURED: undefined },
+      { AI_RATE_LIMITER: undefined },
+      { AI_RATE_LIMITER: { async limit() { throw new Error('binding unavailable') } } },
+    ]) {
+      const response = await worker.fetch(makeJsonRequest(), makeProductionEnv(overrides))
+      await expectError(response, 503, 'NOT_CONFIGURED')
+    }
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(metrics[0]).toMatchObject({ status: 503, code: 'NOT_CONFIGURED' })
+  })
+
+  it('生产限流拒绝：429 且零上游', async () => {
+    const fetchSpy = makeChatFetch()
+    const { worker } = setup({ fetchImpl: fetchSpy as unknown as typeof fetch })
+    const env = makeProductionEnv({ AI_RATE_LIMITER: createMemoryRateLimiter(0) })
+    await expectError(await worker.fetch(makeJsonRequest(), env), 429, 'RATE_LIMITED')
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })

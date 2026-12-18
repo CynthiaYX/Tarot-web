@@ -1,5 +1,6 @@
 import {
   createReadingSession,
+  type CreateReadingSessionInput,
   type QuestionContext,
   type ReadingSession,
   type SessionId,
@@ -16,7 +17,7 @@ import { normalizeQuestionText } from './question-safety'
 export interface SessionFactoryDependencies {
   readonly now?: () => string
   readonly createSessionId?: () => SessionId
-  readonly aiDisclosureVersion?: 1
+  readonly aiDisclosureVersion?: CreateReadingSessionInput['aiDisclosureVersion']
 }
 
 let sessionSequence = 0

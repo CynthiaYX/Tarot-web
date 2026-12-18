@@ -14,7 +14,21 @@ import { buildEnhancementRequest } from './enhancement-request'
 export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v1' as const
 export const AI_READING_CACHE_VERSION = 1 as const
 
+// 不持久化任意上游错误字符串、错误详情或请求正文。
+const FAILURE_CODES = [
+  'CLIENT_TIMEOUT', 'TIMEOUT', 'NETWORK_ERROR', 'RATE_LIMITED', 'BUDGET_EXCEEDED',
+  'DISABLED', 'NOT_CONFIGURED', 'INVALID_INPUT', 'INVALID_REQUEST', 'VERSION_MISMATCH',
+  'PAYLOAD_TOO_LARGE', 'UPSTREAM_ERROR', 'INVALID_OUTPUT', 'INVALID_RESPONSE',
+  'INTERNAL_ERROR', 'INTERRUPTED', 'UNKNOWN',
+] as const
+
+export function cacheFailureCode(code: string): typeof FAILURE_CODES[number] {
+  return FAILURE_CODES.find((known) => known === code) ?? 'UNKNOWN'
+}
+
 export type AiReadingCacheValue =
+  | { readonly status: 'pending' }
+  | { readonly status: 'failed'; readonly code: typeof FAILURE_CODES[number] }
   | { readonly status: 'ready'; readonly result: ReadingResult }
   | { readonly status: 'blocked'; readonly category: QuestionBlockCategory }
 
@@ -97,6 +111,14 @@ function validateValue(
   if (entry.sessionId !== session.sessionId) return null
   if (entry.basisKey !== basisFor(session)) return null
 
+  if (entry.status === 'pending' && hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status'])) {
+    return { status: 'pending' }
+  }
+  if (entry.status === 'failed' && hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status', 'code']) &&
+      typeof entry.code === 'string') {
+    return { status: 'failed', code: cacheFailureCode(entry.code) }
+  }
+
   if (entry.status === 'blocked') {
     if (
       !hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status', 'category']) ||
@@ -136,15 +158,21 @@ export class LocalAiReadingCacheRepository implements AiReadingCacheRepository {
   constructor(private readonly storage: SyncStoragePort) {}
 
   load(session: ReadingSession): AiReadingCacheValue | null {
+    // 读失败或同局记录损坏不能当成首次打开，否则刷新可能再次计费。
+    const raw = this.storage.getStorageSync<string | null>(AI_READING_CACHE_KEY)
+    if (raw == null) return null
+    let parsed: unknown
     try {
-      const raw = this.storage.getStorageSync<string>(AI_READING_CACHE_KEY)
-      if (typeof raw !== 'string') return null
-      const parsed: unknown = JSON.parse(raw)
-      if (!isRecord(parsed)) return null
-      return validateValue(parsed, session)
+      parsed = JSON.parse(raw)
     } catch {
-      return null
+      return { status: 'failed', code: 'INTERRUPTED' }
     }
+    if (isRecord(parsed)) {
+      if (typeof parsed.sessionId === 'string' && parsed.sessionId !== session.sessionId) return null
+      const value = validateValue(parsed, session)
+      if (value) return value
+    }
+    return { status: 'failed', code: 'INTERRUPTED' }
   }
 
   save(session: ReadingSession, value: AiReadingCacheValue): void {

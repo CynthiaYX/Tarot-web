@@ -17,20 +17,10 @@ import {
   FAKE_API_KEY,
   createMemoryRateLimiter,
   makeChatEnv,
+  makeDeepSeekEnv,
   makeFakeEnv,
+  makeProductionEnv,
 } from './testing/fixtures'
-
-function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
-  return {
-    APP_ENV: 'test',
-    AI_ENABLED: 'true',
-    AI_PROVIDER: 'deepseek',
-    MODEL_API_KEY: FAKE_API_KEY,
-    AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
-    AI_RATE_LIMITER: createMemoryRateLimiter(1000),
-    ...overrides,
-  }
-}
 
 describe('resolveRuntimeConfig — 功能开关与供应商选择', () => {
   it('AI_ENABLED 只有严格字符串 "true" 才开启', () => {
@@ -199,7 +189,7 @@ describe('resolveRuntimeConfig — 真实聊天供应商', () => {
     }
   })
 
-  it('生产缺少限流 binding 或硬预算声明任一都不得启用', () => {
+  it('通用适配器缺少限流 binding 或硬预算声明任一都不得启用', () => {
     for (const value of [undefined, '', 'false', 'TRUE', '1', 'yes']) {
       expect(
         resolveRuntimeConfig(makeChatEnv({ AI_PROVIDER_HARD_BUDGET_CONFIGURED: value })),
@@ -221,15 +211,43 @@ describe('resolveRuntimeConfig — 真实聊天供应商', () => {
     ).toEqual({ ok: false, reason: 'rate-limiter' })
   })
 
-  it('真实供应商不要求 APP_ENV=test', () => {
-    const result = resolveRuntimeConfig(makeChatEnv({ APP_ENV: 'production' }))
-    expect(result.ok).toBe(true)
-    if (!result.ok || result.config.provider !== 'chat-completions') throw new Error('expected chat')
-    expect(result.config.appEnv).toBe('production')
+  it('通用适配器只允许显式 test，不能在生产切换到自定义地址', () => {
+    for (const APP_ENV of ['production', 'staging', '', undefined]) {
+      expect(resolveRuntimeConfig(makeChatEnv({ APP_ENV }))).toEqual({ ok: false, reason: 'provider' })
+    }
   })
 })
 
-describe('resolveRuntimeConfig — 仅本机 test 的 DeepSeek 官方供应商', () => {
+describe('resolveRuntimeConfig — DeepSeek 官方供应商', () => {
+  it('生产必须显式选择 deepseek-flash，不读取可覆写端点', () => {
+    const env = makeProductionEnv()
+    Object.defineProperty(env, 'AI_MODEL_ENDPOINT', {
+      get() { throw new Error('生产不应读取可配置端点') },
+    })
+    expect(resolveRuntimeConfig(env)).toMatchObject({
+      ok: true,
+      config: {
+        provider: 'deepseek', appEnv: 'production', modelId: 'deepseek-flash',
+        endpoint: DEEPSEEK_API_ENDPOINT, hardBudgetConfigured: true,
+      },
+    })
+  })
+
+  it('生产模型未指定、非精确匹配或缺少保护时，读取密钥前拒绝', () => {
+    for (const overrides of [
+      ...[undefined, '', ' ', 'deepseek-flash ', 'deepseek-v4-pro'].map(AI_MODEL_ID => ({ AI_MODEL_ID })),
+      { AI_PROVIDER: ' deepseek' },
+      { AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'TRUE' },
+      { AI_RATE_LIMITER: undefined },
+    ]) {
+      const env = makeProductionEnv(overrides)
+      Object.defineProperty(env, 'MODEL_API_KEY', {
+        get() { throw new Error('配置不合法时不应读取密钥') },
+      })
+      expect(resolveRuntimeConfig(env).ok).toBe(false)
+    }
+  })
+
   it('默认 deepseek-flash，固定官方端点；仅允许已知官方模型', () => {
     const result = resolveRuntimeConfig(makeDeepSeekEnv())
     expect(result.ok).toBe(true)
@@ -259,12 +277,12 @@ describe('resolveRuntimeConfig — 仅本机 test 的 DeepSeek 官方供应商',
     expect(result.config.endpoint).toBe('https://api.deepseek.com/chat/completions')
   })
 
-  it('非 test 环境拒绝 deepseek，且不读取密钥', () => {
-    for (const appEnv of [undefined, '', 'production', 'staging', 'development', 'TEST']) {
+  it('未明确选择 test 或 production 时拒绝 deepseek，且不读取密钥', () => {
+    for (const appEnv of [undefined, '', 'production ', 'staging', 'development', 'TEST']) {
       const env = makeDeepSeekEnv(appEnv === undefined ? { APP_ENV: undefined } : { APP_ENV: appEnv })
       Object.defineProperty(env, 'MODEL_API_KEY', {
         get() {
-          throw new Error('deepseek 在非 test 不应读取密钥')
+          throw new Error('未知环境不应读取密钥')
         },
         configurable: true,
       })

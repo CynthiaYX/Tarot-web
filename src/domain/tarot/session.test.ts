@@ -131,6 +131,20 @@ function resultFor(session: ReadingSession): ReadingResult {
 }
 
 describe('reading session snapshot validation', () => {
+  it.each([1, 2])('preserves AI disclosure version %i without upgrading on recovery', (aiDisclosureVersion) => {
+    const validated = validateReadingSessionSnapshot(
+      { ...sessionAtSpreading(), aiDisclosureVersion }, validationContext(),
+    )
+    const recovered = recoverReadingSession(validated, { now: () => '2026-08-27T17:00:00.000Z' })
+    expect(recovered.session.aiDisclosureVersion).toBe(aiDisclosureVersion)
+  })
+
+  it.each([0, 3, '2', true, null])('rejects invalid AI disclosure version %j', (aiDisclosureVersion) => {
+    expect(() => validateReadingSessionSnapshot(
+      { ...createSession(), aiDisclosureVersion }, validationContext(),
+    )).toThrow('活动牌局 AI 说明版本无效')
+  })
+
   it('accepts stable phase snapshots and preserves their facts', () => {
     const selecting = sessionAtSelecting()
     const validated = validateReadingSessionSnapshot(selecting, validationContext())

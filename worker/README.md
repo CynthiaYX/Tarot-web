@@ -81,13 +81,13 @@ Content-Type: application/json
 ## 环境变量/绑定
 
 `wrangler.jsonc` 的 `vars` 只放非敏感默认值：`APP_ENV=production`、
-`AI_ENABLED=false`、`AI_PROVIDER=chat-completions`。**默认关闭 AI。**
+`AI_ENABLED=false`、`AI_PROVIDER=deepseek`、`AI_MODEL_ID=deepseek-flash`。**默认关闭 AI**，公开发布命令同时覆盖开关和预算声明。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `AI_ENABLED` | 未设置/false | 必须是字符串 `"true"` 才启用；其它任何值均 `503 DISABLED` |
-| `AI_PROVIDER` | — | 生产：`chat-completions`；`fake` 只允许 `APP_ENV=test`；`deepseek` 是仅 `APP_ENV=test` 的本机调试入口（固定官方端点） |
-| `AI_MODEL_ID` | — | 服务端选择并发送给上游的模型 ID（1–200 字符）；fake 默认 `fake-reading-model`；deepseek 未填时默认 `deepseek-flash`，只允许 `deepseek-flash` / `deepseek-v4-pro` |
+| `AI_PROVIDER` | deepseek | 生产仅允许 `deepseek`；`fake` 与 `chat-completions` 仅允许 `APP_ENV=test` |
+| `AI_MODEL_ID` | deepseek-flash | 生产必须显式指定 `deepseek-flash`；本地 test 调试还允许 `deepseek-v4-pro` |
 | `AI_MODEL_ENDPOINT` | — | chat-completions 的 HTTPS 端点，不允许内嵌用户名/密码/hash；fake 与 deepseek 不读取 |
 | `MODEL_API_KEY` | — | **仅** Cloudflare Secret（`wrangler secret put MODEL_API_KEY`），只放在 Authorization 头；不进 wrangler vars、`VITE_*`、响应或日志。fake 不读取 |
 | `AI_PROVIDER_HARD_BUDGET_CONFIGURED` | — | 必须是 `"true"`（运营者声明已在供应商侧设置硬预算）。**代码无法核验平台预算是否真实生效，不能把该声明当成已实配** |
@@ -98,13 +98,13 @@ Content-Type: application/json
 
 ### 上线前必须完成（生产 fail-closed 的真实保护）
 
-代码默认 fail-closed：`AI_ENABLED=true` 时若缺少 `AI_MODEL_ENDPOINT`、`AI_MODEL_ID`、
+代码默认 fail-closed：`AI_ENABLED=true` 时若缺少 `AI_MODEL_ID`、
 `MODEL_API_KEY`、`AI_PROVIDER_HARD_BUDGET_CONFIGURED="true"`、
-或 `AI_RATE_LIMITER` binding，都会 `503 NOT_CONFIGURED` 且零上游。但以下两项是**部署
+或 `AI_RATE_LIMITER` binding，都会 `503 NOT_CONFIGURED` 且零上游。但以下三项是**部署
 动作**，代码只能要求/声明，不能替运维完成：
 
-1. **限流**：在 Cloudflare 账户创建 Rate Limiting 规则并将 `wrangler.jsonc` 的
-   `ratelimits[0].namespace_id`（当前本地占位 `"1001"`）替换为真实命名空间 ID。
+1. **限流**：`wrangler.jsonc` 为该站指定 `namespace_id="826714395"`，不要与其他应用共享。
+   边缘节点本地限流不是跨地区精确计费上限。
    阈值唯一事实来源是该文件的 `ratelimits[0].simple.limit`（3）与 `simple.period`（60），
    即每 IP **3 次 / 60 秒**；要调整阈值，修改该 binding 配置并重新部署。
    **没有 `AI_RATE_LIMIT_PER_MINUTE` 环境变量旋钮**，旧部署里遗留的同名变量不会控制限流。
@@ -127,7 +127,7 @@ Content-Type: application/json
 问题数据边界、三牌位与输出 JSON 契约，不包含具体问题或牌义。上下文由
 `worker/context.ts` 单独构造。
 
-## 真实供应商适配器（chat completions）
+## 通用适配器（仅 test 环境）
 
 `worker/providers/chat-completions.ts` 使用可注入 `fetchImpl`（测试不联网）：
 
@@ -139,15 +139,14 @@ Content-Type: application/json
   `finish_reason === "length"` → `INVALID_OUTPUT`
 - 适配器只解析并返回模型文本与 token 用量，**不在适配器内修补/改写模型输出**
 
-## DeepSeek 官方适配器（仅本机真实调试）
+## DeepSeek 官方适配器（生产及本机真实调试）
 
 `npm run dev:ai:live` 使用独立启动器；它先要求你填写 `.dev.vars.live.local`，再构建
 公开披露完整的 `dist-ai-live/` 并启动 `APP_ENV=test` / `AI_PROVIDER=deepseek`。详见
-[本地 DeepSeek 调试说明](../docs/05-ai-local-live-debug.md)。生产默认配置与
-`preview:ai` 都不会选择这个适配器。
+[本地 DeepSeek 调试说明](../docs/05-ai-local-live-debug.md)。生产仅在显式启用后调用，`preview:ai` 始终使用模拟供应商。
 
 - `worker/providers/deepseek.ts` 只 POST 固定 `https://api.deepseek.com/chat/completions`；
-  端点不接受环境变量覆写。非 `APP_ENV=test` 或模型不在已知官方白名单时配置失败、
+  端点不接受环境变量覆写。环境或模型不符合上表时配置失败、
   零上游调用。
 - 使用 OpenAI 风格 `messages`（固定系统提示词 + 独立 user 白名单 JSON），但输出格式为
   `response_format: {type:"json_object"}`，并显式 `thinking:{type:"disabled"}`、非流式、
@@ -162,7 +161,6 @@ Content-Type: application/json
   浏览器仍收到固定通用错误；绝不记录或返回上游正文、密钥、问题或回答，不自动重试。
 - 本机 Key 只在临时 `--env-file` 中交给 Wrangler；命令行只带非密钥 `--var`，构建进程
   只接收公开 `VITE_AI_*`。启动器扫描产物无 Key 后审计，并脱敏转发子进程输出。
-- 当前实现仅用注入 fetch 的离线测试验证，未代你发起真实 DeepSeek 请求，也未部署。
 
 ## 日志
 
@@ -207,6 +205,4 @@ curl -i -X POST http://127.0.0.1:8787/api/v1/interpretations \
   --data-binary @valid-request.json
 ```
 
-本次交付**未部署、未调用任何真实模型 API**；DeepSeek 官方适配器只通过注入 fetch 的
-契约/Worker 测试验证。真实调用由你在本机页面自行确认后触发；详见
-[本地 DeepSeek 调试说明](../docs/05-ai-local-live-debug.md)。
+生产命令与回滚见[发布说明](../README.md#部署)。自动测试不使用真实模型；生产站为公开接口，不能用浏览器勾选代替服务端费用保护。

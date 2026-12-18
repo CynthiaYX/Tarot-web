@@ -6,6 +6,7 @@ import {
   type RandomSource,
 } from './random'
 import type {
+  READING_AI_DISCLOSURE_VERSION,
   CardId,
   DrawnCard,
   Orientation,
@@ -34,7 +35,7 @@ export interface CreateReadingSessionInput {
   readonly spread: SpreadDefinition
   readonly cardIds: readonly CardId[]
   readonly now: () => string
-  readonly aiDisclosureVersion?: ReadingSession['aiDisclosureVersion']
+  readonly aiDisclosureVersion?: typeof READING_AI_DISCLOSURE_VERSION
 }
 
 export type ReadingEvent =

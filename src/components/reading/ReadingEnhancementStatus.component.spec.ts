@@ -23,7 +23,7 @@ describe('ReadingEnhancementStatus', () => {
     expect(wrapper.text()).toContain(COPY.ai.aiReadyNote)
   })
 
-  it('失败态使用固定说明，不渲染手动重试入口', () => {
+  it('失败态使用固定说明，仅在启用时允许手动重试', async () => {
     const wrapper = mount(ReadingEnhancementStatus, {
       props: {
         state: 'unavailable',
@@ -35,6 +35,9 @@ describe('ReadingEnhancementStatus', () => {
     expect(error.attributes('role')).toBe('status')
     expect(error.text()).toContain(COPY.ai.errorTitle)
     expect(wrapper.get('[data-testid="ai-error-message"]').text()).toBe(COPY.ai.errors.network)
+    await wrapper.get('[data-testid="ai-retry"]').trigger('click')
+    expect(wrapper.emitted('retry')).toHaveLength(1)
+    await wrapper.setProps({ configured: false })
     expect(wrapper.find('button').exists()).toBe(false)
   })
 

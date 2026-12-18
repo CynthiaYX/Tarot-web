@@ -1,11 +1,12 @@
 import { computed, reactive, type ComputedRef } from 'vue'
 import type { ReadingEnhancer } from '@/adapters/ai/interpretation-api'
 import { COPY } from '@/content/copy'
+import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
 import type { QuestionBlockCategory } from '@/domain/tarot/enhancement'
 import type { ReadingResult, ReadingSession } from '@/domain/tarot/types'
 import type { QuestionSafetyAssessment } from '@/domain/tarot/interpretation'
 import { mergeEnhancement } from '@/shared/tarot/merge-enhancement'
-import type { AiReadingCacheRepository } from './ai-reading-cache'
+import { cacheFailureCode, type AiReadingCacheRepository, type AiReadingCacheValue } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
 
 export type EnhancementState = 'idle' | 'loading' | 'ready' | 'unavailable' | 'blocked'
@@ -28,6 +29,7 @@ export interface ReadingEnhancementOptions {
   readonly enhancer: ReadingEnhancer
   readonly getSession: () => ReadingSession | null
   readonly cache?: AiReadingCacheRepository
+  readonly isEnabled?: () => boolean
 }
 
 export interface ReadingEnhancementController {
@@ -36,6 +38,7 @@ export interface ReadingEnhancementController {
   readonly blockedAssessment: ComputedRef<QuestionSafetyAssessment | null>
   /** 自动入口：同一牌局命中有效缓存时零请求；加载期间重复调用不会重发。 */
   start(): Promise<void>
+  retry(): Promise<void>
   invalidate(): void
 }
 
@@ -98,6 +101,11 @@ export function classifyEnhancementFailure(error: unknown): {
 
 function errorCopyForCode(code: string): string {
   switch (code) {
+    case 'INTERRUPTED':
+    case 'ABORTED':
+      return COPY.ai.errors.interrupted
+    case 'STORAGE_ERROR':
+      return COPY.ai.errors.storage
     case 'CLIENT_TIMEOUT':
     case 'TIMEOUT':
       return COPY.ai.errors.timeout
@@ -187,28 +195,21 @@ export function useReadingEnhancement(
     state.failure = { code, message: errorCopyForCode(code) }
   }
 
-  function cacheGet(session: ReadingSession) {
-    if (!options.cache) return null
+  function cachePut(session: ReadingSession, value: AiReadingCacheValue): boolean {
     try {
-      return options.cache.load(session)
+      options.cache?.save(session, value)
+      return true
     } catch {
-      return null
+      // 终态写入失败时保留原 pending 标记，刷新不能自动重发。
+      return false
     }
   }
 
-  function cachePut(session: ReadingSession, value: {
-    readonly status: 'ready'
-    readonly result: ReadingResult
-  } | {
-    readonly status: 'blocked'
-    readonly category: QuestionBlockCategory
-  }): void {
-    if (!options.cache) return
-    try {
-      options.cache.save(session, value)
-    } catch {
-      // 缓存写失败不影响本次已校验结果的展示；刷新只会重新请求。
-    }
+  function recordFailure(session: ReadingSession, code: string, category?: QuestionBlockCategory): void {
+    failWith(code, category)
+    cachePut(session, code === 'QUESTION_BLOCKED' && category
+      ? { status: 'blocked', category }
+      : { status: 'failed', code: cacheFailureCode(code) })
   }
 
   async function dispatch(session: ReadingSession, request: ReturnType<typeof buildEnhancementRequest> & { ok: true }): Promise<void> {
@@ -241,17 +242,14 @@ export function useReadingEnhancement(
         signal: controller.signal,
       })
       if (!isCurrent()) return
-      activeAbort = null
       const merged = mergeEnhancement({
         baseline,
         request: request.request,
         response,
       })
+      activeAbort = null
       if (!merged.ok) {
-        failWith(merged.code, merged.category)
-        if (merged.code === 'QUESTION_BLOCKED' && merged.category) {
-          cachePut(session, { status: 'blocked', category: merged.category })
-        }
+        recordFailure(session, merged.code, merged.category)
         return
       }
       readyWith(merged.value)
@@ -260,37 +258,43 @@ export function useReadingEnhancement(
       if (!isCurrent()) return
       activeAbort = null
       const failure = classifyEnhancementFailure(error)
-      if (failure.code === 'ABORTED') {
-        state.state = 'idle'
-        state.enhancedResult = null
-        state.failure = null
-        return
-      }
-      failWith(failure.code, failure.category)
-      if (
-        failure.code === 'QUESTION_BLOCKED' &&
-        failure.category
-      ) {
-        cachePut(session, { status: 'blocked', category: failure.category })
-      }
+      recordFailure(session, failure.code === 'ABORTED' ? 'INTERRUPTED' : failure.code, failure.category)
     }
   }
 
-  async function start(): Promise<void> {
-    if (state.state !== 'idle') return
+  async function activate(manual: boolean): Promise<void> {
+    if (state.state !== (manual ? 'unavailable' : 'idle')) return
     const session = options.getSession()
     const built = buildEnhancementRequest(session)
     if (!built.ok || !session) {
       failWith(built.ok ? 'NOT_READY' : built.code, built.ok ? undefined : built.category)
       return
     }
-    const cached = cacheGet(session)
+    const eligible = session.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION &&
+      (options.isEnabled?.() ?? true)
+    let cached: AiReadingCacheValue | null
+    try {
+      cached = options.cache?.load(session) ?? null
+    } catch {
+      if (eligible) failWith('STORAGE_ERROR')
+      return
+    }
+    // 已知的安全阻断不受配置关闭或披露版本变化影响。
+    if (cached?.status === 'blocked') {
+      blockedWith(cached.category)
+      return
+    }
+    if (!eligible) return
     if (cached?.status === 'ready') {
       readyWith(cached.result)
       return
     }
-    if (cached?.status === 'blocked') {
-      blockedWith(cached.category)
+    if (cached && !manual) {
+      failWith(cached.status === 'failed' ? cached.code : 'INTERRUPTED')
+      return
+    }
+    if (!cachePut(session, { status: 'pending' })) {
+      failWith('STORAGE_ERROR')
       return
     }
     await dispatch(session, built)
@@ -311,5 +315,9 @@ export function useReadingEnhancement(
     return BLOCKED_SAFETY[state.blockCategory]
   })
 
-  return { state, displayedResult, blockedAssessment, start, invalidate }
+  return {
+    state, displayedResult, blockedAssessment, invalidate,
+    start: () => activate(false),
+    retry: () => activate(true),
+  }
 }
