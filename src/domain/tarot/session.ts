@@ -90,6 +90,7 @@ const SESSION_KEYS = [
   'createdAt',
   'updatedAt',
 ] as const
+const SESSION_OPTIONAL_KEYS = ['aiDisclosureVersion'] as const
 
 const QUESTION_KEYS = ['category', 'text'] as const
 const DRAWN_CARD_KEYS = [
@@ -391,7 +392,10 @@ export function validateReadingSessionSnapshot(
   value: unknown,
   context: ReadingSessionValidationContext,
 ): ReadingSession {
-  if (!isRecord(value) || !hasExactKeys(value, SESSION_KEYS)) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, SESSION_KEYS, SESSION_OPTIONAL_KEYS)
+  ) {
     invalid('invalid-shape', '活动牌局快照字段不完整或包含未知字段')
   }
 
@@ -405,6 +409,12 @@ export function validateReadingSessionSnapshot(
     !isFiniteTimestamp(value.updatedAt)
   ) {
     invalid('invalid-shape', '活动牌局基础字段无效')
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(value, 'aiDisclosureVersion') &&
+    value.aiDisclosureVersion !== 1
+  ) {
+    invalid('invalid-shape', '活动牌局 AI 说明版本无效')
   }
 
   validateVersions(value, context)

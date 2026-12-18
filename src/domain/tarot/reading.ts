@@ -34,6 +34,7 @@ export interface CreateReadingSessionInput {
   readonly spread: SpreadDefinition
   readonly cardIds: readonly CardId[]
   readonly now: () => string
+  readonly aiDisclosureVersion?: ReadingSession['aiDisclosureVersion']
 }
 
 export type ReadingEvent =
@@ -237,6 +238,9 @@ export function createReadingSession(
     result: null,
     createdAt,
     updatedAt: createdAt,
+    ...(input.aiDisclosureVersion === undefined
+      ? {}
+      : { aiDisclosureVersion: input.aiDisclosureVersion }),
   }
 }
 

@@ -37,7 +37,7 @@ export default defineConfig({
       PREVIEW_PORT: '8791',
       PREVIEW_ASSETS_DIR: 'dist-ai-e2e',
       PREVIEW_LOG_FILE: 'test-results/ai-e2e/worker-8791.log',
-      PREVIEW_AI_FAKE_DELAY_MS: '1400',
+      PREVIEW_AI_FAKE_DELAY_MS: '5000',
       PREVIEW_AI_FAKE_SCENARIO: 'ok',
     },
   },

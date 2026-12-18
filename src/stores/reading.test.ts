@@ -27,6 +27,7 @@ import {
   useReadingStore,
 } from './reading'
 import { bootstrapReadingStore } from '@/features/reading/app-bootstrap'
+import type { AiReadingCacheRepository } from '@/features/reading/ai-reading-cache'
 
 const CARD_IDS = TAROT_CARD_DEFINITIONS.map((card) => card.id)
 
@@ -150,7 +151,7 @@ function resultFor(session: ReadingSession): ReadingResult {
   }
 }
 
-function createTestStore() {
+function createTestStore(aiCache?: AiReadingCacheRepository) {
   const storage = new MemoryStorage()
   const repository = new LocalActiveSessionRepository(
     {
@@ -165,9 +166,10 @@ function createTestStore() {
   const store = useReadingStore()
   store.configureDependencies({
     repository,
+    ...(aiCache ? { aiCache } : {}),
     now: () => '2026-08-27T18:00:00.000Z',
   })
-  return { store, repository, storage }
+  return { store, repository, storage, aiCache }
 }
 
 describe('reading store persistence and recovery', () => {
@@ -298,6 +300,45 @@ describe('reading store persistence and recovery', () => {
       failedCardIds: [],
     })
     expect(repository.load()).toBeNull()
+  })
+
+  it('clears the AI cache when a different session replaces the current one or the session is cleared', () => {
+    let clears = 0
+    const cache: AiReadingCacheRepository = {
+      load: () => null,
+      save: () => {},
+      clear: () => {
+        clears += 1
+      },
+    }
+    const { store, repository } = createTestStore(cache)
+
+    store.commitSession(createSession('first'))
+    expect(clears).toBe(0)
+    store.commitSession(createSession('second'))
+    expect(clears).toBe(1)
+    expect(repository.load()?.sessionId).toBe('second')
+    store.clearActiveSession()
+    expect(clears).toBe(2)
+    expect(repository.load()).toBeNull()
+  })
+
+  it('keeps the current session when the AI cache cannot be cleared', () => {
+    const cache: AiReadingCacheRepository = {
+      load: () => null,
+      save: () => {},
+      clear: () => {
+        throw new Error('cache locked')
+      },
+    }
+    const { store, repository } = createTestStore(cache)
+    const original = createSession('original')
+    store.commitSession(original)
+
+    expect(() => store.clearActiveSession()).toThrow('cache locked')
+    expect(store.currentSession).toBe(original)
+    expect(repository.load()?.sessionId).toBe('original')
+    expect(store.recoveryStatus).toBe('storage-failed')
   })
 
   it('requires explicit replacement confirmation and preserves old facts on denial or failure', () => {

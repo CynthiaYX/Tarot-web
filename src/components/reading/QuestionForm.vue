@@ -196,6 +196,7 @@ function submit(): void {
 
       <section class="form-block question-form__actions form-actions">
         <slot name="notices" />
+        <slot name="ai-notice" />
         <div
           v-if="errorMessage"
           id="question-form-error"

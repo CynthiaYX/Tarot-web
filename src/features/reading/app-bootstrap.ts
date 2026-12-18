@@ -1,4 +1,5 @@
 import { createDefaultActiveSessionRepository } from '@/adapters/storage/active-session'
+import { createDefaultAiReadingCacheRepository } from './ai-reading-cache'
 import {
   TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
@@ -33,6 +34,7 @@ export interface ReadingBootstrapTarget {
 export function bootstrapReadingStore(target: ReadingBootstrapTarget): void {
   target.configureDependencies({
     repository: createDefaultActiveSessionRepository(READING_BOOTSTRAP_CONTEXT),
+    aiCache: createDefaultAiReadingCacheRepository(),
   })
   target.restoreActiveSession({ interpret: interpretSession })
 }

@@ -10,7 +10,14 @@ import {
 import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
+import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
+import {
+  normalizeEnhancementConfig,
+  readEnhancementConfigFromEnv,
+  type EnhancementEntryConfig,
+} from '@/features/reading/enhancement-config'
 import { COPY } from '@/content/copy'
+import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
 
 /**
  * 首页：牌局的唯一入口。
@@ -24,6 +31,10 @@ import { COPY } from '@/content/copy'
  */
 const router = useRouter()
 const readingStore = useReadingStore()
+const props = defineProps<{
+  /** 测试可注入公开的 AI 披露配置；默认读取 VITE_AI_* 构建变量。 */
+  aiConfig?: EnhancementEntryConfig | null
+}>()
 const animationMode = useAnimationMode()
 
 const appName = import.meta.env.VITE_APP_NAME || COPY.common.appName
@@ -52,6 +63,20 @@ const showRecoveryNote = computed(
     readingStore.recoveryStatus === 'invalid-cleared' ||
     readingStore.recoveryStatus === 'version-outdated',
 )
+const legacyAiConfig = computed(() => {
+  const config = props.aiConfig === undefined
+    ? readEnhancementConfigFromEnv()
+    : normalizeEnhancementConfig(props.aiConfig)
+  const session = readingStore.currentSession
+  if (
+    !config ||
+    session?.phase !== 'completed' ||
+    session.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION
+  ) {
+    return null
+  }
+  return config
+})
 
 async function goTo(route: string): Promise<boolean> {
   try {
@@ -152,6 +177,13 @@ async function onStartNew(): Promise<void> {
             {{ continueLabel }}
           </button>
         </article>
+
+        <AiDisclosureNotice
+          v-if="legacyAiConfig"
+          :provider-name="legacyAiConfig.providerName"
+          :provider-retention="legacyAiConfig.providerRetention"
+          legacy
+        />
 
         <button
           class="home-view__button home-view__button--primary"

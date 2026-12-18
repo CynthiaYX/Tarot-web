@@ -21,6 +21,10 @@ import {
   type ActiveSessionRepository,
 } from '@/adapters/storage/active-session'
 import { COPY } from '@/content/copy'
+import {
+  createDefaultAiReadingCacheRepository,
+  type AiReadingCacheRepository,
+} from '@/features/reading/ai-reading-cache'
 
 export type ResourceAvailabilityStatus = 'unknown' | 'ready' | 'degraded'
 
@@ -40,6 +44,7 @@ export type ReadingRecoveryStatus =
 
 export interface ReadingStoreDependencies {
   readonly repository: ActiveSessionRepository
+  readonly aiCache?: AiReadingCacheRepository
   readonly now?: () => string
 }
 
@@ -89,7 +94,21 @@ export const useReadingStore = defineStore('reading', () => {
   const recoveryMessage = ref<string | null>(null)
 
   let configuredRepository: ActiveSessionRepository | undefined
+  let configuredAiCache: AiReadingCacheRepository | undefined
   let configuredNow: () => string = () => new Date().toISOString()
+  const noopAiCache: AiReadingCacheRepository = {
+    load: () => null,
+    save: () => {},
+    clear: () => {},
+  }
+
+  function aiCache(): AiReadingCacheRepository {
+    if (configuredAiCache) return configuredAiCache
+    // 单测注入自定义牌局仓储且未注入 AI 缓存时，不触碰真实浏览器存储。
+    if (configuredRepository) return noopAiCache
+    configuredAiCache = createDefaultAiReadingCacheRepository()
+    return configuredAiCache
+  }
 
   function repository(): ActiveSessionRepository {
     if (!configuredRepository) {
@@ -109,10 +128,25 @@ export const useReadingStore = defineStore('reading', () => {
 
   function configureDependencies(dependencies: ReadingStoreDependencies): void {
     configuredRepository = dependencies.repository
+    configuredAiCache = dependencies.aiCache
     configuredNow = dependencies.now ?? (() => new Date().toISOString())
   }
 
   function commitSession(nextSession: ReadingSession): void {
+    const current = session.value
+    if (
+      current &&
+      (current.sessionId !== nextSession.sessionId ||
+        current.result !== nextSession.result ||
+        nextSession.phase !== 'completed')
+    ) {
+      try {
+        aiCache().clear()
+      } catch (error) {
+        setStorageFailure(error)
+        throw error
+      }
+    }
     try {
       repository().save(nextSession)
     } catch (error) {
@@ -209,6 +243,12 @@ export const useReadingStore = defineStore('reading', () => {
   }
 
   function clearActiveSession(): void {
+    try {
+      aiCache().clear()
+    } catch (error) {
+      setStorageFailure(error)
+      throw error
+    }
     try {
       repository().clear()
     } catch (error) {

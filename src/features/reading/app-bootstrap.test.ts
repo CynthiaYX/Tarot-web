@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import mainSource from '@/main.ts?raw'
 import appSource from '@/App.vue?raw'
 import { LocalActiveSessionRepository } from '@/adapters/storage/active-session'
+import { LocalAiReadingCacheRepository } from './ai-reading-cache'
 import {
   TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
@@ -20,12 +21,14 @@ describe('reading app bootstrap', () => {
   it('configures the complete Tarot context before restoring exactly once', () => {
     const calls: string[] = []
     let configuredRepository: unknown
+    let configuredAiCache: unknown
     let restoreOptions: { interpret?: typeof interpretSession } | undefined
 
     bootstrapReadingStore({
-      configureDependencies: ({ repository }) => {
+      configureDependencies: ({ repository, aiCache }) => {
         calls.push('configure')
         configuredRepository = repository
+        configuredAiCache = aiCache
       },
       restoreActiveSession: (options) => {
         calls.push('restore')
@@ -36,6 +39,7 @@ describe('reading app bootstrap', () => {
     expect(calls).toEqual(['configure', 'restore'])
     expect(calls.filter((call) => call === 'restore')).toHaveLength(1)
     expect(configuredRepository).toBeInstanceOf(LocalActiveSessionRepository)
+    expect(configuredAiCache).toBeInstanceOf(LocalAiReadingCacheRepository)
     expect(restoreOptions?.interpret).toBe(interpretSession)
     expect(READING_BOOTSTRAP_CONTEXT).toEqual({
       cardIds: TAROT_CARD_DEFINITIONS.map((card) => card.id),

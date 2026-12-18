@@ -1,5 +1,9 @@
-import type { QuestionContext, ReadingSession, SessionId } from '@/domain/tarot'
-import { createReadingSession } from '@/domain/tarot'
+import {
+  createReadingSession,
+  type QuestionContext,
+  type ReadingSession,
+  type SessionId,
+} from '@/domain/tarot'
 import {
   TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
@@ -12,6 +16,7 @@ import { normalizeQuestionText } from './question-safety'
 export interface SessionFactoryDependencies {
   readonly now?: () => string
   readonly createSessionId?: () => SessionId
+  readonly aiDisclosureVersion?: 1
 }
 
 let sessionSequence = 0
@@ -47,6 +52,6 @@ export function createSessionFromQuestion(
     spread: THREE_CARD_SPREAD,
     cardIds: TAROT_CARD_DEFINITIONS.map((card) => card.id),
     now,
+    aiDisclosureVersion: dependencies.aiDisclosureVersion,
   })
 }
-

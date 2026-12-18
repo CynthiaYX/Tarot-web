@@ -6,10 +6,17 @@ import { validateQuestionDraft } from '@/features/reading/question-form'
 import { createSessionFromQuestion } from '@/features/reading/session-factory'
 import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
+import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { COPY } from '@/content/copy'
 import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
 import {
+  normalizeEnhancementConfig,
+  readEnhancementConfigFromEnv,
+  type EnhancementEntryConfig,
+} from '@/features/reading/enhancement-config'
+import {
+  READING_AI_DISCLOSURE_VERSION,
   getAvailableQuestionCategories,
   type QuestionCategory,
   type QuestionSafetyAssessment,
@@ -30,6 +37,16 @@ import {
  */
 const router = useRouter()
 const readingStore = useReadingStore()
+const props = defineProps<{
+  /** 测试可注入公开的 AI 披露配置；默认读取 VITE_AI_* 构建变量。 */
+  aiConfig?: EnhancementEntryConfig | null
+}>()
+
+const aiConfig = computed<EnhancementEntryConfig | null>(() =>
+  props.aiConfig === undefined
+    ? readEnhancementConfigFromEnv()
+    : normalizeEnhancementConfig(props.aiConfig),
+)
 
 const availableCategories = getAvailableQuestionCategories(
   TAROT_CARD_DEFINITIONS,
@@ -88,7 +105,9 @@ async function submit(): Promise<void> {
     const nextSession = createSessionFromQuestion({
       category: validation.category,
       text: validation.normalizedText,
-    })
+    }, aiConfig.value
+      ? { aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
+      : {})
     if (readingStore.hasActiveSession) {
       readingStore.replaceSession(nextSession, { confirmed: true })
     } else {
@@ -148,6 +167,15 @@ async function submit(): Promise<void> {
         <RecoveryNotice
           :message="recoveryErrorMessage"
           :status="readingStore.recoveryStatus"
+        />
+      </template>
+      <template
+        v-if="aiConfig"
+        #ai-notice
+      >
+        <AiDisclosureNotice
+          :provider-name="aiConfig.providerName"
+          :provider-retention="aiConfig.providerRetention"
         />
       </template>
     </QuestionForm>

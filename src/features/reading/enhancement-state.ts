@@ -1,21 +1,17 @@
 import { computed, reactive, type ComputedRef } from 'vue'
 import type { ReadingEnhancer } from '@/adapters/ai/interpretation-api'
 import { COPY } from '@/content/copy'
-import type {
-  QuestionBlockCategory,
-} from '@/domain/tarot/enhancement'
+import type { QuestionBlockCategory } from '@/domain/tarot/enhancement'
 import type { ReadingResult, ReadingSession } from '@/domain/tarot/types'
 import type { QuestionSafetyAssessment } from '@/domain/tarot/interpretation'
 import { mergeEnhancement } from '@/shared/tarot/merge-enhancement'
+import type { AiReadingCacheRepository } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
 
 export type EnhancementState = 'idle' | 'loading' | 'ready' | 'unavailable' | 'blocked'
-export type InterpretationVersion = 'base' | 'enhanced'
 
 export interface EnhancementFailure {
-  /** 稳定错误码，仅用于诊断/测试；绝不携带上游正文或原始 error.message。 */
   readonly code: string
-  /** 面向用户的可理解说明，来自固定文案表。 */
   readonly message: string
 }
 
@@ -26,33 +22,24 @@ export interface ReadingEnhancementSnapshot {
   enhancedResult: ReadingResult | null
   failure: EnhancementFailure | null
   blockCategory: QuestionBlockCategory | null
-  activeVersion: InterpretationVersion
 }
 
 export interface ReadingEnhancementOptions {
   readonly enhancer: ReadingEnhancer
-  /** 当前结果页绑定的牌局；清局/新局后返回新的 session 或 null。 */
   readonly getSession: () => ReadingSession | null
+  readonly cache?: AiReadingCacheRepository
 }
 
 export interface ReadingEnhancementController {
   readonly state: ReadingEnhancementSnapshot
-  /** blocked 时恒为 null（绝不回退展示规则版）；ready 且选增强时为合并后的结果。 */
   readonly displayedResult: ComputedRef<ReadingResult | null>
-  /** 仅当状态是 blocked 时给出对应固定安全评估，供安全提示组件展示。 */
   readonly blockedAssessment: ComputedRef<QuestionSafetyAssessment | null>
-  /** 用户阅读披露后主动确认；仅 idle 可用，同局连续触发不会重复请求。 */
+  /** 自动入口：同一牌局命中有效缓存时零请求；加载期间重复调用不会重发。 */
   start(): Promise<void>
-  /** 仅在技术失败 unavailable 后手动重试，会发起一个新请求。 */
-  retry(): Promise<void>
-  /** 用户取消当前请求或离开/清局/卸载时调用：中止并清空所有内存状态。 */
   invalidate(): void
-  setVersion(version: InterpretationVersion): void
 }
 
-const BLOCKED_SAFETY: Readonly<
-  Record<QuestionBlockCategory, QuestionSafetyAssessment>
-> = {
+const BLOCKED_SAFETY: Readonly<Record<QuestionBlockCategory, QuestionSafetyAssessment>> = {
   crisis: {
     category: 'crisis',
     action: 'interrupt',
@@ -79,7 +66,6 @@ const BLOCKED_SAFETY: Readonly<
   },
 }
 
-/** 服务端 422 QUESTION_BLOCKED 的 category → 第02步固定安全提示/改写引导。 */
 export function safetyAssessmentForBlockCategory(
   category: QuestionBlockCategory,
 ): QuestionSafetyAssessment {
@@ -87,18 +73,10 @@ export function safetyAssessmentForBlockCategory(
 }
 
 function isBlockCategory(value: unknown): value is QuestionBlockCategory {
-  return (
-    value === 'crisis' ||
-    value === 'high-risk' ||
-    value === 'third-party-privacy' ||
-    value === 'future-prediction'
-  )
+  return value === 'crisis' || value === 'high-risk' ||
+    value === 'third-party-privacy' || value === 'future-prediction'
 }
 
-/**
- * 只读取稳定错误码/分类，不读取或回显上游正文。
- * 任何未知异常统一归入 generic，避免把原始响应文本带进 UI。
- */
 export function classifyEnhancementFailure(error: unknown): {
   readonly code: string
   readonly message: string
@@ -112,15 +90,10 @@ export function classifyEnhancementFailure(error: unknown): {
     else if (candidate.name === 'AbortError') code = 'ABORTED'
     if (isBlockCategory(candidate.category)) category = candidate.category
   }
-
   if (code === 'QUESTION_BLOCKED' && category) {
     return { code, message: BLOCKED_SAFETY[category].message, category }
   }
-
-  return {
-    code,
-    message: errorCopyForCode(code),
-  }
+  return { code, message: errorCopyForCode(code) }
 }
 
 function errorCopyForCode(code: string): string {
@@ -158,9 +131,8 @@ function errorCopyForCode(code: string): string {
 }
 
 /**
- * 结果页的增强状态机（仅内存）。不导入 Pinia，不写 session、快照或任何存储。
- * 每次请求绑定发起时的 sessionId / 规则版基准 / AbortSignal，响应回来后再核对
- * requestId、signal、当前 session 与基准身份；迟到成功或失败一律静默丢弃。
+ * 结果页的自动增强状态机。规则版始终是会话里的基准；成功结果或安全阻断另存独立缓存。
+ * 每次请求绑定发起时的 sessionId、规则版基准与 AbortSignal；离开/清局后的迟到响应丢弃。
  */
 export function useReadingEnhancement(
   options: ReadingEnhancementOptions,
@@ -171,9 +143,7 @@ export function useReadingEnhancement(
     enhancedResult: null,
     failure: null,
     blockCategory: null,
-    activeVersion: 'base',
   })
-
   let activeAbort: AbortController | null = null
 
   function abortActive(): void {
@@ -185,63 +155,75 @@ export function useReadingEnhancement(
 
   function reset(abort: boolean): void {
     if (abort) abortActive()
-    // requestId 继续前进：旧请求即使忽略 signal 并迟到返回，也无法再匹配当前状态。
     state.requestId += 1
     state.state = 'idle'
     state.enhancedResult = null
     state.failure = null
     state.blockCategory = null
-    state.activeVersion = 'base'
+  }
+
+  function readyWith(result: ReadingResult): void {
+    state.state = 'ready'
+    state.enhancedResult = result
+    state.failure = null
+    state.blockCategory = null
+  }
+
+  function blockedWith(category: QuestionBlockCategory): void {
+    state.enhancedResult = null
+    state.failure = null
+    state.blockCategory = category
+    state.state = 'blocked'
   }
 
   function failWith(code: string, category?: QuestionBlockCategory): void {
     state.enhancedResult = null
-    state.activeVersion = 'base'
     if (code === 'QUESTION_BLOCKED' && category) {
-      state.state = 'blocked'
-      state.blockCategory = category
-      state.failure = null
+      blockedWith(category)
       return
     }
     state.state = 'unavailable'
     state.blockCategory = null
-    state.failure = {
-      code,
-      message: errorCopyForCode(code),
+    state.failure = { code, message: errorCopyForCode(code) }
+  }
+
+  function cacheGet(session: ReadingSession) {
+    if (!options.cache) return null
+    try {
+      return options.cache.load(session)
+    } catch {
+      return null
     }
   }
 
-  /**
-   * 响应到达时发现已不是当前请求：若是显式取消/失效（requestId 已变或 controller 已被中止），
-   * 什么都不做；若是会话/基准在未显式失效的情况下被替换，则立即清空本控制器，
-   * 确保旧结果不会落在新牌局上。
-   */
-  function settleStale(controller: AbortController, requestId: number): void {
-    if (state.requestId !== requestId) return
-    if (activeAbort !== controller) return
-    reset(true)
+  function cachePut(session: ReadingSession, value: {
+    readonly status: 'ready'
+    readonly result: ReadingResult
+  } | {
+    readonly status: 'blocked'
+    readonly category: QuestionBlockCategory
+  }): void {
+    if (!options.cache) return
+    try {
+      options.cache.save(session, value)
+    } catch {
+      // 缓存写失败不影响本次已校验结果的展示；刷新只会重新请求。
+    }
   }
 
-  async function dispatch(): Promise<void> {
+  async function dispatch(session: ReadingSession, request: ReturnType<typeof buildEnhancementRequest> & { ok: true }): Promise<void> {
     const requestId = state.requestId + 1
     state.requestId = requestId
     state.enhancedResult = null
     state.failure = null
     state.blockCategory = null
-    state.activeVersion = 'base'
-
-    const session = options.getSession()
-    const built = buildEnhancementRequest(session)
-    if (!built.ok || !session || !session.result) {
-      const code = built.ok ? 'NOT_READY' : built.code
-      const category = built.ok ? undefined : built.category
-      failWith(code, category)
-      return
-    }
 
     const baseline = session.result
+    if (!baseline) {
+      failWith('NOT_READY')
+      return
+    }
     const sessionId = session.sessionId
-    const request = built.request
     const controller = new AbortController()
     activeAbort = controller
     state.state = 'loading'
@@ -250,85 +232,77 @@ export function useReadingEnhancement(
       if (state.requestId !== requestId) return false
       if (controller.signal.aborted || activeAbort !== controller) return false
       const current = options.getSession()
-      if (!current || current.sessionId !== sessionId) return false
-      if (current.phase !== 'completed') return false
-      if (current.result !== baseline) return false
-      return true
+      return !!current && current.sessionId === sessionId &&
+        current.phase === 'completed' && current.result === baseline
     }
 
     try {
-      const response = await options.enhancer.enhance(request, {
+      const response = await options.enhancer.enhance(request.request, {
         signal: controller.signal,
       })
-      if (!isCurrent()) {
-        settleStale(controller, requestId)
-        return
-      }
-
-      const merged = mergeEnhancement({ baseline, request, response })
-      if (!isCurrent()) {
-        settleStale(controller, requestId)
-        return
-      }
+      if (!isCurrent()) return
       activeAbort = null
+      const merged = mergeEnhancement({
+        baseline,
+        request: request.request,
+        response,
+      })
       if (!merged.ok) {
         failWith(merged.code, merged.category)
+        if (merged.code === 'QUESTION_BLOCKED' && merged.category) {
+          cachePut(session, { status: 'blocked', category: merged.category })
+        }
         return
       }
-      state.state = 'ready'
-      state.enhancedResult = merged.value
-      state.failure = null
-      state.blockCategory = null
-      state.activeVersion = 'enhanced'
+      readyWith(merged.value)
+      cachePut(session, { status: 'ready', result: merged.value })
     } catch (error) {
-      if (!isCurrent()) {
-        settleStale(controller, requestId)
-        return
-      }
+      if (!isCurrent()) return
       activeAbort = null
       const failure = classifyEnhancementFailure(error)
       if (failure.code === 'ABORTED') {
         state.state = 'idle'
         state.enhancedResult = null
         state.failure = null
-        state.activeVersion = 'base'
         return
       }
       failWith(failure.code, failure.category)
+      if (
+        failure.code === 'QUESTION_BLOCKED' &&
+        failure.category
+      ) {
+        cachePut(session, { status: 'blocked', category: failure.category })
+      }
     }
   }
 
   async function start(): Promise<void> {
     if (state.state !== 'idle') return
-    await dispatch()
-  }
-
-  async function retry(): Promise<void> {
-    if (state.state !== 'unavailable') return
-    await dispatch()
+    const session = options.getSession()
+    const built = buildEnhancementRequest(session)
+    if (!built.ok || !session) {
+      failWith(built.ok ? 'NOT_READY' : built.code, built.ok ? undefined : built.category)
+      return
+    }
+    const cached = cacheGet(session)
+    if (cached?.status === 'ready') {
+      readyWith(cached.result)
+      return
+    }
+    if (cached?.status === 'blocked') {
+      blockedWith(cached.category)
+      return
+    }
+    await dispatch(session, built)
   }
 
   function invalidate(): void {
     reset(true)
   }
 
-  function setVersion(version: InterpretationVersion): void {
-    if (state.state !== 'ready' || state.enhancedResult === null) {
-      state.activeVersion = 'base'
-      return
-    }
-    state.activeVersion = version
-  }
-
   const displayedResult = computed<ReadingResult | null>(() => {
     if (state.state === 'blocked') return null
-    if (
-      state.state === 'ready' &&
-      state.activeVersion === 'enhanced' &&
-      state.enhancedResult !== null
-    ) {
-      return state.enhancedResult
-    }
+    if (state.state === 'ready') return state.enhancedResult
     return options.getSession()?.result ?? null
   })
 
@@ -337,13 +311,5 @@ export function useReadingEnhancement(
     return BLOCKED_SAFETY[state.blockCategory]
   })
 
-  return {
-    state,
-    displayedResult,
-    blockedAssessment,
-    start,
-    retry,
-    invalidate,
-    setVersion,
-  }
+  return { state, displayedResult, blockedAssessment, start, invalidate }
 }

@@ -8,6 +8,8 @@ import {
 } from '@/test/component/browser-stubs'
 import HomeView from '@/views/HomeView.vue'
 import type { ReadingSession } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
+import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers'
 
 /**
  * 首页用例（步骤 4）。
@@ -164,5 +166,44 @@ describe('HomeView', () => {
     expect(oracle.classes()).toContain('is-highlighted')
     await start.trigger('pointerleave')
     expect(oracle.classes()).not.toContain('is-highlighted')
+  })
+
+  it('旧版已完成牌局只说明不会自动发送，不展示“本局将生成”的 AI 说明', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      props: { aiConfig: AI_TEST_CONFIG },
+      initialState: {
+        reading: {
+          session: session('completed', {} as ReadingSession['result']),
+          recoveryStatus: 'restored',
+          recoveryMessage: null,
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="ai-legacy-note"]').text()).toBe(
+      COPY.ai.legacyDisclosureNote,
+    )
+    expect(wrapper.text()).not.toContain(COPY.ai.aiNoticeTitle)
+    expect(wrapper.text()).not.toContain(AI_TEST_CONFIG.providerName)
+  })
+
+  it('已记录当前 AI 说明的牌局不在首页重复显示旧版提示', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      props: { aiConfig: AI_TEST_CONFIG },
+      initialState: {
+        reading: {
+          session: {
+            ...session('completed', {} as ReadingSession['result']),
+            aiDisclosureVersion: 1,
+          },
+          recoveryStatus: 'restored',
+          recoveryMessage: null,
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="ai-disclosure-notice"]').exists()).toBe(false)
   })
 })

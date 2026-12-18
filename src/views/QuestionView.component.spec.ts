@@ -6,6 +6,8 @@ import QuestionView from '@/views/QuestionView.vue'
 import { useReadingStore } from '@/stores/reading'
 import { READING_ROUTES } from '@/features/reading/routes'
 import type { QuestionCategory, ReadingSession } from '@/domain/tarot'
+import { COPY } from '@/content/copy'
+import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers'
 
 function session(
   phase: ReadingSession['phase'],
@@ -30,10 +32,14 @@ function session(
   }
 }
 
-async function mountPage(initialState: Record<string, unknown> = {}) {
+async function mountPage(
+  initialState: Record<string, unknown> = {},
+  props: Record<string, unknown> = {},
+) {
   return mountWebComponent(QuestionView, {
     initialRoute: '/question',
     initialState: { reading: { session: null, ...initialState } },
+    props,
   })
 }
 
@@ -147,6 +153,42 @@ describe('QuestionView', () => {
       expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
     },
   )
+
+  it('discloses the provider before submission and marks a new session as AI-noticed', async () => {
+    const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const readingStore = useReadingStore(pinia)
+
+    const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
+    expect(notice.text()).toContain(AI_TEST_CONFIG.providerName)
+    expect(notice.text()).toContain(AI_TEST_CONFIG.providerRetention)
+    expect(notice.text()).toContain(COPY.ai.sendingFacts)
+    expect(notice.text()).toContain(COPY.ai.aiStorageNote)
+    expect(wrapper.text().indexOf(notice.text())).toBeLessThan(
+      wrapper.text().indexOf('开始探索'),
+    )
+
+    await enterQuestion(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(readingStore.commitSession).toHaveBeenCalledWith(
+      expect.objectContaining({ aiDisclosureVersion: 1 }),
+    )
+  })
+
+  it('shows no AI disclosure and records no AI marker when the feature is disabled', async () => {
+    const { wrapper, pinia } = await mountPage({}, { aiConfig: null })
+    const readingStore = useReadingStore(pinia)
+
+    expect(wrapper.find('[data-testid="ai-disclosure-notice"]').exists()).toBe(false)
+    await enterQuestion(wrapper)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const committed = vi.mocked(readingStore.commitSession).mock.calls[0]?.[0]
+    expect(committed).toBeDefined()
+    expect('aiDisclosureVersion' in (committed as ReadingSession)).toBe(false)
+  })
 
   it('shows the version-outdated recovery notice before the submit button', async () => {
     const { wrapper } = await mountPage({
