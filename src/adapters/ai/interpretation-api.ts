@@ -15,12 +15,13 @@ import {
  * endpoint、密钥或模型参数；请求体只来自已规范化的最小事实契约。
  */
 export const INTERPRETATION_API_PATH = '/api/v1/interpretations'
-/** 客户端总超时。服务端上游超时更短（15 秒），这里只负责不让页面无限等待。 */
+/** 仅计算 Worker 请求时间，不包含用户在浏览器完成挑战的时间。 */
 export const INTERPRETATION_TIMEOUT_MS = 20_000
 
 export type EnhancementApiFailureCode =
   | EnhancementErrorCode
   | 'NETWORK_ERROR'
+  | 'FORBIDDEN'
   | 'CLIENT_TIMEOUT'
   | 'INVALID_RESPONSE'
   | 'ABORTED'
@@ -64,6 +65,7 @@ export type EnhancerFetch = (
 ) => Promise<Response>
 
 export interface BrowserReadingEnhancerOptions {
+  readonly getToken: (signal: AbortSignal) => string | Promise<string>
   readonly fetch?: EnhancerFetch
   readonly timer?: EnhancerTimer
   readonly timeoutMs?: number
@@ -88,9 +90,10 @@ const BLOCK_CATEGORIES: readonly QuestionBlockCategory[] = [
  * 一律视为无效响应，而不是猜测服务端想表达什么。
  */
 const STATUS_ERROR_CODES: Readonly<
-  Partial<Record<number, readonly EnhancementErrorCode[]>>
+  Partial<Record<number, readonly (EnhancementErrorCode | 'FORBIDDEN')[]>>
 > = {
   400: ['INVALID_INPUT'],
+  403: ['FORBIDDEN'],
   409: ['VERSION_MISMATCH'],
   413: ['PAYLOAD_TOO_LARGE'],
   422: ['QUESTION_BLOCKED'],
@@ -147,7 +150,7 @@ function parseErrorBody(status: number, text: string): never {
 
   // 只有 422 QUESTION_BLOCKED 允许 category；其他错误严格只有 code 一个键。
   if (keys.length !== 1) throw invalidResponse()
-  throw new EnhancementRequestError(code as EnhancementErrorCode)
+  throw new EnhancementRequestError(code as EnhancementApiFailureCode)
 }
 
 function interpretResponse(
@@ -175,7 +178,7 @@ function interpretResponse(
  * 超时与取消都会中止底层 fetch，并用竞速保证即使 fetch 忽略 signal 也能结束。
  */
 export function createBrowserReadingEnhancer(
-  options: BrowserReadingEnhancerOptions = {},
+  options: BrowserReadingEnhancerOptions,
 ): ReadingEnhancer {
   const fetchImpl: EnhancerFetch =
     options.fetch ??
@@ -196,6 +199,16 @@ export function createBrowserReadingEnhancer(
         )
       }
       const normalizedRequest = validatedRequest.value
+
+      let token: string
+      try {
+        const credential = options.getToken(signal)
+        token = typeof credential === 'string' ? credential : await credential
+      } catch {
+        throw new EnhancementRequestError(signal.aborted ? 'ABORTED' : 'FORBIDDEN')
+      }
+      if (signal.aborted) throw new EnhancementRequestError('ABORTED')
+      if (!token?.trim() || token.length > 2048) throw new EnhancementRequestError('FORBIDDEN')
 
       const controller = new AbortController()
       let settled = false
@@ -240,6 +253,7 @@ export function createBrowserReadingEnhancer(
             headers: {
               accept: 'application/json',
               'content-type': 'application/json',
+              'X-Turnstile-Token': token,
             },
             body: JSON.stringify(normalizedRequest),
             signal: controller.signal,

@@ -152,7 +152,7 @@ home: {
   },
   ai: {
     aiNoticeTitle: 'AI 辅助解读（可选）',
-    aiNoticeIntro: '不勾选也能查看完整的本地规则解读。勾选后，首次进入本局结果页时，本站会自动将以下内容发送给服务商：',
+    aiNoticeIntro: '不勾选也能查看完整的本地规则解读。勾选后，可在结果页主动请求 AI 解读。通过 Cloudflare Turnstile 安全验证后，本站会将以下内容发送给 AI 服务商：',
     consentLabel: '我同意仅为本局发送上述信息，生成 AI 辅助解读。',
     aiRetentionLabel: '数据留存说明',
     sendingFacts:
@@ -188,6 +188,8 @@ home: {
     confirm: '同意并发送',
     dismiss: '取消',
     loading: '正在生成 AI 辅助解读…',
+    verifying: '正在进行安全验证…',
+    verificationHint: '如出现 Cloudflare 验证框，请按提示操作。你可以继续阅读基础解读。',
     loadingHint: '正在结合本局问题与牌面生成解读，请稍候。',
     cancelRequest: '取消本次请求',
     baseLabel: '基础解读',
@@ -205,6 +207,7 @@ home: {
       storage: '无法保存本次请求状态，未自动发送。基础解读完整保留。',
       timeout: 'AI 解读请求超时。当前展示基础解读（规则版），你可以手动重试。',
       network: '无法连接 AI 解读服务。当前先展示基础解读（规则版），它仍完整保留；请检查网络。',
+      verification: '安全验证未完成或已过期。基础解读完整保留，你可以重新验证。',
       rateLimited: 'AI 解读请求过于频繁。当前先展示基础解读（规则版），它仍完整保留；请稍后再试。',
       budget: 'AI 解读额度暂时受限。当前先展示基础解读（规则版），它仍完整保留；请稍后再试。',
       disabled: 'AI 辅助解读当前未开放或暂不可用。当前先展示基础解读（规则版），它仍完整保留。',

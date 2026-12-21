@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ResultView from '@/views/ResultView.vue'
@@ -95,6 +95,64 @@ function expectRuleResult(wrapper: Awaited<ReturnType<typeof mountResultView>>['
 
 describe('ResultView · 逐局 AI 解读', () => {
   beforeEach(() => dismissToast())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('未配置公开站点密钥时只展示基础解读，不加载 SDK 或请求模型', async () => {
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const session = eligibleSession()
+    const { wrapper } = await mountResultView(session, { aiConfig: AI_TEST_CONFIG, aiCache: new MemoryAiCache() })
+    await wrapper.get('[data-testid="ai-start"]').trigger('click')
+    await flushView()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(document.querySelector('script[src*="challenges.cloudflare.com"]')).toBeNull()
+    expect(wrapper.get('[data-testid="ai-error"]').text()).toContain(COPY.ai.errors.verification)
+    expectRuleResult(wrapper, session.result!)
+  })
+
+  it('只在主动请求后验证，过期或被拒绝时重新申请凭证，离开时销毁组件', async () => {
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'public-key')
+    type Callbacks = { callback: (token: string) => void; 'expired-callback': () => void }
+    const render = vi.fn<(_: HTMLElement, options: Callbacks) => string>(() => 'widget')
+    const remove = vi.fn()
+    vi.stubGlobal('turnstile', { render, remove })
+    const fetch = vi.fn(async () => ({ status: 403, text: async () => '{"code":"FORBIDDEN"}' }))
+    vi.stubGlobal('fetch', fetch)
+    const cache = new MemoryAiCache()
+    const { wrapper } = await mountResultView(eligibleSession(), { aiConfig: AI_TEST_CONFIG, aiCache: cache })
+    expect(render).not.toHaveBeenCalled()
+    expect(cache.saves).toBe(0)
+    const start = wrapper.get('[data-testid="ai-start"]')
+    await Promise.all([start.trigger('click'), start.trigger('click')])
+    await flushView()
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(render.mock.calls[0]![1]).toMatchObject({
+      sitekey: 'public-key', action: 'ai_interpretation', appearance: 'interaction-only',
+    })
+    render.mock.calls[0]![1]['expired-callback']()
+    await flushView()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(remove).toHaveBeenCalledWith('widget')
+    await wrapper.get('[data-testid="ai-retry"]').trigger('click')
+    await flushView()
+    render.mock.calls[1]![1].callback('one-time-token')
+    await flushView()
+    expect(fetch).toHaveBeenCalledWith('/api/v1/interpretations', expect.objectContaining({
+      headers: expect.objectContaining({ 'X-Turnstile-Token': 'one-time-token' }),
+    }))
+    expect(cache.value).toEqual({ status: 'failed', code: 'FORBIDDEN' })
+    await wrapper.get('[data-testid="ai-retry"]').trigger('click')
+    await flushView()
+    wrapper.unmount()
+    render.mock.calls[2]![1].callback('too-late')
+    await flushView()
+    expect(remove).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
 
   it.each([undefined, 1] as const)('未勾选或旧牌局（版本 %s）零请求，只展示规则版并说明未发送', async (version) => {
     const session = version ? { ...createCompletedSession(), aiDisclosureVersion: version } : createCompletedSession()

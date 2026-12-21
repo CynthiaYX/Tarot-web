@@ -41,10 +41,14 @@ const METRIC_KEYS = [
   'upstreamReason',
 ]
 
+const verified = { success: true, hostname: 'tarot.example', action: 'ai_interpretation' }
+const siteverifyOk = async () => Response.json(verified)
+
 function setup(deps: WorkerDeps = {}) {
   const metrics: InterpretationMetric[] = []
   const worker = createWorker({
     logger: { log: (metric) => metrics.push(metric) },
+    siteverifyFetch: siteverifyOk,
     ...deps,
   })
   return { worker, metrics }
@@ -136,6 +140,100 @@ function makeChatFetch(
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('Turnstile 服务端验证', () => {
+  it('生产缺配置或误用测试密钥时拒绝启用', async () => {
+    const fetchImpl = makeChatFetch()
+    const siteverifyFetch = vi.fn(siteverifyOk)
+    const { worker } = setup({ fetchImpl, siteverifyFetch })
+    for (const overrides of [
+      { TURNSTILE_SECRET_KEY: '' },
+      { TURNSTILE_EXPECTED_HOSTNAME: '' },
+      { TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA' },
+    ]) {
+      const response = await worker.fetch(makeJsonRequest(), makeProductionEnv(overrides))
+      await expectError(response, 503, 'NOT_CONFIGURED')
+    }
+    expect(siteverifyFetch).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('无令牌、令牌过长、主机不符和限流拒绝均不消耗验证或模型额度', async () => {
+    const fetchImpl = makeChatFetch()
+    const siteverifyFetch = vi.fn(siteverifyOk)
+    const { worker } = setup({ fetchImpl, siteverifyFetch })
+    for (const token of [null, 'x'.repeat(2049)]) {
+      const request = makeJsonRequest(undefined, { headers: { 'X-Turnstile-Token': token } })
+      await expectError(await worker.fetch(request, makeProductionEnv()), 403, 'FORBIDDEN')
+    }
+    const wrongHost = makeProductionEnv({ TURNSTILE_EXPECTED_HOSTNAME: 'another.example' })
+    await expectError(await worker.fetch(makeJsonRequest(), wrongHost), 403, 'FORBIDDEN')
+    const limited = makeProductionEnv({ AI_RATE_LIMITER: createMemoryRateLimiter(0) })
+    await expectError(await worker.fetch(makeJsonRequest(), limited), 429, 'RATE_LIMITED')
+    expect(siteverifyFetch).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('验证失败、超时、无效响应、主机或动作不符均拒绝调用模型', async () => {
+    const fetchImpl = makeChatFetch()
+    const siteverifyFetch = vi.fn(siteverifyOk)
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(new Response('not-json'))
+      .mockResolvedValueOnce(Response.json(verified, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ ...verified, success: false }))
+      .mockResolvedValueOnce(Response.json({ ...verified, hostname: 'wrong.example' }))
+      .mockResolvedValueOnce(Response.json({ ...verified, action: 'another_action' }))
+    const { worker } = setup({ fetchImpl, siteverifyFetch })
+    for (let i = 0; i < 6; i++) {
+      await expectError(await worker.fetch(makeJsonRequest(), makeProductionEnv()), 403, 'FORBIDDEN')
+    }
+    expect(siteverifyFetch).toHaveBeenCalledTimes(6)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('逐次验证并拒绝过期或重放；令牌与 Secret 不进入模型、响应或日志', async () => {
+    const fetchImpl = makeChatFetch()
+    const siteverifyFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(verified))
+      .mockResolvedValueOnce(Response.json({ success: false, 'error-codes': ['timeout-or-duplicate'] }))
+    const { worker, metrics } = setup({ fetchImpl, siteverifyFetch })
+    const env = makeProductionEnv()
+    const response = await worker.fetch(makeJsonRequest(), env)
+    expect(response.status).toBe(200)
+    await expectError(await worker.fetch(makeJsonRequest(), env), 403, 'FORBIDDEN')
+    expect(siteverifyFetch).toHaveBeenCalledTimes(2)
+    const [url, init] = siteverifyFetch.mock.calls[0]!
+    expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify')
+    expect(init?.method).toBe('POST')
+    expect(init?.redirect).toBe('manual')
+    expect(init?.body).toBeInstanceOf(URLSearchParams)
+    const body = init?.body as URLSearchParams
+    expect(body.get('secret')).toBe(env.TURNSTILE_SECRET_KEY)
+    expect(body.get('response')).toBe('mock-challenge-token')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const output = JSON.stringify([fetchImpl.mock.calls, await response.text(), metrics])
+    expect(output).not.toContain('mock-challenge-token')
+    expect(output).not.toContain(env.TURNSTILE_SECRET_KEY)
+  })
+
+  it('仅本机测试允许官方测试密钥，依然必须请求 Siteverify 并成功', async () => {
+    const fetchImpl = makeChatFetch()
+    const siteverifyFetch = vi.fn(async () => Response.json({ success: true }))
+    const { worker } = setup({ fetchImpl, siteverifyFetch })
+    const env = makeDeepSeekEnv({
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      TURNSTILE_EXPECTED_HOSTNAME: '127.0.0.1',
+    })
+    await expectError(await worker.fetch(makeJsonRequest(), env), 403, 'FORBIDDEN')
+    const request = makeJsonRequest(undefined, {
+      url: 'http://127.0.0.1:8787/api/v1/interpretations',
+      headers: { Origin: 'http://127.0.0.1:8787' },
+    })
+    expect((await worker.fetch(request, env)).status).toBe(200)
+    expect(siteverifyFetch).toHaveBeenCalledTimes(1)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('路由：只接管 /api/*，静态页面保持 SPA', () => {
@@ -1303,6 +1401,7 @@ describe('内部错误与日志健壮性', () => {
       throw new Error('log sink down')
     }
     const workerOk = createWorker({
+      siteverifyFetch: siteverifyOk,
       logger: { log: throwLogger },
       fetchImpl: makeChatFetch() as unknown as typeof fetch,
     })

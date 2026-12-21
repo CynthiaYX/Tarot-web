@@ -71,6 +71,7 @@ describe('本地真实调试 — 配置解析与预检', () => {
     expect(result.config.modelId).toBe('deepseek-flash')
     expect(result.config.workerVars).toEqual({
       APP_ENV: 'test',
+      TURNSTILE_EXPECTED_HOSTNAME: '127.0.0.1',
       AI_ENABLED: 'true',
       AI_PROVIDER: 'deepseek',
       AI_MODEL_ID: 'deepseek-flash',
@@ -78,12 +79,13 @@ describe('本地真实调试 — 配置解析与预检', () => {
     })
     expect(result.config.publicEnv).toEqual({
       VITE_AI_ENABLED: 'true',
+      VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
       VITE_AI_PROVIDER_NAME: LIVE_PROVIDER_NAME,
       VITE_AI_PROVIDER_RETENTION: LIVE_PROVIDER_NOTE,
     })
     expect(JSON.stringify(result.config.publicEnv)).not.toContain(KEY)
     expect(JSON.stringify(result.config.workerVars)).not.toContain(KEY)
-    expect(formatWorkerSecretEnv(result.config.apiKey)).toBe(`MODEL_API_KEY=${KEY}\n`)
+    expect(formatWorkerSecretEnv(result.config.apiKey)).toBe(`MODEL_API_KEY=${KEY}\nTURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n`)
   })
 
   it('未填模型时默认 deepseek-flash；接受另一个已知官方模型', () => {

@@ -16,6 +16,10 @@ export const TEST_ENDPOINT = `${TEST_ORIGIN}/api/v1/interpretations`
 export const FAKE_API_KEY = 'sk-worker-test-fake-key-never-real-7f3a9c'
 export const CHAT_ENDPOINT = 'https://model.example/v1/chat/completions'
 export const CHAT_MODEL = 'test-chat-model'
+const turnstileEnv = {
+  TURNSTILE_SECRET_KEY: '0xMockWorkerSecret',
+  TURNSTILE_EXPECTED_HOSTNAME: 'tarot.example',
+}
 
 export function makeValidRequest(
   overrides: Partial<EnhancementRequest> = {},
@@ -102,6 +106,7 @@ export function makeChatEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     APP_ENV: 'test',
     AI_ENABLED: 'true',
     AI_PROVIDER: 'chat-completions',
+    ...turnstileEnv,
     AI_MODEL_ID: CHAT_MODEL,
     AI_MODEL_ENDPOINT: CHAT_ENDPOINT,
     MODEL_API_KEY: FAKE_API_KEY,
@@ -116,6 +121,7 @@ export function makeDeepSeekEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
     APP_ENV: 'test',
     AI_ENABLED: 'true',
     AI_PROVIDER: 'deepseek',
+    ...turnstileEnv,
     MODEL_API_KEY: FAKE_API_KEY,
     AI_PROVIDER_HARD_BUDGET_CONFIGURED: 'true',
     AI_RATE_LIMITER: createMemoryRateLimiter(1000),
@@ -145,6 +151,7 @@ export function makeJsonRequest(
   const headers = new Headers()
   const defaults: Record<string, string | null> = {
     Origin: TEST_ORIGIN,
+    'X-Turnstile-Token': 'mock-challenge-token',
     'Content-Type': 'application/json; charset=utf-8',
   }
   for (const [name, value] of Object.entries({ ...defaults, ...(options.headers ?? {}) })) {

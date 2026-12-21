@@ -1,4 +1,35 @@
-import type { RateLimiterBinding } from './config'
+import type { RateLimiterBinding, TurnstileConfig } from './config'
+
+/** Siteverify 在 Cloudflare 侧消费单次令牌；失败时不重试，不记录响应或凭证。 */
+export async function verifyTurnstile(
+  request: Request,
+  config: TurnstileConfig,
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const token = request.headers.get('X-Turnstile-Token')?.trim()
+  if (!token || token.length > 2048 || new URL(request.url).hostname !== config.hostname) {
+    return false
+  }
+  const body = new URLSearchParams({ secret: config.secret, response: token })
+  const ip = request.headers.get('cf-connecting-ip')
+  if (ip) body.set('remoteip', ip)
+  try {
+    const response = await fetchImpl('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      // 当前 workerd 未启用 fetch_redirect_error；manual 不跟随跳转，下面拒绝非 2xx。
+      redirect: 'manual',
+      body,
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!response.ok) return false
+    const data = await response.json() as { success?: unknown; hostname?: unknown; action?: unknown }
+    // 官方测试响应不一定包含真实 hostname 和 action，且只允许回环地址使用。
+    return data.success === true && (config.localTest ||
+      (data.hostname === config.hostname && data.action === 'ai_interpretation'))
+  } catch {
+    return false
+  }
+}
 
 export interface RateLimitRequest {
   /** Cloudflare 传入的匿名客户端键；仅用于限流，不写日志。 */

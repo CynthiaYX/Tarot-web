@@ -6,7 +6,7 @@
  * - 生产只允许显式 production + deepseek + deepseek-flash；fake、通用聊天端点和
  *   DeepSeek 模型默认值/其它白名单模型只允许在 test 使用。绝不回退到其它供应商。
  * - 真实聊天接口必须同时提供 https 端点、模型 ID、MODEL_API_KEY（仅 Secret）、
- *   Cloudflare Rate Limiting binding，以及供应商硬预算的显式声明。限流阈值只由
+ *   Turnstile 验证配置、Cloudflare Rate Limiting binding，以及供应商硬预算的显式声明。限流阈值只由
  *   Wrangler 的 ratelimits binding 配置决定，不接受可被误认为生效的环境变量。
  *   缺任何一项都不启用，不构造供应商，不调用上游。
  * - 预算声明 AI_PROVIDER_HARD_BUDGET_CONFIGURED 只是操作者在供应商后台已设置硬预算的
@@ -37,6 +37,8 @@ export interface WorkerEnv {
   readonly AI_MODEL_ID?: string
   readonly AI_MODEL_ENDPOINT?: string
   readonly MODEL_API_KEY?: string
+  readonly TURNSTILE_SECRET_KEY?: string
+  readonly TURNSTILE_EXPECTED_HOSTNAME?: string
   readonly AI_PROVIDER_HARD_BUDGET_CONFIGURED?: string
   readonly AI_RATE_LIMITER?: RateLimiterBinding
   readonly AI_FAKE_SCENARIO?: string
@@ -77,7 +79,14 @@ export interface FakeRuntimeConfig extends ProtectionConfig {
   readonly fake: FakeProviderEnv
 }
 
+export interface TurnstileConfig {
+  readonly secret: string
+  readonly hostname: string
+  readonly localTest: boolean
+}
+
 export interface ChatRuntimeConfig extends ProtectionConfig {
+  readonly turnstile: TurnstileConfig
   readonly provider: 'chat-completions'
   readonly appEnv: 'test'
   readonly modelId: string
@@ -86,6 +95,7 @@ export interface ChatRuntimeConfig extends ProtectionConfig {
 }
 
 export interface DeepSeekRuntimeConfig extends ProtectionConfig {
+  readonly turnstile: TurnstileConfig
   readonly provider: 'deepseek'
   readonly appEnv: 'test' | 'production'
   readonly modelId: string
@@ -104,6 +114,7 @@ export type ConfigFailureReason =
   | 'endpoint'
   | 'model-id'
   | 'api-key'
+  | 'turnstile'
   | 'budget'
   | 'rate-limiter'
   | 'deepseek-not-allowed'
@@ -154,6 +165,18 @@ function parseEndpoint(value: string): string | null {
   } catch {
     return null
   }
+}
+
+function readTurnstile(env: WorkerEnv): TurnstileConfig | null {
+  const secret = trimmed(env.TURNSTILE_SECRET_KEY)
+  const hostname = trimmed(env.TURNSTILE_EXPECTED_HOSTNAME).toLowerCase()
+  if (!/^[a-z0-9.-]+$/u.test(hostname)) return null
+  // 官方始终成功的测试密钥只能用于本机联调；不允许生产接受任何测试密钥。
+  const localTest = env.APP_ENV === 'test' &&
+    (hostname === 'localhost' || hostname === '127.0.0.1') &&
+    secret === '1x0000000000000000000000000000000AA'
+  if (!localTest && !/^0x[\w-]+$/u.test(secret)) return null
+  return { secret, hostname, localTest }
 }
 
 function readProtections(env: WorkerEnv): ConfigResult | ProtectionConfig {
@@ -218,10 +241,13 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
     if (apiKey.length === 0) return fail('api-key')
     const protections = readProtections(env)
     if (isConfigFailure(protections)) return protections
+    const turnstile = readTurnstile(env)
+    if (!turnstile) return fail('turnstile')
     return {
       ok: true,
       config: {
         provider: 'chat-completions',
+        turnstile,
         appEnv: 'test',
         modelId,
         endpoint,
@@ -249,10 +275,13 @@ export function resolveRuntimeConfig(env: WorkerEnv): ConfigResult {
     if (isConfigFailure(protections)) return protections
     const apiKey = trimmed(env.MODEL_API_KEY)
     if (apiKey.length === 0) return fail('api-key')
+    const turnstile = readTurnstile(env)
+    if (!turnstile) return fail('turnstile')
     return {
       ok: true,
       config: {
         provider: 'deepseek',
+        turnstile,
         appEnv,
         modelId,
         endpoint: DEEPSEEK_API_ENDPOINT,

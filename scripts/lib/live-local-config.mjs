@@ -114,6 +114,7 @@ export function prepareLiveConfig(text) {
 
   const workerVars = Object.freeze({
     APP_ENV: 'test',
+    TURNSTILE_EXPECTED_HOSTNAME: '127.0.0.1',
     AI_ENABLED: 'true',
     AI_PROVIDER: 'deepseek',
     AI_MODEL_ID: modelId,
@@ -121,6 +122,7 @@ export function prepareLiveConfig(text) {
   })
   const publicEnv = Object.freeze({
     VITE_AI_ENABLED: 'true',
+    VITE_TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
     VITE_AI_PROVIDER_NAME: LIVE_PROVIDER_NAME,
     VITE_AI_PROVIDER_RETENTION: LIVE_PROVIDER_NOTE,
   })
@@ -137,10 +139,10 @@ export function prepareLiveConfig(text) {
   }
 }
 
-/** 临时 env 文件只含密钥这一项；其它 Worker 字段走不含密钥的 --var。 */
+/** 仅本机使用官方测试凭据，绝不读取生产验证密钥。 */
 export function formatWorkerSecretEnv(apiKey) {
   if (!API_KEY_PATTERN.test(apiKey)) throw new Error('invalid API key format')
-  return `MODEL_API_KEY=${apiKey}\n`
+  return `MODEL_API_KEY=${apiKey}\nTURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n`
 }
 
 /** 返回参数数组时绝不能包含 API Key，便于测试与审计。 */

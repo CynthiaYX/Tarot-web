@@ -3,11 +3,12 @@ import { computed } from 'vue'
 import { COPY } from '@/content/copy'
 import type { EnhancementState } from '@/features/reading/enhancement-state'
 
-defineEmits<{ retry: [] }>()
+defineEmits<{ start: []; retry: [] }>()
 
 const props = withDefaults(defineProps<{
   readonly state: EnhancementState
   readonly configured: boolean
+  readonly verifying?: boolean
   readonly failureMessage?: string | null
 }>(), { failureMessage: null })
 
@@ -29,9 +30,24 @@ const mode = computed(() => {
       class="ai-status__spinner"
       aria-hidden="true"
     />
-    <p class="ai-status__title">{{ COPY.ai.loading }}</p>
-    <p class="ai-status__copy">{{ COPY.ai.loadingHint }}</p>
+    <p class="ai-status__title">{{ verifying ? COPY.ai.verifying : COPY.ai.loading }}</p>
+    <p class="ai-status__copy">{{ verifying ? COPY.ai.verificationHint : COPY.ai.loadingHint }}</p>
   </div>
+
+  <aside
+    v-else-if="mode === 'offered'"
+    class="ai-status ai-status--notice"
+  >
+    <p class="ai-status__copy">{{ COPY.ai.entryDescription }}</p>
+    <button
+      type="button"
+      class="ai-status__retry"
+      data-testid="ai-start"
+      @click="$emit('start')"
+    >
+      {{ COPY.ai.entryAction }}
+    </button>
+  </aside>
 
   <aside
     v-else-if="mode === 'ready'"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fakeTurnstile, requestTurnstileToken } from '@/adapters/ai/turnstile'
 import { storeToRefs } from 'pinia'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
@@ -81,9 +82,33 @@ const aiEntryConfig = computed<EnhancementEntryConfig | null>(() =>
     ? readEnhancementConfigFromEnv()
     : normalizeEnhancementConfig(props.aiConfig),
 )
+const challenge = ref<HTMLElement | null>(null)
+const verifying = ref(false)
+const verificationHint = ref('')
+async function getToken(signal: AbortSignal): Promise<string> {
+  if (fakeTurnstile) return 'ai-test'
+  verificationHint.value = ''
+  verifying.value = true
+  try {
+    await nextTick()
+    const token = await requestTurnstileToken(challenge.value, signal)
+    verificationHint.value = '服务端未接受验证结果（403）。'
+    return token
+  } catch (error) {
+    if (!signal.aborted) {
+      const code = error instanceof Error ? error.message : ''
+      if (code === 'SDK') verificationHint.value = '无法加载 Cloudflare 验证脚本，请检查网络和内容拦截设置。'
+      else if (/^(INIT|RENDER|WIDGET|EXPIRED|\d{6})$/.test(code)) verificationHint.value = `浏览器验证未完成（${code}）。`
+    }
+    throw error
+  } finally {
+    if (!signal.aborted) verifying.value = false
+  }
+}
+
 // 独立缓存记录请求和结果，Pinia 活动快照始终只保留规则版。
 const enhancement = useReadingEnhancement({
-  enhancer: props.enhancer ?? createBrowserReadingEnhancer(),
+  enhancer: props.enhancer ?? createBrowserReadingEnhancer({ getToken }),
   getSession: () => readingStore.currentSession,
   isEnabled: () => aiEntryConfig.value !== null,
   cache: props.aiCache ?? createDefaultAiReadingCacheRepository(),
@@ -183,10 +208,12 @@ async function onAssetRetry(cardId: CardId): Promise<void> {
 }
 
 function activateEnhancement(): void {
-  if (completedResult.value?.source === 'rules' && !questionBlocked.value) void enhancement.start()
+  if (completedResult.value?.source !== 'rules' || questionBlocked.value) return
+  if (props.enhancer || fakeTurnstile) void enhancement.start()
+  else void enhancement.prepare()
 }
 
-// 自动入口在首次渲染前同步进入 loading 或命中缓存；加载期间仍可阅读规则正文。
+// 真实请求等待用户主动点击，首次渲染仅恢复缓存或展示入口。
 activateEnhancement()
 
 // 新牌局、清局（sessionId 变化）或基准结果被替换时，旧请求立即失效。
@@ -304,8 +331,15 @@ onMounted(() => {
           <ReadingEnhancementStatus
             :state="enhancementState.state"
             :configured="aiEntryConfig !== null"
-            :failure-message="enhancementState.failure?.message ?? null"
+            :verifying="verifying"
+            :failure-message="enhancementState.failure?.code === 'FORBIDDEN' ? verificationHint + enhancementState.failure.message : enhancementState.failure?.message ?? null"
+            @start="enhancement.start()"
             @retry="enhancement.retry()"
+          />
+          <div
+            v-if="verifying && enhancementState.state === 'loading'"
+            ref="challenge"
+            class="result-view__challenge"
           />
         </template>
       </ReadingResultView>

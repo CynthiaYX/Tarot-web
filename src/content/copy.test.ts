@@ -61,7 +61,8 @@ describe('用户可见固定文案', () => {
   it('提问页说明 AI 可选、本局授权范围和本地缓存', () => {
     expect(COPY.ai.aiNoticeTitle).toContain('可选')
     expect(COPY.ai.aiNoticeIntro).toContain('不勾选也能查看完整的本地规则解读')
-    expect(COPY.ai.aiNoticeIntro).toContain('首次进入本局结果页')
+    expect(COPY.ai.aiNoticeIntro).toContain('结果页主动请求 AI 解读')
+    expect(COPY.ai.aiNoticeIntro).toContain('Cloudflare Turnstile 安全验证')
     expect(COPY.ai.consentLabel).toContain('仅为本局')
     expect(COPY.ai.aiStorageNote).toContain('当前浏览器')
     expect(COPY.ai.aiStorageNote).toContain('新开或清除牌局时一并删除')
@@ -109,6 +110,7 @@ describe('用户可见固定文案', () => {
       'storage',
       'timeout',
       'network',
+      'verification',
       'rateLimited',
       'budget',
       'disabled',

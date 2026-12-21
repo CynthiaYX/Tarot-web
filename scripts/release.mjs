@@ -16,12 +16,13 @@ function run(args, env) {
 }
 
 const buildEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-  !/^(?:VITE_|CLOUDFLARE_|CF_|MODEL_|AI_)/i.test(key),
+  !/^(?:VITE_|CLOUDFLARE_|CF_|MODEL_|AI_|TURNSTILE_)/i.test(key),
 ))
 run([process.env.npm_execpath, 'run', 'build'], {
   ...buildEnv,
   VITE_BASE_PATH: '/',
   VITE_AI_ENABLED: String(enabled),
+  VITE_TURNSTILE_SITE_KEY: enabled ? '0x4AAAAAAG3OmIm2FgfgbFdf' : '',
   VITE_AI_PROVIDER_NAME: enabled ? 'DeepSeek 开放平台（杭州深度求索人工智能基础技术研究有限公司）' : '',
   VITE_AI_PROVIDER_RETENTION: enabled
     ? '本站通过 Cloudflare Worker 转交请求。DeepSeek 未公布固定的输入输出保存天数；除另有书面约定外，输入和输出经加密、去标识化后可能用于模型训练与改进。清除本局只删除浏览器中的记录。'

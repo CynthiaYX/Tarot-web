@@ -3,7 +3,8 @@ import {
   INTERPRETATION_API_PATH,
   INTERPRETATION_TIMEOUT_MS,
   EnhancementRequestError,
-  createBrowserReadingEnhancer,
+  createBrowserReadingEnhancer as createEnhancer,
+  type BrowserReadingEnhancerOptions,
   type EnhancerFetch,
   type EnhancerTimer,
 } from './interpretation-api'
@@ -17,6 +18,10 @@ import {
   cloneEnhancementResponse,
   createEnhancementResponse,
 } from '@/features/reading/enhancement-test-fixtures'
+
+function createBrowserReadingEnhancer(options: Omit<BrowserReadingEnhancerOptions, 'getToken'>) {
+  return createEnhancer({ ...options, getToken: () => 'test-token' })
+}
 
 function jsonResponse(status: number, body: unknown): Response {
   return fakeResponse(status, JSON.stringify(body))
@@ -114,6 +119,7 @@ describe('同源解释适配器', () => {
     expect(init?.headers).toEqual({
       accept: 'application/json',
       'content-type': 'application/json',
+      'X-Turnstile-Token': 'test-token',
     })
     expect(init?.headers).not.toHaveProperty('authorization')
 

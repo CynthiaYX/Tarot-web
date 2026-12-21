@@ -29,6 +29,7 @@ import { buildModelContext } from './context'
 import {
   createBindingRateLimitGuard,
   createProviderHardBudgetDeclarationGuard,
+  verifyTurnstile,
   type BudgetGuard,
   type RateLimitGuard,
 } from './guards'
@@ -58,6 +59,7 @@ export const INTERPRETATIONS_PATH = '/api/v1/interpretations'
 export interface WorkerDeps {
   /** 测试注入；生产使用全局 fetch。 */
   readonly fetchImpl?: FetchLike
+  readonly siteverifyFetch?: FetchLike
   readonly logger?: MetricsLogger
   readonly now?: () => number
   readonly timeoutMs?: number
@@ -262,6 +264,12 @@ export function createWorker(deps: WorkerDeps = {}) {
         ...modelInfo,
         headers: retryAfterHeader(retryAfter),
       })
+    }
+
+    // 非 fake 请求必须在限流后、预占预算前完成一次服务端验证。
+    if (config.provider !== 'fake' &&
+      !(await verifyTurnstile(request, config.turnstile, deps.siteverifyFetch))) {
+      return failure('FORBIDDEN', undefined, modelInfo)
     }
 
     // 6) 预算保护：默认是供应商硬预算的显式声明守卫；缺失/拒绝都不调用上游。

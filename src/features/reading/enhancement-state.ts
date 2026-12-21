@@ -9,7 +9,7 @@ import { mergeEnhancement } from '@/shared/tarot/merge-enhancement'
 import { cacheFailureCode, type AiReadingCacheRepository, type AiReadingCacheValue } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
 
-export type EnhancementState = 'idle' | 'loading' | 'ready' | 'unavailable' | 'blocked'
+export type EnhancementState = 'idle' | 'offered' | 'loading' | 'ready' | 'unavailable' | 'blocked'
 
 export interface EnhancementFailure {
   readonly code: string
@@ -38,6 +38,8 @@ export interface ReadingEnhancementController {
   readonly blockedAssessment: ComputedRef<QuestionSafetyAssessment | null>
   /** 自动入口：同一牌局命中有效缓存时零请求；加载期间重复调用不会重发。 */
   start(): Promise<void>
+  /** 只恢复缓存或展示入口，不自动执行验证。 */
+  prepare(): Promise<void>
   retry(): Promise<void>
   invalidate(): void
 }
@@ -111,6 +113,8 @@ function errorCopyForCode(code: string): string {
       return COPY.ai.errors.timeout
     case 'NETWORK_ERROR':
       return COPY.ai.errors.network
+    case 'FORBIDDEN':
+      return COPY.ai.errors.verification
     case 'RATE_LIMITED':
       return COPY.ai.errors.rateLimited
     case 'BUDGET_EXCEEDED':
@@ -262,8 +266,10 @@ export function useReadingEnhancement(
     }
   }
 
-  async function activate(manual: boolean): Promise<void> {
-    if (state.state !== (manual ? 'unavailable' : 'idle')) return
+  async function activate(mode: 'prepare' | 'start' | 'retry'): Promise<void> {
+    const manual = mode === 'retry'
+    if (state.state !== (manual ? 'unavailable' : 'idle') &&
+      !(mode === 'start' && state.state === 'offered')) return
     const session = options.getSession()
     const built = buildEnhancementRequest(session)
     if (!built.ok || !session) {
@@ -293,6 +299,10 @@ export function useReadingEnhancement(
       failWith(cached.status === 'failed' ? cached.code : 'INTERRUPTED')
       return
     }
+    if (mode === 'prepare') {
+      state.state = 'offered'
+      return
+    }
     if (!cachePut(session, { status: 'pending' })) {
       failWith('STORAGE_ERROR')
       return
@@ -317,7 +327,8 @@ export function useReadingEnhancement(
 
   return {
     state, displayedResult, blockedAssessment, invalidate,
-    start: () => activate(false),
-    retry: () => activate(true),
+    prepare: () => activate('prepare'),
+    start: () => activate('start'),
+    retry: () => activate('retry'),
   }
 }
