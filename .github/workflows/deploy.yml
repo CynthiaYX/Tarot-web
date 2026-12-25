@@ -1,0 +1,108 @@
+name: Deploy production
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy to Cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Confirm commit is the latest main
+        id: latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_sha="$(git ls-remote --exit-code origin refs/heads/main | awk 'NR == 1 { print $1 }')"
+          if [ "$remote_sha" != "$GITHUB_SHA" ]; then
+            echo "Skipping obsolete commit $GITHUB_SHA; main is $remote_sha."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node
+        if: steps.latest.outputs.current == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.latest.outputs.current == 'true'
+        run: npm ci
+
+      - name: Lint
+        if: steps.latest.outputs.current == 'true'
+        run: npm run lint
+
+      - name: Unit and component tests
+        if: steps.latest.outputs.current == 'true'
+        run: npm test
+
+      - name: Worker tests
+        if: steps.latest.outputs.current == 'true'
+        run: npm run test:worker
+
+      - name: Build and deploy to Cloudflare
+        id: deploy
+        if: steps.latest.outputs.current == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error title=Missing Cloudflare credentials::Set CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets."
+            missing=1
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error title=Missing Cloudflare credentials::Set CLOUDFLARE_API_TOKEN in GitHub Actions secrets."
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+          remote_sha="$(git ls-remote --exit-code origin refs/heads/main | awk 'NR == 1 { print $1 }')"
+          if [ "$remote_sha" != "$GITHUB_SHA" ]; then
+            echo "Skipping publish; main has moved to $remote_sha."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          npm run deploy -- --ai-budget-confirmed
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify production
+        if: steps.deploy.outputs.published == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            echo "Production verification attempt $attempt/3"
+            if node scripts/check-deployment.mjs on; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning title=Production verification failed::Attempt $attempt/3 failed; retrying in 20 seconds without redeploying."
+              sleep 20
+            fi
+          done
+          echo "::error title=Deployed but production verification failed::Check the Cloudflare deployment version and logs. No automatic rollback or redeploy was performed."
+          exit 1

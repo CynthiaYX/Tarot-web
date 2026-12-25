@@ -104,17 +104,24 @@ npm run assets:all        # fetch + build + overview
 
 ## 部署
 
+推送到 `main` 后，[GitHub Actions 流水线](.github/workflows/deploy.yml) 自动执行 `lint`、单元/组件测试与 Worker 测试，通过后以开启 AI 的配置构建并发布到 Cloudflare Worker `tarot-web`，随后验收 <https://pi-tarot.link>。仅 `main` 的 push 会触发，PR 与其他分支不发布。生产发布串行，过时提交会跳过；测试失败不发布，发布后验收连续失败 3 次会将任务标红，不会自动回滚或重复发布。
+
+一次性配置：在 GitHub 仓库 **Settings → Secrets and variables → Actions → Secrets** 添加 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`。令牌只授予目标账户的 **Workers Scripts: Edit** 权限，两个值仅在发布步骤注入。流水线固定传 `--ai-budget-confirmed`，保持 AI 解牌开启；这表示已确认供应商硬预算，每次成功发布都可能产生费用。`MODEL_API_KEY`、Turnstile 私钥等仍只保存在 Cloudflare，不进入 GitHub Secrets 或前端构建。若 Cloudflare 中已为该项目开启 Workers Builds，请先停用或断开 Git 自动构建，避免两套流程重复发布。完整配置、排查与回退见[部署文档 §8](docs/02-cloudflare-deployment.md)。
+
+本地预检与手动应急：
+
 ```bash
 npm ci
-npm run build          # vue-tsc（三个 tsconfig）+ vite build → dist/
+npm run build          # 类型检查 + Vite 构建 → dist/
 npm run preview:assets # 构建 + wrangler dev @127.0.0.1:8787，本地模拟生产
-npm run deploy:dry     # 关闭版，重建、审计并预演
-npm run deploy         # 发布关闭版（也可用于紧急关闭）
-node scripts/check-deployment.mjs off
-# 首次启用需在关闭状态配置 MODEL_API_KEY Secret，确认供应商硬预算再执行：
-npm run deploy:dry -- --ai-budget-confirmed
-npm run deploy -- --ai-budget-confirmed
+npm run deploy:dry -- --ai-budget-confirmed # 开启版：重建、审计并预演，不发布
+npm run deploy -- --ai-budget-confirmed     # 手动发布开启版
 node scripts/check-deployment.mjs on  # 与本次 dist 比对，不发有效牌局
+
+# 紧急关闭 AI：先在 GitHub Actions 暂停 Deploy production 并确认没有排队中的发布，
+# 再手动发布关闭版并验收；否则下一次推送会重新开启 AI。
+npm run deploy
+node scripts/check-deployment.mjs off
 ```
 
 `npm run preview:assets` 是验证 SPA 直链刷新与缓存头的唯一可靠方式（`vite preview` 的回退逻辑与 Cloudflare 不一致）。核响应头时要**逐路径**看：`/`、`/question`、`/reading`、`/result` 都必须带 `Cache-Control: no-cache`；`/assets/*` 与版本化牌面目录 `/static/tarot/<内容版本>/<内容哈希>/*` 是 `public, max-age=31536000, immutable`；`/static/tarot/` 根部的占位图（`card-back.png` 等，无哈希）只有 `max-age=3600`。
@@ -129,7 +136,7 @@ node scripts/check-deployment.mjs on  # 与本次 dist 比对，不发有效牌�
 
 上述是**上一版（23 个静态资产，无牌面）**的生产记录。牌面接入后的缓存头结论以本地 `wrangler dev` 实测为准：版本化牌面目录为 `public, max-age=31536000, immutable`，根部占位图为 `public, max-age=3600`，页面仍为 `no-cache`；由 `e2e/tarot-assets.spec.ts` 的「缓存头按路径分清」用例持续守住。重新发布后应按同样方法补一次生产核验。
 
-回滚：`wrangler deployments list` 查看版本，`wrangler rollback [version-id]` 回滚（详见部署文档 §9/§13）。
+回滚：先在 GitHub Actions 暂停 `Deploy production` 并确认没有排队中的发布，再用 `npx wrangler deployments list` 查看版本、`npx wrangler rollback <version-id>` 回滚（回滚也会恢复旧版本的 Worker 配置；详见部署文档 §8）。
 
 ## 仓库结构
 

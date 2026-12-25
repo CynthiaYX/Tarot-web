@@ -27,8 +27,8 @@
 | 部署路径 | 根路径 `/`，`vite base = '/'`，`createWebHistory` |
 | 配置文件 | `wrangler.jsonc`（不用 `wrangler.toml`） |
 | 缓存 | 默认 `Cache-Control: public, max-age=0, must-revalidate` + `ETag`；`_headers` 用一条 `/*` 把全部 HTML（含 SPA 回退产物）改为 `no-cache`，`/assets/*` 与版本化牌面目录 `/static/tarot/:contentVersion/:contentHash/*` 为 immutable，`/static/tarot/*`（根部占位图）为 1 小时 |
-| CI/CD | Workers Builds 连接 Git；Build `npm run build`，Deploy `npx wrangler deploy` |
-| Node | `.nvmrc: 24`（Builds 镜像默认 24.22.1，同时预装 22.23.4） |
+| CI/CD | GitHub Actions：推送到 `main` 自动测试、以开启 AI 的配置发布并验收生产站点（§8） |
+| Node | `.nvmrc: 24`，CI 通过 `actions/setup-node` 读取；`package.json` 的 engines 为 `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0` |
 | 回滚 | 版本回滚，保留最近 100 个 / 30 天 |
 | 成本 | 静态资产请求**免费且不限量**；无 Worker 脚本即无请求计费 |
 
@@ -52,7 +52,7 @@
 | --- | --- | --- |
 | `wrangler.jsonc` | 是 | Worker 名、`compatibility_date`、`assets` 配置 |
 | `public/_headers` | 是 | 自定义响应头（构建时被复制到 `dist/_headers`） |
-| `.nvmrc` | 是 | 固定 Node 24（Workers Builds 会读取） |
+| `.nvmrc` | 是 | 固定 Node 24（GitHub Actions 的 `actions/setup-node` 会读取） |
 | `package.json` 的 `deploy` / `deploy:dry` / `preview:assets` 脚本 | 是 | 本地与 CI 共用的部署入口；`preview:assets` = `build` + `wrangler dev --port 8787`，供 E2E 与人工验收 |
 | `.dev.vars` | **否**（`.gitignore`） | 本地 `wrangler dev` 变量，本项目用不到 |
 | `.wrangler/` | **否**（`.gitignore`） | `wrangler deploy --dry-run` 的输出目录 |
@@ -292,108 +292,96 @@ Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文
 
 ---
 
-## 8. CI/CD（Workers Builds）
+## 8. CI/CD（GitHub Actions）
 
-### 8.1 连接步骤
+### 8.1 自动发布流程
 
-1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Workers** → **Connect to Git**。
-2. 选择仓库、分支 `main`（生产分支）。
-3. 构建配置（**Settings → Build**）：
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) 是生产自动发布的唯一入口。只有推送到 `main` 才触发，其他分支和 PR 不运行、不发布。
 
-| 设置 | 值 |
-| --- | --- |
-| Build command | `npm ci && npm run build` |
-| Deploy command | `npx wrangler deploy` |
-| Preview command（启用 preview 时） | `npx wrangler versions upload` |
-| Root directory | （留空，仓库根即项目根） |
-| Node 版本 | 由 `.nvmrc`（内容 `24`）决定 |
+1. Ubuntu runner 通过 `actions/checkout@v7` 检出提交，工作流只有只读的 `contents` 权限；`actions/setup-node@v7` 读取 `.nvmrc`（Node 24），启用 npm 缓存并执行 `npm ci`。
+2. 任务进入 `production-deploy` 并发组并串行执行（`cancel-in-progress: false`）。开始时用 `git ls-remote` 确认触发提交仍是 `origin/main` 的最新提交；过时任务直接跳过，不运行测试或发布。
+3. 依次运行 `npm run lint`、`npm test`（单测与组件测试）、`npm run test:worker`。任一失败就停止，不触碰生产环境。
+4. 发布步骤先检查凭据，再确认 `main` 未前进；若期间有新提交推入则跳过这次发布，由后续任务执行。否则运行 `npm run deploy -- --ai-budget-confirmed`：`scripts/release.mjs` 过滤敏感环境变量，以 `VITE_AI_ENABLED=true` 和公开的 Turnstile site key 构建，运行静态产物审计，再用锁定的 Wrangler `4.173.1` 把前端与 Worker 一起发布到 `tarot-web`。脚本同时写入 `AI_ENABLED=true`、`AI_PROVIDER_HARD_BUDGET_CONFIGURED=true`，所以每次成功发布都保持 AI 开启，可能产生供应商费用。
+5. 发布成功后，用本次 `dist/` 运行 `node scripts/check-deployment.mjs on`，核对 <https://pi-tarot.link> 的四个页面、静态资源、缓存头和 API 拒绝路径；不发有效牌局，不读取密钥。为边缘同步最多尝试 3 次，每次失败后等 20 秒。三次都失败时任务标红，明确区分“已发布但验收未通过”；不会自动回滚或重复发布。
 
-4. **Build variables and secrets** 里配置 `VITE_*`（这些只在构建期存在，不进运行时）：
+`--ai-budget-confirmed` 是现有发布脚本的显式确认参数，不是预算控制器，预算仍需在 AI 供应商侧设置。不带它的 `npm run deploy` / `npm run deploy:dry` 仍是关闭 AI 的版本。
 
-| 名称 | 值 |
-| --- | --- |
-| `VITE_APP_NAME` | `塔罗自我探索` |
-| `VITE_TAROT_ASSET_BASE_URL` | （**不设置**；设成空串会把 78 张牌面全部关掉） |
-| `VITE_TAROT_ANIMATION_MODE` | `full` |
-| `VITE_BASE_PATH` | `/` |
+### 8.2 GitHub Secrets 与构建变量
 
-### 8.2 为什么 `npm ci && npm run build`，且不写 `build.command`
+在 GitHub 仓库 **Settings → Secrets and variables → Actions → Secrets** 新增：
 
-- `npm ci` 要求 `package-lock.json` 入库且与 `package.json` 一致，构建可复现；`npm install` 会在 CI 里悄悄改 lockfile。
-- **官方明确警告**：Workers Builds 不使用 `wrangler` 的 `build.command` 作为 CI 构建命令；而 `wrangler deploy` **会**执行 `build.command`。如果两处都配，会构建两次（时间翻倍、结果可能不一致）。所以 `build.command` 一律不写。
+| Secret | 内容 | 使用范围 |
+| --- | --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | 目标 `tarot-web` Worker 所在的 Cloudflare Account ID | 只注入发布步骤 |
+| `CLOUDFLARE_API_TOKEN` | 在 Cloudflare 创建、限定到目标账户并授予 **Workers Scripts: Edit** 的自定义 API Token | 只注入发布步骤 |
 
-### 8.3 关于 `npx wrangler deploy` 与版本钉定
+测试步骤不会得到这些值；缺失时发布步骤输出明确错误并停止，不会用空凭据尝试部署。`MODEL_API_KEY`、Turnstile 私钥、现有域名、限流绑定和 Workers 运行时变量继续由 Cloudflare 持有；无需复制到 GitHub，前端构建也不会读取。GitHub 的普通构建变量不能覆盖发布脚本显式设置的 `VITE_AI_ENABLED`，且脚本未设置 `VITE_TAROT_ASSET_BASE_URL`，因此 78 张牌继续自托管并随构建产物发布。
 
-Workers Builds **使用 `package.json` 里 `wrangler` 的版本**（本项目钉 `4.173.1`），不一定是 latest。这正好符合「版本全部钉死」的策略。
+**Cloudflare Workers Builds 不能与 Actions 同时自动部署。** 若 `tarot-web` 已连接 Git 自动构建，先在 Cloudflare 停用或断开它，再让 Actions 接管；否则两套流程可能互相覆盖，且旧流程直接运行 `npm run build` / `npx wrangler deploy` 会生成关闭 AI 的版本。现有手动发布脚本可保留作应急用途。
 
-### 8.4 Node 版本的事实
+### 8.3 排查发布失败
 
-| 项 | 值 |
-| --- | --- |
-| Builds 镜像默认 Node | `24.22.1` |
-| 镜像预装 | `22.23.4` 与 `24.22.1` |
-| 覆盖方式 | 环境变量 `NODE_VERSION`，或 `.nvmrc` / `.node-version` 文件 |
+在 GitHub 仓库 **Actions → Deploy production** 查看任务日志和失败步骤：
 
-本项目 `.nvmrc` = `24` → 解析到预装的 `24.22.1`，满足 `wrangler@4.173.1` 的 `>=22.19.0`，也满足 Vitest 5 的 `^24`。
+| 现象 | 含义 | 处理 |
+| --- | --- | --- |
+| 步骤显示 `Skipping obsolete commit` 或 `Skipping publish` | `main` 已有更新提交 | 无需处理，等待最新提交的任务完成 |
+| `Missing Cloudflare credentials` | 对应 GitHub Secret 为空 | 补齐 §8.2 的两个 Secret 后推送新提交或重跑任务 |
+| lint / 测试失败 | 发布前门禁未通过，线上未变 | 修复后推送，不在生产上排查 |
+| `Build and deploy to Cloudflare` 失败 | 发布未确认成功；若 Wrangler 报错，检查输出中的认证、权限或构建信息 | 不打印密钥；确认凭据范围或构建问题后重跑 |
+| `Deployed but production verification failed` | 发布命令已成功，但三次线上核验仍失败 | 从 Cloudflare 版本与 Wrangler 日志定位；确认线上状态后再决定修复、重跑或回滚 |
 
-**不要**写 `.nvmrc: 25`——Vitest 5 的 engines 不含 `^25`，会出现「本地能跑、CI 报 `EBADENGINE` 或运行期异常」。
+发布后验收对比的是本次 CI 构建的哈希资源与响应头；只有看到 `Production verification attempt` 成功退出且任务变绿，才表示自动验收完成。
 
-### 8.5 构建内存
+### 8.4 本地验证、紧急关闭与回滚
 
-Vite 8 构建本项目（估计 < 200 个模块）远不需要调堆。若将来牌面内联导致 OOM，在 Build variables 里加：
-
-| 名称 | 值 |
-| --- | --- |
-| `NODE_OPTIONS` | `--max-old-space-size=4096` |
-
-### 8.6 本地部署
+本地预检不触碰生产：
 
 ```bash
-npm run build          # vue-tsc 三个 project + tsc + vite build
-npm run deploy:dry     # wrangler deploy --dry-run --outdir=.wrangler/dry-run
-npm run deploy         # wrangler deploy
-
-# 本地模拟生产（验证 SPA 回退与 _headers）
-npm run preview:assets # = npm run build && wrangler dev --port 8787 --ip 127.0.0.1
-npx wrangler dev       # 同上但复用已有 dist/，读取 wrangler.jsonc
+npm ci
+npm run preview:assets                    # 本地模拟生产，验证 SPA 回退与 _headers
+npm run deploy:dry -- --ai-budget-confirmed # 开启版：重建、审计并预演，不发布
 ```
 
-**`wrangler dev` 是本地验证 SPA 回退的唯一可靠方式**——`vite preview` 有自己的回退逻辑，与 Cloudflare 不完全一致，不能用来验收直链刷新。
+**`wrangler dev` 是本地验证 SPA 回退的唯一可靠方式**——`vite preview` 有自己的回退逻辑，与 Cloudflare 不完全一致，不能用来验收直链刷新。`wrangler` 已钉进 `devDependencies`（`4.173.1`），`npm ci` 后使用本地这份；首次手动连远端需 `npx wrangler login`（OAuth）或设置 `CLOUDFLARE_API_TOKEN`。
 
-`wrangler` 已钉进 `devDependencies`（`4.173.1`），`npm ci` 后 `npx wrangler` 直接用本地这份，不会触发 npx 下载（此前未装依赖时首次 `npx wrangler --version` 实测卡在下载）。首次连远端需 `npx wrangler login`（OAuth）或设置 `CLOUDFLARE_API_TOKEN`；`wrangler dev` 纯本地运行**不需要**登录。
+紧急关闭 AI 或手工发布前，**先在 GitHub Actions 停用 `Deploy production` 工作流，并确认没有运行中或排队中的发布**；否则下一次推送到 `main` 会按流水线重新开启 AI。暂停后：
+
+```bash
+npm run deploy                         # 关闭 AI 并发布
+node scripts/check-deployment.mjs off  # 验证关闭版的页面、缓存头与拒绝路径
+```
+
+需要恢复自动发布时，先在 GitHub Actions 重新启用工作流，再推送提交或手动重跑已有任务。
+
+回退同样先停用自动发布，避免下一次推送覆盖回退结果：
+
+```bash
+npx wrangler deployments list
+npx wrangler rollback <version-id>
+node scripts/check-deployment.mjs on   # 回退到的版本若为关闭版，改用 off
+```
+
+回滚会恢复旧版本的 Worker 配置与变量，AI 开关状态也会随版本恢复；验收前先确认目标版本的 AI 状态和费用影响。回滚后保持 Actions 停用，直到确认问题解决并准备再次自动发布。
 
 ---
 
-## 9. 首次上线步骤（清单）
+## 9. 首次自动上线步骤（清单）
 
-```bash
-# 1. 工程就绪
-npm ci
-npm run build                      # 产出 dist/
-npm run audit:artifacts            # 零命中
+1. 在 Cloudflare 确认目标 Worker 为 `tarot-web`，停用该项目已有的 Workers Builds 自动构建；现有域名、限流、绑定和运行时密钥保持不动。
+2. 按 §8.2 在 GitHub 配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN` 两个 Secrets。
+3. 本地预检（不会发布到生产）：
 
-# 2. 本地模拟生产
-npm run preview:assets             # 构建 + wrangler dev @ http://127.0.0.1:8787
-#    验证：直链 /question /reading /result 刷新都能渲染
-#    验证：/assets/* 响应头带 immutable
-#    验证：/question 也带 Cache-Control: no-cache（不能只有 / 有）
-#    验证：/static/tarot/missing.png 返回 200（预期行为，不是 bug）
+   ```bash
+   npm ci
+   npm run preview:assets              # 本地模拟生产，验证直链刷新、SPA 回退与 _headers
+   npm run deploy:dry -- --ai-budget-confirmed  # 构建、静态产物审计与部署预演
+   ```
 
-# 3. 预演构建（不真的发布）
-npm run deploy:dry
+4. 提交并推送到 `main`。在 GitHub **Actions → Deploy production** 确认 lint、单元/组件测试、Worker 测试、Cloudflare 发布与 `Verify production` 全部成功。
+5. 自动验收会用 `node scripts/check-deployment.mjs on` 核对 `https://pi-tarot.link` 的四页、缓存头、静态资源与 API 拒绝路径，不会发有效牌局。需要验证真实验证码与解读时另在无代理环境人工操作，并计入供应商预算。
 
-# 4. 登录并首次部署
-npx wrangler login
-npm run deploy
-#    输出形如：https://tarot-web.<account-subdomain>.workers.dev
-
-# 5. 生产验证
-curl -I https://tarot-web.<account-subdomain>.workers.dev/             # 200
-curl -I https://tarot-web.<account-subdomain>.workers.dev/reading      # 200 + text/html
-curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 200 + immutable
-```
-
-第 5 步的 `curl -I` 是**验收动作**，不是可选：它同时确认「直链不 404」与「缓存头生效」。
+自动验收是上线门槛，不能省略。需要回退或紧急关闭 AI 时遵循 §8.4，先停用自动发布再操作。
 
 ---
 
@@ -412,7 +400,7 @@ curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 20
    - 同一 Widget 的 Mode 必须设为 **Invisible**。前端显式以 `appearance: 'always'`、`execution: 'render'` 对接该模式，不再提供可见验证控件或可见回退；若控制台仍是 Managed 或 Non-Interactive，即使前端隐藏了宿主也不能视为满足“全程后台”。Invisible 模式不会展示加载提示，Cloudflare 只在浏览器中后台完成验证。
    - 已启用 AI 的首页披露须保留 Cloudflare Turnstile 隐私附录链接。该 Widget 只验证浏览器请求，不接收问题、牌面或解读正文。
 2. 将 `wrangler.jsonc` 的 `TURNSTILE_EXPECTED_HOSTNAME` 改为同一主机名（本项目现为 `pi-tarot.link`），并同步 `scripts/check-deployment.mjs` 的验收入口。Turnstile 允许列表不会自动修改 Worker 变量。
-3. 以线上实际需要的 AI 开关发布；当前公开 AI 版本使用 `npm run deploy -- --ai-budget-confirmed`。默认 `npm run deploy` 是关闭版，不能用于正常升级。发布后用对应模式运行 `node scripts/check-deployment.mjs on`（或 `off`），再在无代理网络验证验证码和真实解读。
+3. 以线上实际需要的 AI 开关发布；正常升级推送到 `main`，GitHub Actions 会传 `--ai-budget-confirmed` 保持 AI 开启。紧急手动发布同样用 `npm run deploy -- --ai-budget-confirmed`，但须先按 §8.4 停用自动发布；默认 `npm run deploy` 是关闭版，不能用于正常升级。发布后运行 `node scripts/check-deployment.mjs on`（或 `off`），再在无代理网络验证验证码和真实解读。
 
 若 Worker 预期主机名与访问主机名不一致，前端仍可能取得令牌，但 Worker 会在向 Siteverify 发请求前返回 `403 FORBIDDEN`；此时仅修改 Turnstile 控制台允许列表无效。
 
@@ -432,8 +420,10 @@ curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 20
 
 ### 11.2 回滚
 
+先按 §8.4 停用自动发布并确认没有运行中或排队中的任务，再执行以下命令；回退后保持自动发布停用，直到确认恢复。
+
 ```bash
-npx wrangler versions list           # 看历史版本 ID
+npx wrangler deployments list        # 看历史部署与版本 ID
 npx wrangler rollback <version-id>   # 或 dashboard → Deployments → Rollback
 ```
 
