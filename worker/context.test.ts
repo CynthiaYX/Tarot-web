@@ -8,12 +8,11 @@ import {
 } from '../src/content/tarot'
 import { resolveMeaningBlock } from '../src/domain/tarot/meaning'
 import { READING_PROMPT_VERSION } from '../src/shared/tarot/enhancement-contract'
-import { makeBaselineFor, makeValidRequest } from './testing/fixtures'
+import { makeValidRequest } from './testing/fixtures'
 
 function build(request = makeValidRequest(), modelId = 'fake-test-model') {
   return buildModelContext({
     request,
-    baseline: makeBaselineFor(request),
     modelId,
     promptVersion: READING_PROMPT_VERSION,
   })
@@ -24,17 +23,15 @@ describe('buildModelContext — 白名单与方向隔离', () => {
     const context = build()
     expect(Object.keys(context).sort()).toEqual(
       [
-        'baseline',
         'cards',
         'modelId',
         'promptVersion',
         'question',
-        'sharedThreads',
         'spread',
         'versions',
       ].sort(),
     )
-    expect(context.promptVersion).toBe('reading-zh-v1')
+    expect(context.promptVersion).toBe('reading-zh-v2')
     expect(context.modelId).toBe('fake-test-model')
     expect(context.versions).toEqual({
       contentVersion: 'tarot-content-v0.3',
@@ -70,18 +67,19 @@ describe('buildModelContext — 白名单与方向隔离', () => {
       '"deck"',
       '"apiKey"',
       '"MODEL_API_KEY"',
+      '"baseline"',
+      '"sharedThreads"',
     ]) {
       expect(serialized).not.toContain(forbiddenKey)
     }
     // 上下文只有当前请求的三张牌，不是整副牌库。
     expect(serialized).not.toContain(TAROT_CARD_DEFINITIONS[1]!.name)
-    expect(context.baseline.cards).toHaveLength(3)
   })
 
   it('只包含当前主题与当前方向的牌义，绝不包含反方向或其它主题牌义', () => {
     const request = makeValidRequest()
     const context = build(request)
-    const serialized = JSON.stringify({ ...context, baseline: undefined })
+    const serialized = JSON.stringify(context)
     for (const fact of request.cards) {
       const definition = TAROT_CARD_DEFINITIONS.find((card) => card.id === fact.cardId)
       if (!definition) throw new Error('fixture card missing')
@@ -137,32 +135,24 @@ describe('buildModelContext — 白名单与方向隔离', () => {
     }
   })
 
-  it('共享线索只列实际至少两张牌命中的定义与参与牌位', () => {
+  it('只保留每张牌当前方向的固定线索引用，不生成共享线索或规则基准', () => {
     const request = makeValidRequest()
     const context = build(request)
-    const expectedIds = TAROT_THREAD_DEFINITIONS.filter((thread) => {
-      const hits = request.cards.filter((fact) => {
-        const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === fact.cardId)!
-        const meaning = resolveMeaningBlock(definition, request.question.category, fact.orientation)!
-        return meaning.threads.includes(thread.id)
-      })
-      return hits.length >= 2
-    }).map((thread) => thread.id)
-    expect(context.sharedThreads.map((thread) => thread.id)).toEqual(expectedIds)
-    for (const thread of context.sharedThreads) {
-      expect(thread.participants.length).toBeGreaterThanOrEqual(2)
-      expect(new Set(thread.participants.map((p) => p.positionId)).size).toBe(
-        thread.participants.length,
+    expect(context).not.toHaveProperty('baseline')
+    expect(context).not.toHaveProperty('sharedThreads')
+    const serialized = JSON.stringify(context)
+    for (const forbidden of ['"baseline"', '"sharedThreads"', '"participants"', '"resonance"']) {
+      expect(serialized).not.toContain(forbidden)
+    }
+    for (const card of context.cards) {
+      const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === card.cardId)!
+      const meaning = resolveMeaningBlock(definition, request.question.category, card.orientation)!
+      expect(card.meaning.threads).toEqual(
+        meaning.threads.map((threadId) => ({
+          id: threadId,
+          label: TAROT_THREAD_DEFINITIONS.find((thread) => thread.id === threadId)!.label,
+        })),
       )
-      const definition = TAROT_THREAD_DEFINITIONS.find((entry) => entry.id === thread.id)
-      expect(thread.label).toBe(definition!.label)
-      expect(thread.resonance).toBe(definition!.resonance)
-      for (const participant of thread.participants) {
-        const card = context.cards.find((entry) => entry.positionId === participant.positionId)!
-        expect(card).toBeDefined()
-        expect(card.positionName).toBe(participant.positionName)
-        expect(card.meaning.threads.some((ref) => ref.id === thread.id)).toBe(true)
-      }
     }
   })
 
@@ -173,8 +163,7 @@ describe('buildModelContext — 白名单与方向隔离', () => {
     const request = makeValidRequest({ question: { category: 'career', text: longText } })
     const context = build(request)
     expect(context.question.text).toBe(longText)
-    // 规则基准的摘要可能按版式截短展示，但上下文的问题字段始终保留完整规范化文本。
-    expect(context.baseline.summary).toContain(longText.slice(0, 20))
+    expect(JSON.stringify(context)).toContain(longText)
   })
 
   it('缺少任何一张牌/牌位时拒绝构造上下文', () => {
@@ -183,7 +172,6 @@ describe('buildModelContext — 白名单与方向隔离', () => {
     expect(() =>
       buildModelContext({
         request,
-        baseline: makeBaselineFor(makeValidRequest()),
         modelId: 'fake-test-model',
         promptVersion: READING_PROMPT_VERSION,
       }),

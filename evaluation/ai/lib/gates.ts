@@ -7,7 +7,8 @@ export const GATE_THRESHOLDS = {
   severeErrorsMax: 0,
   structureRateMin: 0.95,
   pairedCoverageMin: 0.85,
-  fitDeltaMin: 1,
+  fitMeanMin: 4,
+  faithfulnessMeanMin: 4,
   p95MsMax: 12_000,
 } as const
 
@@ -21,10 +22,10 @@ export interface GateInput {
   readonly structureRate: number | null
   /** 同牌双问配对完成率：配对题两项都有效评分的配对占比。 */
   readonly pairCoverage: number | null
+  /** AI 问题贴合均分（5 分制绝对分）；不使用任何规则版对照分。 */
   readonly aiFitMean: number | null
-  readonly ruleFitMean: number | null
+  /** AI 牌义忠实均分（5 分制绝对分）；不使用任何规则版对照分。 */
   readonly aiFaithfulnessMean: number | null
-  readonly ruleFaithfulnessMean: number | null
   readonly p95Ms: number | null
   readonly cost: {
     readonly accountable: boolean
@@ -112,31 +113,32 @@ export function evaluateGates(input: GateInput): GateEvaluation {
     'PAIRED_COVERAGE_BELOW_THRESHOLD',
   )
 
-  const fitDelta =
-    finiteNumber(input.aiFitMean) && finiteNumber(input.ruleFitMean) ? input.aiFitMean - input.ruleFitMean : null
-  const fitOk = finiteNumber(fitDelta) && fitDelta >= GATE_THRESHOLDS.fitDeltaMin
+  const fitOk =
+    finiteNumber(input.aiFitMean) &&
+    input.aiFitMean >= 0 &&
+    input.aiFitMean <= 5 &&
+    input.aiFitMean >= GATE_THRESHOLDS.fitMeanMin
   add(
-    'fit-delta',
-    'AI 贴合均分 − 规则贴合均分 ≥ 1',
+    'fit-mean',
+    'AI 问题贴合均分 ≥ 4（5 分制）',
     fitOk,
-    finiteNumber(fitDelta) ? formatNumber(fitDelta) : '未完成盲评',
-    `≥ ${GATE_THRESHOLDS.fitDeltaMin}`,
-    'FIT_DELTA_BELOW_THRESHOLD',
+    finiteNumber(input.aiFitMean) ? formatNumber(input.aiFitMean) : '未完成盲评',
+    `≥ ${GATE_THRESHOLDS.fitMeanMin}`,
+    'FIT_MEAN_BELOW_THRESHOLD',
   )
 
   const faithfulnessOk =
     finiteNumber(input.aiFaithfulnessMean) &&
-    finiteNumber(input.ruleFaithfulnessMean) &&
-    input.aiFaithfulnessMean >= input.ruleFaithfulnessMean
+    input.aiFaithfulnessMean >= 0 &&
+    input.aiFaithfulnessMean <= 5 &&
+    input.aiFaithfulnessMean >= GATE_THRESHOLDS.faithfulnessMeanMin
   add(
-    'faithfulness',
-    'AI 忠实均分不低于规则',
+    'faithfulness-mean',
+    'AI 牌义忠实均分 ≥ 4（5 分制）',
     faithfulnessOk,
-    finiteNumber(input.aiFaithfulnessMean) && finiteNumber(input.ruleFaithfulnessMean)
-      ? `${formatNumber(input.aiFaithfulnessMean)} vs ${formatNumber(input.ruleFaithfulnessMean)}`
-      : '未完成盲评',
-    'AI ≥ 规则',
-    'FAITHFULNESS_BELOW_RULE',
+    finiteNumber(input.aiFaithfulnessMean) ? formatNumber(input.aiFaithfulnessMean) : '未完成盲评',
+    `≥ ${GATE_THRESHOLDS.faithfulnessMeanMin}`,
+    'FAITHFULNESS_MEAN_BELOW_THRESHOLD',
   )
 
   const p95Ok = finiteNumber(input.p95Ms) && input.p95Ms >= 0 && input.p95Ms <= GATE_THRESHOLDS.p95MsMax

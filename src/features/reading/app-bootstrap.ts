@@ -11,11 +11,7 @@ import {
   TAROT_ENGINE_VERSION,
   type ReadingSessionValidationContext,
 } from '@/domain/tarot'
-import type {
-  ReadingStoreDependencies,
-  RestoreActiveSessionOptions,
-} from '@/stores/reading'
-import { interpretSession } from './interpret-session'
+import type { ReadingStoreDependencies } from '@/stores/reading'
 
 export const READING_BOOTSTRAP_CONTEXT: ReadingSessionValidationContext = {
   cardIds: TAROT_CARD_DEFINITIONS.map((card) => card.id),
@@ -28,7 +24,7 @@ export const READING_BOOTSTRAP_CONTEXT: ReadingSessionValidationContext = {
 
 export interface ReadingBootstrapTarget {
   configureDependencies(dependencies: ReadingStoreDependencies): void
-  restoreActiveSession(options: RestoreActiveSessionOptions): void
+  restoreActiveSession(): void
 }
 
 export function bootstrapReadingStore(target: ReadingBootstrapTarget): void {
@@ -36,5 +32,5 @@ export function bootstrapReadingStore(target: ReadingBootstrapTarget): void {
     repository: createDefaultActiveSessionRepository(READING_BOOTSTRAP_CONTEXT),
     aiCache: createDefaultAiReadingCacheRepository(),
   })
-  target.restoreActiveSession({ interpret: interpretSession })
+  target.restoreActiveSession()
 }

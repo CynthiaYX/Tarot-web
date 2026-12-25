@@ -94,12 +94,12 @@ describe('chat completions 适配器 — 请求契约', () => {
     expect(body.response_format).toEqual({
       type: 'json_schema',
       json_schema: {
-        name: 'tarot_reading_zh_v1',
+        name: 'tarot_reading_zh_v2',
         strict: true,
         schema: MODEL_OUTPUT_JSON_SCHEMA,
       },
     })
-    expect(CHAT_JSON_SCHEMA_NAME).toBe('tarot_reading_zh_v1')
+    expect(CHAT_JSON_SCHEMA_NAME).toBe('tarot_reading_zh_v2')
     // 端点、模型、密钥不得进入消息体。
     expect(bodyText).not.toContain(FAKE_API_KEY)
     expect(bodyText).not.toContain(CHAT_ENDPOINT)

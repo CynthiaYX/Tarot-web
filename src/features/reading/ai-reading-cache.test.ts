@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { SyncStoragePort } from '@/adapters/storage/active-session'
-import { createCompletedSession } from '@/test/component/fixtures'
-import { mergeEnhancement } from '@/shared/tarot/merge-enhancement'
+import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
+import { createCompletedSession, createReadySession } from '@/test/component/fixtures'
+import { assembleAiReading } from '@/shared/tarot/merge-enhancement'
 import {
   AI_READING_CACHE_KEY,
+  AI_READING_CACHE_VERSION,
   LocalAiReadingCacheRepository,
 } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
@@ -30,30 +32,65 @@ class MemoryStorage implements SyncStoragePort {
 function readyCacheValue() {
   const session = createCompletedSession()
   const built = buildEnhancementRequest(session)
-  if (!built.ok || !session.result) throw new Error('fixture is not requestable')
-  const merged = mergeEnhancement({
-    baseline: session.result,
+  if (!built.ok) throw new Error('fixture is not requestable')
+  const assembled = assembleAiReading({
     request: built.request,
     response: createEnhancementResponse(built.request),
   })
-  if (!merged.ok) throw new Error('fixture response did not merge')
-  return { session, value: { status: 'ready' as const, result: merged.value } }
+  if (!assembled.ok) throw new Error('fixture response could not be assembled')
+  return { session, value: { status: 'ready' as const, result: assembled.value } }
 }
 
 describe('AI reading browser cache', () => {
-  it('round-trips a validated enhanced result for the same session and basis', () => {
+  it('uses the v3 cache key/version and round-trips a validated AI-only result', () => {
+    expect(AI_READING_CACHE_KEY).toBe('tarot.ai-reading-cache.v3')
+    expect(AI_READING_CACHE_VERSION).toBe(3)
+
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
     const { session, value } = readyCacheValue()
+    expect(value.result.source).toBe('ai')
+    expect(session.result).toBeNull()
 
     repository.save(session, value)
 
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
-      version: 1,
+      version: 3,
       sessionId: session.sessionId,
       status: 'ready',
+      result: { source: 'ai' },
     })
     expect(repository.load(session)).toEqual(value)
+    const loaded = repository.load(session)
+    if (loaded?.status !== 'ready') throw new Error('expected a ready cache value')
+    expect(loaded.result.source).toBe('ai')
+    expect(loaded.result.cards.map((card) => card.cardId)).toEqual(
+      value.result.cards.map((card) => card.cardId),
+    )
+  })
+
+  it('ignores the legacy v2 key and invalidates entries with an old version', () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalAiReadingCacheRepository(storage)
+    const { session, value } = readyCacheValue()
+
+    // 旧版本缓存写在旧 key 下，新仓库完全不读取它，视为未命中。
+    storage.values.set('tarot.ai-reading-cache.v2', JSON.stringify({
+      version: 2,
+      sessionId: session.sessionId,
+      basisKey: 'rules-baseline',
+      status: 'ready',
+      result: { ...value.result, source: 'rules' },
+    }))
+    expect(repository.load(session)).toBeNull()
+
+    // 即使旧条目被复制到新 key，版本不符也不能当成有效缓存。
+    repository.save(session, value)
+    const saved = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
+    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...saved, version: 2 }))
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...saved, version: 1 }))
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
   })
 
   it('round-trips a server safety block without storing interpretation text', () => {
@@ -84,7 +121,22 @@ describe('AI reading browser cache', () => {
     expect(raw).not.toContain('summary')
   })
 
-  it('rejects changed sessions, changed questions, unknown categories and malformed results', () => {
+  it('normalizes unknown persisted failure codes to UNKNOWN', () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalAiReadingCacheRepository(storage)
+    const { session, value } = readyCacheValue()
+    repository.save(session, value)
+
+    const saved = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
+    storage.values.set(
+      AI_READING_CACHE_KEY,
+      JSON.stringify({ ...saved, status: 'failed', code: 'UPSTREAM_SECRET_DETAIL', result: undefined }),
+    )
+    // result: undefined 会被 JSON.stringify 丢弃，留下恰好五个字段。
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'UNKNOWN' })
+  })
+
+  it('rejects changed sessions, changed questions, old rule results, unknown categories and malformed results', () => {
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
     const { session, value } = readyCacheValue()
@@ -98,6 +150,35 @@ describe('AI reading browser cache', () => {
       }),
     ).toEqual({ status: 'failed', code: 'INTERRUPTED' })
 
+    const savedReady = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
+    // 旧规则/混合结果即便结构与 AI 文本一致，也不能作为新缓存的 ready 文本展示。
+    for (const source of ['rules', 'hybrid'] as const) {
+      storage.values.set(
+        AI_READING_CACHE_KEY,
+        JSON.stringify({ ...savedReady, result: { ...savedReady.result, source } }),
+      )
+      expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+    }
+
+    // AI 文本必须与抽牌事实一致；篡改牌面事实后缓存失效。
+    const firstCardId = savedReady.result.cards[0].cardId as string
+    const differentCardId = TAROT_CARD_DEFINITIONS.find(
+      (card) => card.id !== firstCardId,
+    )!.id
+    storage.values.set(
+      AI_READING_CACHE_KEY,
+      JSON.stringify({
+        ...savedReady,
+        result: {
+          ...savedReady.result,
+          cards: savedReady.result.cards.map((card: { cardId: string }, index: number) =>
+            index === 0 ? { ...card, cardId: differentCardId } : card,
+          ),
+        },
+      }),
+    )
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+
     repository.save(session, { status: 'blocked', category: 'high-risk' })
     const savedBlock = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
     storage.values.set(
@@ -107,9 +188,9 @@ describe('AI reading browser cache', () => {
     expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
 
     repository.save(session, value)
-    const savedReady = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
-    delete savedReady.result.summary
-    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify(savedReady))
+    const savedReadyAgain = JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)
+    delete savedReadyAgain.result.summary
+    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify(savedReadyAgain))
     expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
   })
 
@@ -127,5 +208,16 @@ describe('AI reading browser cache', () => {
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(true)
     repository.clear()
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(false)
+  })
+
+  it('refuses to cache a session that is not completed', () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalAiReadingCacheRepository(storage)
+    const ready = createReadySession()
+    expect(() => repository.save(ready, { status: 'pending' })).toThrow(
+      '当前牌局不能缓存 AI 解读',
+    )
+    expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(false)
+    expect(repository.load(ready)).toBeNull()
   })
 })

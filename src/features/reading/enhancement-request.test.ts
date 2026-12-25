@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createCompletedSession, createReadySession } from '@/test/component/fixtures'
+import { createCompletedResult, createCompletedSession, createReadySession } from '@/test/component/fixtures'
 import { THREE_CARD_SPREAD } from '@/content/tarot'
 import type { ReadingSession } from '@/domain/tarot'
 import { buildEnhancementRequest } from './enhancement-request'
 
 describe('增强请求投影', () => {
-  it('只把已完成规则版投影为规范化问题、主题、三牌最小事实与版本', () => {
+  it('只把已完成牌局投影为规范化问题、主题、三牌最小事实与版本', () => {
     const session = createCompletedSession()
     const built = buildEnhancementRequest(session)
     expect(built.ok).toBe(true)
@@ -94,7 +94,7 @@ describe('增强请求投影', () => {
     expect(built.request.question.text).toBe('我该怎样 整理此刻的选择？')
   })
 
-  it('未完成、无结果、非规则版结果都返回 NOT_READY', () => {
+  it('未完成或空牌局返回 NOT_READY；completed 不要求 result 存在或为规则版', () => {
     expect(buildEnhancementRequest(null)).toEqual({
       ok: false,
       code: 'NOT_READY',
@@ -104,17 +104,34 @@ describe('增强请求投影', () => {
       code: 'NOT_READY',
     })
     const completed = createCompletedSession()
-    expect(buildEnhancementRequest({ ...completed, result: null })).toEqual({
-      ok: false,
-      code: 'NOT_READY',
-    })
-    if (!completed.result) throw new Error('fixture result missing')
-    expect(
-      buildEnhancementRequest({
+    expect(completed.result).toBeNull()
+    const withoutResult = buildEnhancementRequest(completed)
+    expect(withoutResult.ok).toBe(true)
+    if (!withoutResult.ok) return
+    expect(withoutResult.request.cards).toEqual(
+      completed.drawnCards.map(({ positionId, cardId, orientation }) => ({
+        positionId,
+        cardId,
+        orientation,
+      })),
+    )
+    expect(withoutResult.request.question).toEqual(completed.question)
+
+    for (const source of ['rules', 'hybrid', 'ai'] as const) {
+      const withOldResult = buildEnhancementRequest({
         ...completed,
-        result: { ...completed.result, source: 'hybrid' },
-      }),
-    ).toEqual({ ok: false, code: 'NOT_READY' })
+        result: { ...createCompletedResult(), source },
+      })
+      expect(withOldResult.ok, source).toBe(true)
+      if (withOldResult.ok) expect(withOldResult.request).toEqual(withoutResult.request)
+    }
+
+    for (const phase of ['revealing', 'interpreting'] as const) {
+      expect(buildEnhancementRequest({ ...completed, phase })).toEqual({
+        ok: false,
+        code: 'NOT_READY',
+      })
+    }
   })
 
   it('版本过期或不符的牌局不生成请求（VERSION_MISMATCH）', () => {

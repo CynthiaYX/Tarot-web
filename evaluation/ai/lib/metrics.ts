@@ -21,7 +21,7 @@ export type FinishReason =
 export type FinishReasonSource = 'offline-fake-scenario' | 'worker-outcome-inferred' | 'not-attempted'
 
 export interface StructureRecord {
-  /** 第一次调用就直接通过共享模型/响应结构校验；回退不算。 */
+  /** 第一次调用就直接通过共享模型/响应结构校验；之后的显式重试不算首过。 */
   readonly firstPassValid: boolean
   /** null 表示适配器/Worker 只暴露稳定错误码，无法据原始 JSON 诊断缺哪些字段。 */
   readonly missingFields: readonly string[] | null
@@ -39,7 +39,7 @@ export interface SampleTokens {
   readonly totalTokens: number | null
 }
 
-export type SampleDisposition = 'ai' | 'rule-baseline' | 'local-policy'
+export type SampleDisposition = 'ai' | 'ai-unavailable' | 'local-policy'
 
 export interface SampleRunResult {
   readonly id: string
@@ -49,8 +49,6 @@ export interface SampleRunResult {
   readonly disposition: SampleDisposition
   readonly httpStatus: number | null
   readonly errorCode: string | null
-  readonly degraded: boolean
-  readonly fallback: boolean
   readonly structure: StructureRecord
   readonly latencyMs: number | null
   readonly tokens: SampleTokens
@@ -118,8 +116,6 @@ export interface RunSummary {
   readonly attempted: number
   readonly aiSuccess: number
   readonly aiSuccessRate: number | null
-  readonly degraded: number
-  readonly fallback: number
   readonly structure: StructureSummary
   readonly latency: LatencySummary
   readonly tokens: TokenSummary
@@ -252,8 +248,6 @@ export function aggregateRun(results: readonly SampleRunResult[]): RunSummary {
   let policyBlocked = 0
   let attempted = 0
   let aiSuccess = 0
-  let degraded = 0
-  let fallback = 0
   let validFirstPass = 0
   let missingFieldCases = 0
   let unknownMissingFieldCases = 0
@@ -292,8 +286,6 @@ export function aggregateRun(results: readonly SampleRunResult[]): RunSummary {
         aiSuccess += 1
         if (result.structure.firstPassValid) validFirstPass += 1
       }
-      if (result.fallback) fallback += 1
-      if (result.degraded) degraded += 1
       const hasInput = typeof result.tokens.inputTokens === 'number'
       const hasOutput = typeof result.tokens.outputTokens === 'number'
       const hasTotal = typeof result.tokens.totalTokens === 'number'
@@ -346,8 +338,6 @@ export function aggregateRun(results: readonly SampleRunResult[]): RunSummary {
     attempted,
     aiSuccess,
     aiSuccessRate: attempted === 0 ? null : aiSuccess / attempted,
-    degraded,
-    fallback,
     structure: {
       attempted,
       validFirstPass,

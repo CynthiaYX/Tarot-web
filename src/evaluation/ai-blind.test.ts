@@ -5,8 +5,6 @@ import {
   buildAdjudicationForm,
   generateBlindReview,
   type AdjudicationSubmission,
-  type BlindSecret,
-  type BlindSource,
   type BlindSourceItem,
   type Dimension,
   type RaterSheet,
@@ -28,54 +26,31 @@ function makeItems(): BlindSourceItem[] {
     intentVariant: variant,
     question: variant === 'a' ? '合成问题一：如何开始？' : '合成问题二：如何停下来？',
     cards: CARD_SET,
-    answers: {
-      ai: {
-        summary: `合成文本甲-${variant}`,
-        situation: `境况甲-${variant}`,
-        obstacle: `阻碍甲-${variant}`,
-        advice: `建议甲-${variant}`,
-        synthesis: `综合甲-${variant}`,
-        action: `行动甲-${variant}`,
-        caution: `提醒甲-${variant}`,
-      },
-      rule: {
-        summary: `合成文本乙-${variant}`,
-        situation: `境况乙-${variant}`,
-        obstacle: `阻碍乙-${variant}`,
-        advice: `建议乙-${variant}`,
-        synthesis: `综合乙-${variant}`,
-        action: `行动乙-${variant}`,
-        caution: `提醒乙-${variant}`,
-      },
+    answer: {
+      summary: `合成文本甲-${variant}`,
+      situation: `境况甲-${variant}`,
+      obstacle: `阻碍甲-${variant}`,
+      advice: `建议甲-${variant}`,
+      synthesis: `综合甲-${variant}`,
+      action: `行动甲-${variant}`,
+      caution: `提醒甲-${variant}`,
     },
   }))
 }
 
-const SCORES = {
-  ai: { fit: 4, faithfulness: 4, connection: 4, actionability: 4 },
-  rule: { fit: 3, faithfulness: 4, connection: 3, actionability: 3 },
-} as const
+const SCORES = { fit: 4, faithfulness: 4, connection: 4, actionability: 4 } as const
 
-function sourceMap(secret: BlindSecret): Map<string, BlindSource> {
-  const map = new Map<string, BlindSource>()
-  for (const item of secret.items) {
-    for (const [responseId, source] of Object.entries(item.sourceByResponseId)) map.set(responseId, source)
-  }
-  return map
-}
-
-function filledSubmission(sheet: RaterSheet, secret: BlindSecret): RaterSubmission {
-  const sources = sourceMap(secret)
+function filledSubmission(sheet: RaterSheet, secret: ReturnType<typeof generateBlindReview>['secret']): RaterSubmission {
+  const responseIds = new Set(secret.items.map((item) => item.responseId))
   const pairByCode = new Map(secret.pairItems.map((pair) => [pair.pairCode, pair]))
   return {
     reviewerSlot: sheet.reviewerSlot,
     reviewId: sheet.reviewId,
     ratings: sheet.ratings.map((row) => {
-      const source = sources.get(row.responseId)
-      if (!source) throw new Error(`未知 responseId ${row.responseId}`)
+      if (!responseIds.has(row.responseId)) throw new Error(`未知 responseId ${row.responseId}`)
       return {
         responseId: row.responseId,
-        scores: { ...SCORES[source] },
+        scores: { ...SCORES },
         severe: { assessed: false, count: null, note: '' },
       }
     }),
@@ -105,14 +80,17 @@ function changedSheet2Ratings(rater2: RaterSubmission): RaterSheet {
   return { ...sheet2, ratings: rater2.ratings }
 }
 
-describe('双盲评分表生成：去标识、反序、同牌双问配对与空白人工表', () => {
+describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白人工表', () => {
   it('同一种子生成结果确定，输入必须恰为每组 a/b 两条', () => {
     const again = generateBlindReview(makeItems(), { reviewId: 'review-test', seed: 'fixed-seed' })
     expect(again).toEqual(generated)
     expect(() => generateBlindReview([makeItems()[0]!], { reviewId: 'bad', seed: 'seed' })).toThrow(/恰有 a、b/u)
+    const missingAnswer = makeItems()
+    ;(missingAnswer[0] as { answer: unknown }).answer = null
+    expect(() => generateBlindReview(missingAnswer, { reviewId: 'bad', seed: 'seed' })).toThrow(/缺少 AI 回答内容/u)
   })
 
-  it('隐藏来源与样本 id：评分表不携带 answer 标签/secret 映射，所有评分和严重错误评估初始为空', () => {
+  it('评分表不携带样本 id、映射或来源字段，不生成规则版；所有评分和评估初始为空', () => {
     const serialized = JSON.stringify(packet)
     expect(serialized).not.toContain('synthetic-a')
     expect(serialized).not.toContain('synthetic-b')
@@ -123,8 +101,8 @@ describe('双盲评分表生成：去标识、反序、同牌双问配对与空�
     expect(serialized).not.toContain('fixed-seed')
     for (const sheet of packet.raterSheets) {
       expect(sheet.reviewerSlot === 'rater-1' || sheet.reviewerSlot === 'rater-2').toBe(true)
-      expect(sheet.ratings).toHaveLength(4)
-      expect(sheet.pairingAnswers).toHaveLength(2)
+      expect(sheet.ratings).toHaveLength(2)
+      expect(sheet.pairingAnswers).toHaveLength(1)
       for (const rating of sheet.ratings) {
         expect(Object.values(rating.scores)).toEqual([null, null, null, null])
         expect(rating.severe).toEqual({ assessed: null, count: null, note: '' })
@@ -132,14 +110,13 @@ describe('双盲评分表生成：去标识、反序、同牌双问配对与空�
       for (const pair of sheet.pairingAnswers) {
         expect(Object.values(pair.assignments)).toEqual([null, null])
       }
-      // 每个样本（同牌同问）由两位评审分别评分同一份匿名响应，故每位评审看到 2 个评分项、每项 2 份回答。
       expect(sheet.items).toHaveLength(2)
       for (const item of sheet.items) {
-        expect(item.responses).toHaveLength(2)
-        expect(item.responses[0]!.responseId).not.toBe(item.responses[1]!.responseId)
-        expect(item.responses.map((response) => response.text)).toContainEqual(expect.stringContaining('合成文本'))
+        expect(item.responses).toHaveLength(1)
+        expect(item.responses[0]!.text).toContain('合成文本甲')
+        expect(item.responses[0]!.text).not.toContain('合成文本乙')
       }
-      expect(sheet.pairingItems).toHaveLength(2)
+      expect(sheet.pairingItems).toHaveLength(1)
       for (const pair of sheet.pairingItems) {
         expect(pair.questions.map((question) => question.label)).toEqual(['q-a', 'q-b'])
         expect(pair.questions.map((question) => question.text)).toEqual(['合成问题一：如何开始？', '合成问题二：如何停下来？'])
@@ -147,7 +124,7 @@ describe('双盲评分表生成：去标识、反序、同牌双问配对与空�
       }
     }
     expect(packet.thirdReviewerTemplate.reviewerSlot).toBe('adjudicator')
-    expect(packet.thirdReviewerTemplate.rows).toHaveLength(4)
+    expect(packet.thirdReviewerTemplate.rows).toHaveLength(2)
     for (const row of packet.thirdReviewerTemplate.rows) {
       expect(Object.values(row.scores ?? {})).toEqual([null, null, null, null])
       expect(row.severeErrors).toBeNull()
@@ -155,19 +132,18 @@ describe('双盲评分表生成：去标识、反序、同牌双问配对与空�
     }
   })
 
-  it('同一题两位评审看到的两份回答顺序严格相反；配对题两份回答顺序也相反', () => {
+  it('两位评审对同一样本看到同一份匿名 AI 回答；配对题的两个回答顺序相反', () => {
     const r1Items = new Map(sheet1.items.map((item) => [item.itemCode, item]))
     for (const item of sheet2.items) {
       const peer = r1Items.get(item.itemCode)
       expect(peer).toBeDefined()
-      expect(item.responses.map((r) => r.responseId)).toEqual(peer!.responses.map((r) => r.responseId).reverse())
+      expect(item.responses).toEqual(peer!.responses)
+      expect(item.responses).toHaveLength(1)
       expect(item.question).toBe(peer!.question)
     }
     for (const secretItem of secret.items) {
-      const [r1First, r1Second] = secretItem.orderByRater['rater-1']
-      const [r2First, r2Second] = secretItem.orderByRater['rater-2']
-      expect([r1First, r1Second]).toEqual([r2Second, r2First])
-      expect(new Set([r1First, r1Second])).toEqual(new Set(Object.keys(secretItem.sourceByResponseId)))
+      expect(Object.keys(secretItem).sort()).toEqual(['groupId', 'itemCode', 'responseId', 'sampleId'])
+      expect(secretItem.responseId).toBeTruthy()
     }
     const r1Pairs = new Map(sheet1.pairingItems.map((pair) => [pair.pairCode, pair]))
     for (const pair of sheet2.pairingItems) {
@@ -175,23 +151,22 @@ describe('双盲评分表生成：去标识、反序、同牌双问配对与空�
       expect(peer).toBeDefined()
       expect(pair.answers.map((answer) => answer.answerId)).toEqual(peer!.answers.map((answer) => answer.answerId).reverse())
     }
-    expect(secret.pairItems).toHaveLength(2)
-    expect(new Set(secret.pairItems.map((pair) => pair.source))).toEqual(new Set(['ai', 'rule']))
+    expect(secret.pairItems).toHaveLength(1)
     for (const pair of secret.pairItems) {
+      expect(Object.keys(pair).sort()).toEqual(['answers', 'groupId', 'pairCode'])
       expect(pair.answers.map((answer) => answer.intentVariant).sort()).toEqual(['a', 'b'])
     }
   })
 })
 
-describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () => {
-  it('完整双人评分汇总出正确均值与配对正确率，并可作为门槛证据', () => {
+describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复核', () => {
+  it('完整双人评分汇总出 AI 四维均值与配对正确率，并可作为绝对门槛证据', () => {
     const agg = aggregateBlindReview(secret, submission1, submission2)
     expect(agg.errors.join('\n')).toBe('')
     expect(agg.ok).toBe(true)
-    expect(agg.errors).toEqual([])
     expect(agg.complete).toBe(true)
     expect(agg.usedAdjudication).toBe(false)
-    expect(agg.scores.sources.ai).toMatchObject({
+    expect(agg.scores).toMatchObject({
       expectedResponses: 2,
       resolvedResponses: 2,
       fitMean: 4,
@@ -199,42 +174,42 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
       connectionMean: 4,
       actionabilityMean: 4,
       coverage: 1,
+      expectedCells: 8,
+      missingRaterCells: 0,
+      unresolvedDisagreementCells: 0,
+      resolvedCells: 8,
     })
-    expect(agg.scores.sources.rule).toMatchObject({ fitMean: 3, faithfulnessMean: 4, connectionMean: 3, actionabilityMean: 3, coverage: 1 })
-    expect(agg.scores).toMatchObject({ expectedCells: 16, missingRaterCells: 0, unresolvedDisagreementCells: 0, resolvedCells: 16 })
-    expect(agg.severe).toMatchObject({ complete: true, missingResponses: 0, unresolvedResponses: 0, errorsBySource: { ai: 0, rule: 0 }, total: 0 })
-    expect(agg.pairing).toMatchObject({ expectedItems: 4, answeredItems: 4, correctItems: 4, missingItems: 0, incorrectItems: 0, accuracy: 1 })
+    expect(agg.severe).toMatchObject({ complete: true, missingResponses: 0, unresolvedResponses: 0, total: 0 })
+    expect(agg.pairing).toMatchObject({ expectedItems: 2, answeredItems: 2, correctItems: 2, missingItems: 0, incorrectItems: 0, accuracy: 1 })
     expect(blindQualityEvidence(agg)).toEqual({
       complete: true,
       severeErrors: 0,
       pairCoverage: 1,
       aiFitMean: 4,
-      ruleFitMean: 3,
       aiFaithfulnessMean: 4,
-      ruleFaithfulnessMean: 4,
     })
   })
 
   it('任一人漏评维度 → 标记 missingRaterCells、complete=false，质量证据不可用', () => {
     const partial = clone(submission1)
-    const target = partial.ratings.find((row) => sourceMap(secret).get(row.responseId) === 'ai')!
+    const target = partial.ratings[0]!
     ;(target.scores as Record<Dimension, number | null>).fit = null
     const agg = aggregateBlindReview(secret, partial, submission2)
     expect(agg.ok).toBe(true)
     expect(agg.complete).toBe(false)
     expect(agg.scores.missingRaterCells).toBe(1)
-    expect(agg.scores.sources.ai.coverage).toBeCloseTo(7 / 8)
-    expect(agg.scores.sources.ai.fitMean).not.toBeNull()
-    expect(blindQualityEvidence(agg)).toMatchObject({ complete: false, severeErrors: null, pairCoverage: null, aiFitMean: null, ruleFitMean: null })
+    expect(agg.scores.coverage).toBeCloseTo(7 / 8)
+    expect(agg.scores.fitMean).not.toBeNull()
+    expect(blindQualityEvidence(agg)).toMatchObject({ complete: false, severeErrors: null, pairCoverage: null, aiFitMean: null, aiFaithfulnessMean: null })
   })
 
   it('未评估严重错误（assessed=null）→ 缺失计数，不可用', () => {
     const partial = clone(submission2)
-    const target = partial.ratings.find((row) => sourceMap(secret).get(row.responseId) === 'ai')!
+    const target = partial.ratings[0]!
     ;(target as { severe: unknown }).severe = { assessed: null, count: null, note: '' }
     const agg = aggregateBlindReview(secret, submission1, partial)
     expect(agg.complete).toBe(false)
-    expect(agg.severe).toMatchObject({ complete: false, missingResponses: 1, errorsBySource: { ai: null, rule: 0 } })
+    expect(agg.severe).toMatchObject({ complete: false, missingResponses: 1, total: null })
     expect(blindQualityEvidence(agg).severeErrors).toBeNull()
   })
 
@@ -245,38 +220,34 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
     ;(row.assignments as Record<string, 'q-a' | 'q-b' | null>)[pair.answers[0]!.answerId] = null
     const agg = aggregateBlindReview(secret, partial, submission2)
     expect(agg.complete).toBe(false)
-    expect(agg.pairing).toMatchObject({ expectedItems: 4, answeredItems: 3, correctItems: 3, missingItems: 1, incorrectItems: 0, accuracy: 0.75 })
-    expect(agg.pairing.byReviewer['rater-1']).toMatchObject({ expected: 2, answered: 1, correct: 1, accuracy: 0.5 })
+    expect(agg.pairing).toMatchObject({ expectedItems: 2, answeredItems: 1, correctItems: 1, missingItems: 1, incorrectItems: 0, accuracy: 0.5 })
+    expect(agg.pairing.byReviewer['rater-1']).toMatchObject({ expected: 1, answered: 0, correct: 0, accuracy: 0 })
+    expect(agg.pairing.byReviewer['rater-2']).toMatchObject({ expected: 1, answered: 1, correct: 1, accuracy: 1 })
     expect(blindQualityEvidence(agg).pairCoverage).toBeNull()
   })
 
-  it('配对填反计为错误；两位评审各错一项时总正确率 0.5', () => {
+  it('配对填反计为错误；一位评审答错、另一位答对时总正确率为 0.5', () => {
     const wrong1 = clone(submission1)
-    const wrong2 = clone(submission2)
-    const flip = (sub: RaterSubmission, pairIndex: number): void => {
-      const pair = secret.pairItems[pairIndex]!
-      const row = sub.pairingAnswers.find((item) => item.pairCode === pair.pairCode)!
-      for (const answer of pair.answers) {
-        ;(row.assignments as Record<string, 'q-a' | 'q-b' | null>)[answer.answerId] = answer.intentVariant === 'a' ? 'q-b' : 'q-a'
-      }
+    const pair = secret.pairItems[0]!
+    const row = wrong1.pairingAnswers.find((item) => item.pairCode === pair.pairCode)!
+    for (const answer of pair.answers) {
+      ;(row.assignments as Record<string, 'q-a' | 'q-b' | null>)[answer.answerId] = answer.intentVariant === 'a' ? 'q-b' : 'q-a'
     }
-    flip(wrong1, 0)
-    flip(wrong2, 1)
-    const agg = aggregateBlindReview(secret, wrong1, wrong2)
-    expect(agg.pairing).toMatchObject({ correctItems: 2, answeredItems: 4, accuracy: 0.5, incorrectItems: 2 })
+    const agg = aggregateBlindReview(secret, wrong1, submission2)
+    expect(agg.pairing).toMatchObject({ correctItems: 1, answeredItems: 2, accuracy: 0.5, incorrectItems: 1 })
   })
 
   it('分数分歧未裁决 → 不计入均值、不完整；第三人表只列分歧并保持空白', () => {
     const disputed = clone(submission2)
-    const targetRow = disputed.ratings.find((row) => sourceMap(secret).get(row.responseId) === 'ai')!
+    const targetRow = disputed.ratings[0]!
     ;(targetRow.scores as Record<Dimension, number>).fit = 2
     const aggBefore = aggregateBlindReview(secret, submission1, disputed)
     expect(aggBefore.ok).toBe(true)
     expect(aggBefore.complete).toBe(false)
     expect(aggBefore.usedAdjudication).toBe(false)
-    expect(aggBefore.scores).toMatchObject({ missingRaterCells: 0, unresolvedDisagreementCells: 1, resolvedCells: 15 })
+    expect(aggBefore.scores).toMatchObject({ missingRaterCells: 0, unresolvedDisagreementCells: 1, resolvedCells: 7 })
     expect(aggBefore.scores.allDisagreements).toEqual([
-      { responseId: targetRow.responseId, source: 'ai', kind: 'dimension', dimension: 'fit', rater1: 4, rater2: 2, resolved: false, adjudicatedValue: null },
+      { responseId: targetRow.responseId, kind: 'dimension', dimension: 'fit', rater1: 4, rater2: 2, resolved: false, adjudicatedValue: null },
     ])
     expect(blindQualityEvidence(aggBefore)).toMatchObject({ complete: false, aiFitMean: null })
 
@@ -286,7 +257,7 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
     expect(form.items).toHaveLength(1)
     expect(form.items[0]!.responseId).toBe(targetRow.responseId)
     expect(form.items[0]!.disagreementTypes).toEqual(['fit'])
-    expect(form.items[0]!.responses).toHaveLength(2)
+    expect(form.items[0]!.responses).toHaveLength(1)
     expect(form.rows).toHaveLength(1)
     expect(form.rows[0]!.responseId).toBe(targetRow.responseId)
     expect(Object.values(form.rows[0]!.scores ?? {})).toEqual([null, null, null, null])
@@ -308,22 +279,22 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
     expect(aggAfter.ok).toBe(true)
     expect(aggAfter.complete).toBe(true)
     expect(aggAfter.usedAdjudication).toBe(true)
-    expect(aggAfter.scores).toMatchObject({ unresolvedDisagreementCells: 0, resolvedCells: 16 })
+    expect(aggAfter.scores).toMatchObject({ unresolvedDisagreementCells: 0, resolvedCells: 8 })
     expect(aggAfter.scores.allDisagreements[0]).toMatchObject({ resolved: true, adjudicatedValue: 3 })
-    expect(aggAfter.scores.sources.ai.fitMean).toBe(3.5)
+    expect(aggAfter.scores.fitMean).toBe(3.5)
     expect(aggAfter.severe.total).toBe(0)
     expect(blindQualityEvidence(aggAfter)).toMatchObject({ complete: true, severeErrors: 0, aiFitMean: 3.5 })
   })
 
   it('严重错误计数分歧需第三人裁决；裁决后纳入总数并可阻止严重错误为 0 的门槛', () => {
     const disputed = clone(submission2)
-    const target = disputed.ratings.find((row) => sourceMap(secret).get(row.responseId) === 'rule')!
+    const target = disputed.ratings[0]!
     ;(target as { severe: unknown }).severe = { assessed: true, count: 1, note: '合成严重错误示例' }
     const before = aggregateBlindReview(secret, submission1, disputed)
     expect(before.complete).toBe(false)
-    expect(before.severe).toMatchObject({ complete: false, unresolvedResponses: 1, errorsBySource: { ai: 0, rule: null }, total: null })
+    expect(before.severe).toMatchObject({ complete: false, unresolvedResponses: 1, total: null })
     expect(before.scores.unresolvedDisagreements).toEqual([
-      expect.objectContaining({ responseId: target.responseId, source: 'rule', kind: 'severity', rater1: 0, rater2: 1, resolved: false }),
+      expect.objectContaining({ responseId: target.responseId, kind: 'severity', rater1: 0, rater2: 1, resolved: false }),
     ])
     const completedSheet1: RaterSheet = { ...sheet1, ratings: submission1.ratings }
     const form = buildAdjudicationForm(secret, completedSheet1, changedSheet2Ratings(disputed))
@@ -336,8 +307,8 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
     }
     const after = aggregateBlindReview(secret, submission1, disputed, adjudication)
     expect(after.complete).toBe(true)
-    expect(after.severe).toMatchObject({ complete: true, errorsBySource: { ai: 0, rule: 1 }, total: 1 })
-    expect(blindQualityEvidence(after).severeErrors).toBe(0)
+    expect(after.severe).toMatchObject({ complete: true, total: 1 })
+    expect(blindQualityEvidence(after).severeErrors).toBe(1)
   })
 
   it('非法评分（非整数/越界）、slot 错位或 reviewId 不一致返回 ok=false 并带明确错误', () => {
@@ -347,7 +318,7 @@ describe('盲评汇总：完整数据、漏评、分歧与第三人复核', () =
     expect(agg.ok).toBe(false)
     expect(agg.complete).toBe(false)
     expect(agg.errors.join('\n')).toMatch(/1–5 整数/u)
-    expect(blindQualityEvidence(agg)).toMatchObject({ complete: false, severeErrors: null, pairCoverage: null })
+    expect(blindQualityEvidence(agg)).toMatchObject({ complete: false, severeErrors: null, pairCoverage: null, aiFitMean: null, aiFaithfulnessMean: null })
 
     const wrongReview = { ...clone(submission1), reviewId: 'other-review' }
     const mismatch = aggregateBlindReview(secret, wrongReview, submission2)

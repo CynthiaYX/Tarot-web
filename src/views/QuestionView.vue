@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { prewarmTurnstile } from '@/adapters/ai/turnstile-prewarm'
 import { useReadingStore } from '@/stores/reading'
 import { validateQuestionDraft } from '@/features/reading/question-form'
 import { createSessionFromQuestion } from '@/features/reading/session-factory'
@@ -50,6 +51,15 @@ const aiConfig = computed<EnhancementEntryConfig | null>(() =>
 
 const aiConsent = ref(false)
 watch(aiConfig, () => { aiConsent.value = false })
+
+onBeforeRouteLeave(() => {
+  if (
+    aiConfig.value &&
+    readingStore.currentSession?.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION
+  ) {
+    prewarmTurnstile()
+  }
+})
 
 const availableCategories = getAvailableQuestionCategories(
   TAROT_CARD_DEFINITIONS,

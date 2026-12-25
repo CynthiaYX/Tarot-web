@@ -1,14 +1,8 @@
 import type { EnhancementRequest } from '../../src/domain/tarot/enhancement'
-import type { ReadingResult } from '../../src/domain/tarot/types'
 import {
-  TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
-  TAROT_DISCLAIMER,
-  TAROT_SCHEMA_VERSION,
-  THREE_CARD_SPREAD,
 } from '../../src/content/tarot'
 import { TAROT_ENGINE_VERSION } from '../../src/domain/tarot/versions'
-import { createRuleBaseline } from '../../src/shared/tarot/rule-baseline'
 import type { RateLimiterBinding, WorkerEnv } from '../config'
 
 export const TEST_ORIGIN = 'https://tarot.example'
@@ -37,32 +31,6 @@ export function makeValidRequest(
     ],
     ...overrides,
   }
-}
-
-/** 用与 Worker 相同的参数重建规则基准（仅返回内容，不含任何模型字段）。 */
-export function makeBaselineFor(request: EnhancementRequest = makeValidRequest()): ReadingResult {
-  return createRuleBaseline(
-    {
-      question: request.question,
-      facts: request.cards,
-      spread: THREE_CARD_SPREAD,
-      versions: {
-        schemaVersion: TAROT_SCHEMA_VERSION,
-        contentVersion: request.contentVersion,
-        engineVersion: request.engineVersion,
-      },
-    },
-    {
-      cards: TAROT_CARD_DEFINITIONS,
-      disclaimer: TAROT_DISCLAIMER,
-      expectedVersions: {
-        schemaVersion: TAROT_SCHEMA_VERSION,
-        contentVersion: TAROT_CONTENT_VERSION,
-        engineVersion: TAROT_ENGINE_VERSION,
-      },
-      expectedSpread: THREE_CARD_SPREAD,
-    },
-  )
 }
 
 export interface MemoryRateLimiter extends RateLimiterBinding {

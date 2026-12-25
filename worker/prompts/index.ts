@@ -1,1 +1,1 @@
-export { READING_ZH_V1_SYSTEM_PROMPT } from './reading-zh-v1'
+export { READING_ZH_V2_SYSTEM_PROMPT } from './reading-zh-v2'

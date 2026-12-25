@@ -7,7 +7,7 @@ import { createServer } from 'vite'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const HELP = `
-真实模型默认禁用：本命令只运行规则基准/共享校验/Worker 与离线假供应商自检。
+真实模型默认禁用：本命令只运行离线假供应商自检，覆盖共享请求/响应校验、Worker 与费用/门槛计算。
 用法：
   npm run eval:ai -- --dataset <cases.json> --output <result.json> [选项]
 
@@ -28,6 +28,7 @@ const HELP = `
 
 安全边界：
   * 不接受 --mode live、供应商/端点/密钥参数；也不读取任何真实模型凭据或环境变量中的密钥。
+  * 不生成或对照本地规则解读；模型调用失败只记录为 AI 不可用，不自动回退。
   * 未提供单价/预算或假供应商没有真实用量时，费用明确标为不可核算，不会按 0 通过门槛。
   * 任意离线结果 publishable 恒为 false；真实模型评测不在本命令能力范围内。
 `.trimStart()
@@ -215,9 +216,7 @@ async function main() {
     structureRate: summary.structure.rate,
     pairCoverage: null,
     aiFitMean: null,
-    ruleFitMean: null,
     aiFaithfulnessMean: null,
-    ruleFaithfulnessMean: null,
     p95Ms: summary.latency.p95Ms,
     cost: summary.cost,
   })
@@ -270,7 +269,7 @@ async function main() {
     attempted: summary.attempted,
     policyBlocked: summary.policyBlocked,
     aiSuccess: summary.aiSuccess,
-    fallback: summary.fallback,
+    aiUnavailable: summary.attempted - summary.aiSuccess,
     structureRate: summary.structure.rate,
     p50Ms: summary.latency.p50Ms,
     p95Ms: summary.latency.p95Ms,

@@ -11,7 +11,6 @@ import {
   THREE_CARD_SPREAD,
 } from '@/content/tarot'
 import { TAROT_ENGINE_VERSION } from '@/domain/tarot'
-import { interpretSession } from './interpret-session'
 import {
   bootstrapReadingStore,
   READING_BOOTSTRAP_CONTEXT,
@@ -22,7 +21,7 @@ describe('reading app bootstrap', () => {
     const calls: string[] = []
     let configuredRepository: unknown
     let configuredAiCache: unknown
-    let restoreOptions: { interpret?: typeof interpretSession } | undefined
+    let restoreArgumentCount: number | undefined
 
     bootstrapReadingStore({
       configureDependencies: ({ repository, aiCache }) => {
@@ -30,9 +29,9 @@ describe('reading app bootstrap', () => {
         configuredRepository = repository
         configuredAiCache = aiCache
       },
-      restoreActiveSession: (options) => {
+      restoreActiveSession: (...args: unknown[]) => {
         calls.push('restore')
-        restoreOptions = options
+        restoreArgumentCount = args.length
       },
     })
 
@@ -40,7 +39,8 @@ describe('reading app bootstrap', () => {
     expect(calls.filter((call) => call === 'restore')).toHaveLength(1)
     expect(configuredRepository).toBeInstanceOf(LocalActiveSessionRepository)
     expect(configuredAiCache).toBeInstanceOf(LocalAiReadingCacheRepository)
-    expect(restoreOptions?.interpret).toBe(interpretSession)
+    // 自动 AI 解读改造后恢复流程不再注入规则解读器，也不再接收任何参数。
+    expect(restoreArgumentCount).toBe(0)
     expect(READING_BOOTSTRAP_CONTEXT).toEqual({
       cardIds: TAROT_CARD_DEFINITIONS.map((card) => card.id),
       spread: THREE_CARD_SPREAD,

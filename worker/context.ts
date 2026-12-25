@@ -1,14 +1,11 @@
 import type { EnhancementRequest, EnhancementPosition } from '../src/domain/tarot/enhancement'
 import type {
   MeaningBlock,
-  MeaningThread,
-  ReadingResult,
 } from '../src/domain/tarot/types'
 import { resolveMeaningBlock } from '../src/domain/tarot/meaning'
 import {
   TAROT_CARD_DEFINITIONS,
   TAROT_READING_COPY,
-  TAROT_THREAD_DEFINITIONS,
   THREE_CARD_SPREAD,
   meaningThreadLabel,
 } from '../src/content/tarot'
@@ -37,16 +34,6 @@ export interface ModelCardContext {
   readonly meaning: ModelMeaning
 }
 
-export interface ModelSharedThread {
-  readonly id: string
-  readonly label: string
-  readonly resonance: string
-  readonly participants: readonly {
-    readonly positionId: string
-    readonly positionName: string
-  }[]
-}
-
 export interface ModelContext {
   readonly promptVersion: string
   readonly modelId: string
@@ -71,8 +58,6 @@ export interface ModelContext {
     }[]
   }
   readonly cards: readonly ModelCardContext[]
-  readonly sharedThreads: readonly ModelSharedThread[]
-  readonly baseline: ReadingResult
 }
 
 interface PositionedMeaning {
@@ -84,7 +69,6 @@ interface PositionedMeaning {
 
 export interface ModelContextInput {
   readonly request: EnhancementRequest
-  readonly baseline: ReadingResult
   readonly modelId: string
   readonly promptVersion: string
 }
@@ -92,11 +76,11 @@ export interface ModelContextInput {
 /**
  * 只把计划 §3.2 的白名单字段放进模型上下文。
  * - 只按请求中的真实方向取当前主题牌义，绝不携带反方向牌义、整副牌或牌库元数据。
- * - 共享线索只包含实际至少两张牌命中的定义和参与牌位。
+ * - 只传当前主题与方向的固定牌义，不在 Worker 生成规则解读或跨牌推断。
  * - 问题放在 question.text；调用方把它序列化为独立 user 数据消息，绝不拼进系统提示词。
  */
 export function buildModelContext(input: ModelContextInput): ModelContext {
-  const { request, baseline, modelId, promptVersion } = input
+  const { request, modelId, promptVersion } = input
   const category = request.question.category
 
   const positioned: PositionedMeaning[] = THREE_CARD_SPREAD.positions.map((position) => {
@@ -129,23 +113,6 @@ export function buildModelContext(input: ModelContextInput): ModelContext {
     },
   }))
 
-  const sharedThreads: ModelSharedThread[] = []
-  for (const definition of TAROT_THREAD_DEFINITIONS) {
-    const participants = positioned.filter(({ meaning }) =>
-      meaning.threads.includes(definition.id as MeaningThread),
-    )
-    if (participants.length < 2) continue
-    sharedThreads.push({
-      id: definition.id,
-      label: definition.label,
-      resonance: definition.resonance,
-      participants: participants.map(({ position }) => ({
-        positionId: position.id,
-        positionName: position.name,
-      })),
-    })
-  }
-
   const topicCopy = TAROT_READING_COPY.topics[category]
   return {
     promptVersion,
@@ -171,8 +138,6 @@ export function buildModelContext(input: ModelContextInput): ModelContext {
       })),
     },
     cards,
-    sharedThreads,
-    baseline,
   }
 }
 

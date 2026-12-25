@@ -1,4 +1,11 @@
-import { TAROT_SCHEMA_VERSION, THREE_CARD_SPREAD } from '../../content/tarot'
+import {
+  TAROT_CARD_DEFINITIONS,
+  TAROT_DISCLAIMER,
+  TAROT_READING_COPY,
+  TAROT_SCHEMA_VERSION,
+  THREE_CARD_SPREAD,
+} from '../../content/tarot'
+import { resolveMeaningBlock } from '../../domain/tarot/meaning'
 import {
   validateReadingResult,
   ReadingResultValidationError,
@@ -12,110 +19,31 @@ import {
   type EnhancementContractOptions,
   type ValidationResult,
 } from './enhancement-contract'
-import {
-  createRuleBaseline,
-  RuleBaselineError,
-} from './rule-baseline'
 
-export interface MergeEnhancementInput {
-  /** 本地规则基准；不会写回持久化，也不会被原地修改。 */
-  readonly baseline: ReadingResult
+export interface AssembleAiReadingInput {
   readonly request: unknown
   readonly response: unknown
 }
 
-export interface MergeEnhancementOptions extends EnhancementContractOptions {
+export interface AssembleAiReadingOptions extends EnhancementContractOptions {
   readonly expectedModelId?: string
   readonly disclaimer?: string
 }
 
-function deepEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((entry, index) => deepEqual(entry, right[index]))
-    )
-  }
-  if (
-    typeof left !== 'object' ||
-    left === null ||
-    typeof right !== 'object' ||
-    right === null
-  ) {
-    return false
-  }
-  const leftRecord = left as Record<string, unknown>
-  const rightRecord = right as Record<string, unknown>
-  const leftKeys = Object.keys(leftRecord)
-  const rightKeys = Object.keys(rightRecord)
-  return (
-    leftKeys.length === rightKeys.length &&
-    leftKeys.every(
-      (key) =>
-        Object.prototype.hasOwnProperty.call(rightRecord, key) &&
-        deepEqual(leftRecord[key], rightRecord[key]),
-    )
-  )
-}
-
 /**
- * 把已校验的文本补丁合并进本地规则基准。任何一步不一致都整份失败，
- * 绝不返回半份 hybrid，也不把增强版写回规则快照。
+ * 将校验后的 AI 文本与本地固定牌名、牌义配对，组成完整的纯 AI 结果。
+ * 不计算规则基准，不调用解读引擎；任何一项不一致都拒绝整份响应。
  */
-export function mergeEnhancement(
-  input: MergeEnhancementInput,
-  options: MergeEnhancementOptions = {},
+export function assembleAiReading(
+  input: AssembleAiReadingInput,
+  options: AssembleAiReadingOptions = {},
 ): ValidationResult<ReadingResult> {
   try {
     const validatedRequest = validateEnhancementRequest(input.request, options)
     if (!validatedRequest.ok) return validatedRequest
     const request = validatedRequest.value
     const spread = options.spread ?? THREE_CARD_SPREAD
-
-    try {
-      const expectedBaseline = createRuleBaseline(
-        {
-          question: request.question,
-          facts: request.cards,
-          spread,
-          versions: {
-            schemaVersion: TAROT_SCHEMA_VERSION,
-            contentVersion: request.contentVersion,
-            engineVersion: request.engineVersion,
-          },
-        },
-        {
-          cards: options.cards,
-          disclaimer: options.disclaimer,
-          expectedSpread: spread,
-          expectedVersions: {
-            schemaVersion: TAROT_SCHEMA_VERSION,
-            contentVersion: request.contentVersion,
-            engineVersion: request.engineVersion,
-          },
-        },
-      )
-      if (!deepEqual(input.baseline, expectedBaseline)) {
-        return {
-          ok: false,
-          code: 'VERSION_MISMATCH',
-          message: '规则基准与当前问题、牌阵或版本不一致',
-        }
-      }
-    } catch (error) {
-      if (error instanceof RuleBaselineError) {
-        return {
-          ok: false,
-          code: error.code === 'VERSION_MISMATCH' ? 'VERSION_MISMATCH' : 'INVALID_INPUT',
-          message: error.message,
-        }
-      }
-      throw error
-    }
-
+    const cards = options.cards ?? TAROT_CARD_DEFINITIONS
     const validatedResponse = validateEnhancementResponse(
       input.response,
       request,
@@ -127,24 +55,37 @@ export function mergeEnhancement(
     )
     if (!validatedResponse.ok) return validatedResponse
     const { patch, meta } = validatedResponse.value
-
     const candidate = {
-      ...input.baseline,
-      source: 'hybrid',
+      source: 'ai',
+      title: TAROT_READING_COPY.topics[request.question.category].title,
       summary: patch.summary,
-      cards: input.baseline.cards.map((card) => ({
-        ...card,
-        keywords: [...card.keywords],
-        interpretation: patch.interpretations[card.positionId as EnhancementPosition],
-      })),
+      cards: spread.positions.map((position) => {
+        const fact = request.cards.find((entry) => entry.positionId === position.id)
+        const card = cards.find((entry) => entry.id === fact?.cardId)
+        if (!fact || !card || !resolveMeaningBlock(card, request.question.category, fact.orientation)) {
+          throw new ReadingResultValidationError('invalid-facts', '无法为 AI 解读匹配固定牌义')
+        }
+        return {
+          positionId: position.id,
+          positionName: position.name,
+          cardId: card.id,
+          cardName: card.name,
+          orientation: fact.orientation,
+          keywords: [...card.keywords],
+          interpretation: patch.interpretations[position.id as EnhancementPosition],
+        }
+      }),
       synthesis: patch.synthesis,
       actions: [patch.action],
       cautions: [patch.caution],
       reflectionQuestions: spread.positions.map(
         (position) => patch.reflections[position.id as EnhancementPosition],
       ),
+      disclaimer: options.disclaimer ?? TAROT_DISCLAIMER,
       versionMetadata: {
-        ...input.baseline.versionMetadata,
+        schemaVersion: TAROT_SCHEMA_VERSION,
+        contentVersion: request.contentVersion,
+        engineVersion: request.engineVersion,
         promptVersion: meta.promptVersion,
         modelId: meta.modelId,
       },
@@ -157,14 +98,14 @@ export function mergeEnhancement(
         schemaVersion: TAROT_SCHEMA_VERSION,
         contentVersion: request.contentVersion,
         engineVersion: request.engineVersion,
-        disclaimer: options.disclaimer,
-        expectedSource: 'hybrid',
+        disclaimer: options.disclaimer ?? TAROT_DISCLAIMER,
+        expectedSource: 'ai',
       }),
     }
   } catch (error) {
     if (error instanceof ReadingResultValidationError) {
       return { ok: false, code: 'INVALID_OUTPUT', message: error.message }
     }
-    return { ok: false, code: 'INTERNAL_ERROR', message: '增强结果合并失败' }
+    return { ok: false, code: 'INTERNAL_ERROR', message: 'AI 解读组装失败' }
   }
 }

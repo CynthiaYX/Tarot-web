@@ -4,7 +4,6 @@ import {
   recoverReadingSession,
   TAROT_ENGINE_VERSION,
   type CardId,
-  type ReadingResult,
   type ReadingSession,
   type ReadingSessionValidationContext,
 } from '@/domain/tarot'
@@ -46,10 +45,6 @@ export interface ReadingStoreDependencies {
   readonly repository: ActiveSessionRepository
   readonly aiCache?: AiReadingCacheRepository
   readonly now?: () => string
-}
-
-export interface RestoreActiveSessionOptions {
-  readonly interpret?: (session: ReadingSession) => ReadingResult
 }
 
 export interface ReplaceSessionOptions {
@@ -174,9 +169,7 @@ export const useReadingStore = defineStore('reading', () => {
     }
   }
 
-  function restoreActiveSession(
-    options: RestoreActiveSessionOptions = {},
-  ): ReadingSession | null {
+  function restoreActiveSession(): ReadingSession | null {
     let loadedSession: ReadingSession | null
     try {
       loadedSession = repository().load()
@@ -206,10 +199,7 @@ export const useReadingStore = defineStore('reading', () => {
       return null
     }
 
-    const recovered = recoverReadingSession(loadedSession, {
-      now: configuredNow,
-      interpret: options.interpret,
-    })
+    const recovered = recoverReadingSession(loadedSession, { now: configuredNow })
 
     if (recovered.changed) {
       try {
@@ -223,13 +213,8 @@ export const useReadingStore = defineStore('reading', () => {
     session.value = recovered.session
     resetResourceAvailability()
 
-    if (recovered.interpretationPending) {
-      recoveryStatus.value = 'interpretation-pending'
-      recoveryMessage.value = COPY.errors.interpretationPending
-    } else {
-      recoveryStatus.value = 'restored'
-      recoveryMessage.value = null
-    }
+    recoveryStatus.value = 'restored'
+    recoveryMessage.value = null
 
     return session.value
   }

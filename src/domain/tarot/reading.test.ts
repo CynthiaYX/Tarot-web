@@ -5,7 +5,6 @@ import {
   SeededRandomSource,
   type ReadingDomainContext,
   type ReadingEvent,
-  type ReadingResult,
   type ReadingSession,
 } from './index'
 import {
@@ -37,25 +36,6 @@ function createSession(): ReadingSession {
     cardIds: CARD_IDS,
     now: () => '2026-08-27T16:00:00.000Z',
   })
-}
-
-function resultFixture(): ReadingResult {
-  return {
-    source: 'rules',
-    title: '一次自我探索',
-    summary: '这是一段用于测试的结构化结果。',
-    cards: [],
-    synthesis: '现状与建议可以放在同一条观察线上。',
-    actions: ['可以考虑记录一个具体观察。'],
-    cautions: [],
-    reflectionQuestions: ['我现在能观察到哪些事实？'],
-    disclaimer: '仅用于测试。',
-    versionMetadata: {
-      schemaVersion: TAROT_SCHEMA_VERSION,
-      contentVersion: TAROT_CONTENT_VERSION,
-      engineVersion: 'reading-engine-test-v1',
-    },
-  }
 }
 
 function apply(
@@ -99,11 +79,7 @@ function runComplete(seed = 42): ReadingSession {
   for (const positionId of THREE_CARD_SPREAD.revealOrder) {
     session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId }, context)
   }
-  return apply(
-    session,
-    { type: 'INTERPRETATION_COMPLETED', result: resultFixture() },
-    context,
-  )
+  return session
 }
 
 describe('reading session state machine', () => {
@@ -177,14 +153,14 @@ describe('reading session state machine', () => {
       { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' },
       context,
     )
-    expect(session.phase).toBe('interpreting')
-    session = apply(
-      session,
-      { type: 'INTERPRETATION_COMPLETED', result: resultFixture() },
-      context,
-    )
     expect(session.phase).toBe('completed')
-    expect(session.result?.source).toBe('rules')
+    expect(session.result).toBeNull()
+    expect(session.revealedPositionIds).toEqual([
+      'situation',
+      'obstacle',
+      'advice',
+    ])
+    expect(session.updatedAt).toBe('2026-08-27T16:00:00.000Z')
   })
 
   it('rejects invalid operations without mutation or extra random consumption', () => {
@@ -213,7 +189,7 @@ describe('reading session state machine', () => {
     expect(random.nextUint32()).not.toBe(randomAfterSelection)
   })
 
-  it('enforces reveal order, fourth-card rejection, and idempotent completion events', () => {
+  it('enforces reveal order, fourth-card rejection, and idempotent final reveal/completion', () => {
     const { session: selecting, context } = runToSelecting()
     let session = selecting
 
@@ -261,13 +237,28 @@ describe('reading session state machine', () => {
     expect(duplicateReveal.session).toBe(session)
 
     session = runComplete()
-    const duplicateResult = applyReadingEvent(
+    expect(session.phase).toBe('completed')
+    expect(session.result).toBeNull()
+    const duplicateCompletion = applyReadingEvent(
       session,
-      { type: 'INTERPRETATION_COMPLETED', result: resultFixture() },
+      { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' },
       createContext(),
     )
-    expect(duplicateResult.ok).toBe(true)
-    expect(duplicateResult.session).toBe(session)
+    expect(duplicateCompletion.ok).toBe(true)
+    expect(duplicateCompletion.session).toBe(session)
+
+    const startedNew = applyReadingEvent(
+      session,
+      { type: 'START_NEW_READING' },
+      createContext(),
+    )
+    expect(startedNew.ok).toBe(true)
+    if (!startedNew.ok) return
+    expect(startedNew.session.phase).toBe('question')
+    expect(startedNew.session.result).toBeNull()
+    expect(startedNew.session.deckOrder).toEqual([])
+    expect(startedNew.session.drawnCards).toEqual([])
+    expect(startedNew.session.revealedPositionIds).toEqual([])
   })
 
   it('can restart and abandon without reusing old deck facts', () => {

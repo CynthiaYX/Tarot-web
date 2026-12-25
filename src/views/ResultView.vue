@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fakeTurnstile, requestTurnstileToken } from '@/adapters/ai/turnstile'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { fakeTurnstile } from '@/adapters/ai/turnstile'
+import { takeTurnstileToken } from '@/adapters/ai/turnstile-prewarm'
 import { storeToRefs } from 'pinia'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
 import ReadingEnhancementStatus from '@/components/reading/ReadingEnhancementStatus.vue'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
+import LocalFactsView from '@/components/reading/LocalFactsView.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { warnToast, useToast } from '@/components/ui/toast'
 import {
@@ -24,6 +26,7 @@ import {
 } from '@/features/reading/ai-reading-cache'
 import { guardResultRoute, READING_ROUTES } from '@/features/reading/routes'
 import { useCardAssets } from '@/features/reading/use-card-assets'
+import { buildLocalReadingFacts } from '@/features/reading/local-facts'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
@@ -34,11 +37,11 @@ import {
 } from '@/shared/tarot/question-policy'
 
 /**
- * 结果页：渲染规则解牌的七个区块，并负责两条出口。
+ * 结果页：先展示会话中的三张牌与固定牌义，再自动请求并展示完整 AI 解读。
  *
  * 展示部分在 `ReadingResultView`（纯展示 + 事件），本视图只管：
  *
- *   - 取当前活动牌局的完成结果与问题文本；
+ *   - 取当前活动牌局的三牌事实与问题文本，AI 正文只存于独立缓存；
  *   - 注入牌面适配器并处理单张重试（00 §4.10 的失败文案）；
  *   - 「重新开始」清局 → `/question`；「清除本次」清局 → `/`；
  *   - 清局失败保留牌局，导航失败给出「旧牌局已清除……」并留在兜底块。
@@ -67,9 +70,10 @@ const CLEAR_FAILED = COPY.result.errors.clearFailed
 const NAVIGATION_FAILED = COPY.result.errors.navigationFailed
 const RETRY_FAILED = COPY.result.errors.retryFailed
 
-const completedResult = computed(() =>
-  readingStore.isCompleted ? readingStore.currentResult : null,
+const completedSession = computed(() =>
+  readingStore.isCompleted ? currentSession.value : null,
 )
+const localFacts = computed(() => buildLocalReadingFacts(completedSession.value))
 
 const questionText = computed(() => currentSession.value?.question.text ?? '')
 const questionEvaluation = computed(() => evaluateQuestionText(questionText.value))
@@ -82,16 +86,12 @@ const aiEntryConfig = computed<EnhancementEntryConfig | null>(() =>
     ? readEnhancementConfigFromEnv()
     : normalizeEnhancementConfig(props.aiConfig),
 )
-const challenge = ref<HTMLElement | null>(null)
-const verifying = ref(false)
 const verificationHint = ref('')
 async function getToken(signal: AbortSignal): Promise<string> {
   if (fakeTurnstile) return 'ai-test'
   verificationHint.value = ''
-  verifying.value = true
   try {
-    await nextTick()
-    const token = await requestTurnstileToken(challenge.value, signal)
+    const token = await takeTurnstileToken(signal)
     verificationHint.value = '服务端未接受验证结果（403）。'
     return token
   } catch (error) {
@@ -101,12 +101,10 @@ async function getToken(signal: AbortSignal): Promise<string> {
       else if (/^(INIT|RENDER|WIDGET|EXPIRED|\d{6})$/.test(code)) verificationHint.value = `浏览器验证未完成（${code}）。`
     }
     throw error
-  } finally {
-    if (!signal.aborted) verifying.value = false
   }
 }
 
-// 独立缓存记录请求和结果，Pinia 活动快照始终只保留规则版。
+// 独立缓存记录请求和结果；Pinia 活动快照始终只保留三牌事实。
 const enhancement = useReadingEnhancement({
   enhancer: props.enhancer ?? createBrowserReadingEnhancer({ getToken }),
   getSession: () => readingStore.currentSession,
@@ -120,7 +118,7 @@ const enhancementState = enhancement.state
 const resultCardIds = computed<readonly CardId[]>(() =>
   questionBlocked.value
     ? []
-    : (completedResult.value?.cards.map((card) => card.cardId) ?? []),
+    : localFacts.value.map((fact) => fact.cardId),
 )
 
 const cardAssets = useCardAssets({
@@ -208,17 +206,16 @@ async function onAssetRetry(cardId: CardId): Promise<void> {
 }
 
 function activateEnhancement(): void {
-  if (completedResult.value?.source !== 'rules' || questionBlocked.value) return
-  if (props.enhancer || fakeTurnstile) void enhancement.start()
-  else void enhancement.prepare()
+  if (!completedSession.value || questionBlocked.value || aiEntryConfig.value === null) return
+  // 进入结果页即自动开始；是否发送仍由版本 3 授权、安全策略和缓存状态决定。
+  void enhancement.start()
 }
 
-// 真实请求等待用户主动点击，首次渲染仅恢复缓存或展示入口。
 activateEnhancement()
 
-// 新牌局、清局（sessionId 变化）或基准结果被替换时，旧请求立即失效。
+// 新牌局、清局或事实变化时，旧请求立即失效。
 watch(
-  [() => currentSession.value?.sessionId ?? null, completedResult,
+  [() => currentSession.value?.sessionId ?? null, completedSession, localFacts,
     () => currentSession.value?.aiDisclosureVersion, questionText, aiEntryConfig],
   () => {
     enhancement.invalidate()
@@ -236,7 +233,7 @@ onBeforeUnmount(() => {
 })
 
 onMounted(() => {
-  if (completedResult.value) return
+  if (completedSession.value) return
 
   const decision = guardResultRoute(currentSession.value)
   if (decision.allowed) return
@@ -251,7 +248,7 @@ onMounted(() => {
 
 <template>
   <section class="result-view">
-    <template v-if="completedResult">
+    <template v-if="completedSession">
       <div
         v-if="questionBlocked"
         class="result-view__safety"
@@ -283,7 +280,7 @@ onMounted(() => {
         </div>
       </div>
       <div
-        v-else-if="aiBlockedAssessment"
+        v-if="aiBlockedAssessment"
         class="result-view__safety"
         data-testid="result-ai-blocked"
       >
@@ -297,29 +294,9 @@ onMounted(() => {
         >
           {{ COPY.ai.blockedNote }}
         </p>
-        <div class="result-view__actions">
-          <button
-            class="result-view__button"
-            type="button"
-            data-testid="result-restart"
-            :disabled="busy"
-            @click="onRestart"
-          >
-            {{ COPY.result.restart }}
-          </button>
-          <button
-            class="result-view__button result-view__button--secondary"
-            type="button"
-            data-testid="result-clear"
-            :disabled="busy"
-            @click="onDismiss"
-          >
-            {{ COPY.result.clear }}
-          </button>
-        </div>
       </div>
       <ReadingResultView
-        v-else-if="displayedResult"
+        v-if="!questionBlocked && !aiBlockedAssessment && displayedResult"
         :result="displayedResult"
         :assets="assetsByCardId"
         :question="questionText"
@@ -331,18 +308,30 @@ onMounted(() => {
           <ReadingEnhancementStatus
             :state="enhancementState.state"
             :configured="aiEntryConfig !== null"
-            :verifying="verifying"
             :failure-message="enhancementState.failure?.code === 'FORBIDDEN' ? verificationHint + enhancementState.failure.message : enhancementState.failure?.message ?? null"
             @start="enhancement.start()"
             @retry="enhancement.retry()"
           />
-          <div
-            v-if="verifying && enhancementState.state === 'loading'"
-            ref="challenge"
-            class="result-view__challenge"
-          />
         </template>
       </ReadingResultView>
+      <LocalFactsView
+        v-if="!questionBlocked && !aiBlockedAssessment && !displayedResult"
+        :facts="localFacts"
+        :assets="assetsByCardId"
+        :question="questionText"
+        @restart="onRestart"
+        @clear="onDismiss"
+        @asset-retry="onAssetRetry"
+      >
+        <template #enhancement>
+          <ReadingEnhancementStatus
+            :state="enhancementState.state"
+            :configured="aiEntryConfig !== null"
+            :failure-message="enhancementState.failure?.code === 'FORBIDDEN' ? verificationHint + enhancementState.failure.message : enhancementState.failure?.message ?? null"
+            @retry="enhancement.retry()"
+          />
+        </template>
+      </LocalFactsView>
 
       <p
         v-if="actionMessage"

@@ -6,7 +6,6 @@ import {
   TAROT_ENGINE_VERSION,
   type ReadingDomainContext,
   type ReadingEvent,
-  type ReadingResult,
   type ReadingSession,
 } from '@/domain/tarot'
 import {
@@ -103,7 +102,7 @@ function createSpreadingSession(): ReadingSession {
   return apply(session, { type: 'CUT_CONFIRMED', cutIndex: 10 })
 }
 
-function createInterpretingSession(): ReadingSession {
+function createRevealedSession(): ReadingSession {
   let session = apply(
     createSpreadingSession(),
     { type: 'SPREAD_ANIMATION_FINISHED' },
@@ -125,20 +124,13 @@ function createInterpretingSession(): ReadingSession {
   return session
 }
 
-function resultFor(session: ReadingSession): ReadingResult {
+/** 旧版本可能残留在本地存储中的规则/混合/AI 结果正文。 */
+function legacyResult(source: 'rules' | 'hybrid' | 'ai') {
   return {
-    source: 'rules',
+    source,
     title: '一次自我探索',
     summary: '将注意力放回可以观察和行动的部分。',
-    cards: session.drawnCards.map((drawnCard) => ({
-      positionId: drawnCard.positionId,
-      positionName: drawnCard.positionId,
-      cardId: drawnCard.cardId,
-      cardName: drawnCard.cardId,
-      orientation: drawnCard.orientation,
-      keywords: ['观察'],
-      interpretation: '可以结合这张牌所在的位置观察当前经验。',
-    })),
+    cards: [],
     synthesis: '现状、阻碍与建议可以放在同一条观察线上。',
     actions: ['可以考虑记录一个具体观察。'],
     cautions: [],
@@ -221,34 +213,68 @@ describe('reading store persistence and recovery', () => {
     expect(restoredSpreading?.cutIndex).toBe(spreading.cutIndex)
   })
 
-  it('re-runs interpretation when supplied and otherwise keeps interpreting pending', () => {
-    const interpreting = createInterpretingSession()
-    const pendingFixture = createTestStore()
-    pendingFixture.repository.save(interpreting)
+  it('restores completed and legacy interpreting snapshots to completed without interpretation or rule fallback', () => {
+    const completed = createRevealedSession()
+    expect(completed.phase).toBe('completed')
+    expect(completed.result).toBeNull()
 
-    expect(pendingFixture.store.restoreActiveSession()?.phase).toBe('interpreting')
-    expect(pendingFixture.store.recoveryStatus).toBe('interpretation-pending')
-
-    const completedFixture = createTestStore()
-    completedFixture.repository.save(interpreting)
-    const restored = completedFixture.store.restoreActiveSession({
-      interpret: resultFor,
-    })
-
+    const freshFixture = createTestStore()
+    freshFixture.repository.save(completed)
+    const restored = freshFixture.store.restoreActiveSession()
     expect(restored?.phase).toBe('completed')
-    expect(restored?.result?.source).toBe('rules')
-    expect(restored?.drawnCards).toEqual(interpreting.drawnCards)
-    expect(completedFixture.repository.load()?.result).toEqual(restored?.result)
+    expect(restored?.result).toBeNull()
+    expect(restored?.drawnCards).toEqual(completed.drawnCards)
+    expect(freshFixture.store.currentResult).toBeNull()
+    expect(freshFixture.store.recoveryStatus).toBe('restored')
+    expect(freshFixture.store.recoveryMessage).toBeNull()
 
-    const failedFixture = createTestStore()
-    failedFixture.repository.save(interpreting)
-    failedFixture.store.restoreActiveSession({
-      interpret: () => {
-        throw new Error('engine unavailable')
-      },
+    const legacyInterpretingFixture = createTestStore()
+    const legacyInterpreting = {
+      ...completed,
+      phase: 'interpreting',
+      result: null,
+    } as unknown as ReadingSession
+    legacyInterpretingFixture.storage.values.set(
+      ACTIVE_SESSION_STORAGE_KEY,
+      JSON.stringify(legacyInterpreting),
+    )
+    const migrated = legacyInterpretingFixture.store.restoreActiveSession()
+    expect(migrated?.phase).toBe('completed')
+    expect(migrated?.result).toBeNull()
+    expect(migrated?.drawnCards).toEqual(completed.drawnCards)
+    expect(legacyInterpretingFixture.store.recoveryStatus).toBe('restored')
+    expect(legacyInterpretingFixture.store.recoveryMessage).toBeNull()
+    expect(
+      JSON.parse(
+        legacyInterpretingFixture.storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string,
+      ),
+    ).toMatchObject({
+      phase: 'completed',
+      result: null,
+      sessionId: completed.sessionId,
     })
-    expect(failedFixture.store.currentPhase).toBe('interpreting')
-    expect(failedFixture.store.recoveryStatus).toBe('interpretation-pending')
+    expect(legacyInterpretingFixture.storage.writeCount).toBe(1)
+
+    for (const source of ['rules', 'hybrid', 'ai'] as const) {
+      const legacyFixture = createTestStore()
+      legacyFixture.storage.values.set(
+        ACTIVE_SESSION_STORAGE_KEY,
+        JSON.stringify({ ...completed, result: legacyResult(source) }),
+      )
+      const restoredLegacy = legacyFixture.store.restoreActiveSession()
+      expect(restoredLegacy?.phase).toBe('completed')
+      expect(restoredLegacy?.result).toBeNull()
+      expect(restoredLegacy?.drawnCards).toEqual(completed.drawnCards)
+      expect(legacyFixture.store.currentResult).toBeNull()
+      expect(legacyFixture.store.recoveryStatus).toBe('restored')
+      expect(legacyFixture.store.recoveryMessage).toBeNull()
+      const persisted = legacyFixture.storage.values.get(
+        ACTIVE_SESSION_STORAGE_KEY,
+      ) as string
+      expect(JSON.parse(persisted)).toMatchObject({ phase: 'completed', result: null })
+      expect(persisted).not.toContain('summary')
+      expect(persisted).not.toContain('一次自我探索')
+    }
   })
 
   it('reports and clears invalid snapshots, but preserves memory on storage failure', () => {
@@ -505,7 +531,7 @@ describe('reading store persistence and recovery', () => {
     expect(fixture.store.currentSession).toBeNull()
     expect(fixture.store.recoveryStatus).toBe('version-outdated')
     expect(fixture.store.recoveryMessage).toBe(
-      '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+      '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
     )
     expect(fixture.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
 
@@ -519,15 +545,26 @@ describe('reading store persistence and recovery', () => {
     expect(oldContent.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
   })
 
-  it('maps a pending interpretation to the interpretation-pending status and copy', () => {
+  it('maps a legacy interpreting snapshot to restored completed facts, never interpretation-pending copy', () => {
     const fixture = createTestStore()
-    fixture.repository.save(createInterpretingSession())
-
-    expect(fixture.store.restoreActiveSession()?.phase).toBe('interpreting')
-    expect(fixture.store.recoveryStatus).toBe('interpretation-pending')
-    expect(fixture.store.recoveryMessage).toBe(
-      '活动牌局等待本地规则引擎重新生成解读。',
+    fixture.storage.values.set(
+      ACTIVE_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        ...createRevealedSession(),
+        phase: 'interpreting',
+        result: null,
+      }),
     )
+
+    const restored = fixture.store.restoreActiveSession()
+    expect(restored?.phase).toBe('completed')
+    expect(restored?.result).toBeNull()
+    expect(fixture.store.recoveryStatus).toBe('restored')
+    expect(fixture.store.recoveryStatus).not.toBe('interpretation-pending')
+    expect(fixture.store.recoveryMessage).toBeNull()
+    expect(
+      JSON.parse(fixture.storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string).phase,
+    ).toBe('completed')
   })
 
   it('maps a read failure to the storage-failed status and repository message', () => {

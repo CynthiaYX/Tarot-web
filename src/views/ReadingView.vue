@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import TarotDeck from '@/components/tarot-deck/TarotDeck.vue'
-import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { TAROT_CARD_DEFINITIONS, THREE_CARD_SPREAD } from '@/content/tarot'
 import {
@@ -11,7 +10,6 @@ import {
   type ReadingFlowSnapshot,
   type TarotDeckRendererEvent,
 } from '@/features/reading/reading-flow'
-import { interpretSession } from '@/features/reading/interpret-session'
 import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import { useCardAssets } from '@/features/reading/use-card-assets'
 import { createRuntimeRandomSource } from '@/features/reading/view-runtime'
@@ -20,10 +18,7 @@ import {
   READING_PHASE_LABELS,
   READING_ROUTES,
 } from '@/features/reading/routes'
-import {
-  evaluateQuestionText,
-  isQuestionBlocked,
-} from '@/shared/tarot/question-policy'
+import { evaluateQuestionText } from '@/shared/tarot/question-policy'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
 import type { ReadingPhase, ReadingSession } from '@/domain/tarot'
@@ -65,9 +60,6 @@ const hasFlow = computed(() => flowSnapshot.value !== null)
 const questionExpanded = ref(false)
 const questionEvaluation = computed(() =>
   evaluateQuestionText(displaySession.value?.question.text ?? ''),
-)
-const questionBlocked = computed(() =>
-  isQuestionBlocked(questionEvaluation.value.assessment),
 )
 const normalizedQuestion = computed(() => questionEvaluation.value.normalizedText)
 const questionIsTruncated = computed(() => normalizedQuestion.value.length > 120)
@@ -155,7 +147,6 @@ function createFlowForSession(): void {
       prepareRandom: runtimeRandom.prepare,
       now: () => new Date().toISOString(),
       commitSession: (nextSession) => readingStore.commitSession(nextSession),
-      interpret: interpretSession,
       onAssetRetry: (cardId) => cardAssets.retry(cardId),
       onCompleted: () => {
         syncFlowSnapshot()
@@ -206,10 +197,6 @@ async function startRevealIfPlaced(activeFlow: ReadingFlow): Promise<void> {
 
 async function retryStartReveal(): Promise<void> {
   await runFlowAction(startRevealIfPlaced)
-}
-
-async function retryInterpretation(): Promise<void> {
-  await runFlowAction((activeFlow) => activeFlow.retryInterpretation())
 }
 
 async function handleDeckEvent(event: TarotDeckRendererEvent): Promise<void> {
@@ -316,12 +303,6 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <QuestionSafetyNotice
-            v-if="questionBlocked && currentPhase === 'interpreting'"
-            :assessment="questionEvaluation.assessment"
-            data-testid="reading-safety-block"
-          />
-
           <p
             v-if="randomDegraded"
             class="random-notice"
@@ -331,7 +312,7 @@ onBeforeUnmount(() => {
           </p>
 
           <div
-            v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage) && !(currentPhase === 'interpreting' && questionBlocked)"
+            v-if="currentPhase !== 'revealing' && (currentPhase !== 'shuffling' && currentPhase !== 'placed' || errorMessage)"
             class="control-panel"
           >
             <button
@@ -364,19 +345,6 @@ onBeforeUnmount(() => {
             <template v-else-if="currentPhase === 'selecting'">
               <p class="control-hint control-count">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
               <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
-            </template>
-
-            <template v-else-if="currentPhase === 'interpreting'">
-              <p class="control-hint">{{ COPY.reading.controls.interpretingHint }}</p>
-              <button
-                type="button"
-                class="secondary-button"
-                :disabled="flowSnapshot?.busy"
-                data-testid="retry-interpretation"
-                @click="retryInterpretation"
-              >
-                {{ COPY.reading.controls.retryInterpretation }}
-              </button>
             </template>
 
             <p

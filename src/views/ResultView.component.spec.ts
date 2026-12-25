@@ -81,16 +81,22 @@ describe('ResultView', () => {
     dismissToast()
   })
 
-  it('完成牌局：问题文本、眉标与七个区块都在', async () => {
+  it('完成牌局：问题文本、眉标与本地牌面、固定牌义都在', async () => {
     const session = createCompletedSession()
     const { wrapper } = await mountResultView(session)
 
     expect(wrapper.get('[data-testid="result-question"]').text()).toBe(
       session.question.text,
     )
-    expect(wrapper.get('[data-testid="result-eyebrow"]').text()).toBe('YOUR READING')
-    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-block]')).toHaveLength(7)
+    expect(wrapper.get('.facts-eyebrow').text()).toBe('YOUR READING')
+    expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="result-card-"]')).toHaveLength(3)
+    for (const card of session.drawnCards) {
+      const rendered = wrapper.get(`[data-testid="result-card-${card.positionId}"]`)
+      expect(rendered.get('.fact-meaning').text().length).toBeGreaterThan(0)
+    }
+    expect(wrapper.get('[data-testid="ai-disabled"]').text()).toContain('本地牌面与固定牌义')
   })
 
   it('「重新开始」清局一次并 replace 到 /question', async () => {
@@ -134,7 +140,7 @@ describe('ResultView', () => {
     )
 
     expect(replace).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(true)
   })
 
   it('清局成功但跳转失败：给出兜底文案与返回首页入口', async () => {
@@ -148,6 +154,7 @@ describe('ResultView', () => {
     expect(wrapper.get('[data-testid="result-message"]').text()).toBe(
       NAVIGATION_FAILED,
     )
+    expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-action-fallback"]').exists()).toBe(
       true,
@@ -158,7 +165,7 @@ describe('ResultView', () => {
     expect(replace).toHaveBeenLastCalledWith('/')
   })
 
-  it('牌面重试仍然失败：弹降级提示，文字解读保持完整', async () => {
+  it('牌面重试仍然失败：弹降级提示，固定牌义保持完整', async () => {
     const { wrapper } = await mountResultView(createCompletedSession(), {
       assetAdapter: failingAdapter(),
     })
@@ -166,7 +173,8 @@ describe('ResultView', () => {
 
     const card = wrapper.get('[data-testid="result-card-situation"]')
     expect(card.get('[data-testid="asset-status"]').text()).toBe('牌面暂不可用')
-    expect(card.get('.interpretation').text().length).toBeGreaterThan(0)
+    expect(card.get('.fact-meaning').text().length).toBeGreaterThan(0)
+    expect(card.get('.fact-name').text().length).toBeGreaterThan(0)
 
     await card.get('[data-testid="asset-retry"]').trigger('click')
     await flushPromises()

@@ -33,7 +33,7 @@ describe('resolveRuntimeConfig — 功能开关与供应商选择', () => {
   it('固定协议常量：15 秒超时、1600 输出 token、提示词版本', () => {
     expect(MODEL_TIMEOUT_MS).toBe(15_000)
     expect(MAX_OUTPUT_TOKENS).toBe(1_600)
-    expect(READING_PROMPT_VERSION).toBe('reading-zh-v1')
+    expect(READING_PROMPT_VERSION).toBe('reading-zh-v2')
   })
 
   it('缺少或未知供应商一律拒绝', () => {

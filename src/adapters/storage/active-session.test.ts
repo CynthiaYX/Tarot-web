@@ -5,7 +5,6 @@ import {
   TAROT_ENGINE_VERSION,
   type ReadingDomainContext,
   type ReadingEvent,
-  type ReadingResult,
   type ReadingSession,
   type ReadingSessionValidationContext,
 } from '@/domain/tarot'
@@ -140,23 +139,12 @@ function apply(
   return transition.session
 }
 
-function resultFor(session: ReadingSession): ReadingResult {
+function legacyResult(source: 'rules' | 'hybrid' | 'ai') {
   return {
-    source: 'rules',
+    source,
     title: '一次自我探索',
     summary: '将注意力放回可以观察和行动的部分。',
-    cards: session.drawnCards.map((drawnCard) => ({
-      positionId: drawnCard.positionId,
-      positionName:
-        THREE_CARD_SPREAD.positions.find(
-          (position) => position.id === drawnCard.positionId,
-        )?.name ?? drawnCard.positionId,
-      cardId: drawnCard.cardId,
-      cardName: drawnCard.cardId,
-      orientation: drawnCard.orientation,
-      keywords: ['观察'],
-      interpretation: '可以结合这张牌所在的位置观察当前经验。',
-    })),
+    cards: [],
     synthesis: '现状、阻碍与建议可以放在同一条观察线上。',
     actions: ['可以考虑记录一个具体观察。'],
     cautions: [],
@@ -215,14 +203,17 @@ function stablePhaseSessions(): readonly ReadingSession[] {
     context,
   )
   sessions.push(session)
-  session = apply(
-    session,
-    { type: 'INTERPRETATION_COMPLETED', result: resultFor(session) },
-    context,
-  )
-  sessions.push(session)
 
   return sessions
+}
+
+function completedSession(): ReadingSession {
+  const sessions = stablePhaseSessions()
+  const last = sessions[sessions.length - 1]
+  if (!last || last.phase !== 'completed') {
+    throw new Error('fixture did not reach completed')
+  }
+  return last
 }
 
 function createRepositoryFixture(storage = new MemoryStorage()): {
@@ -247,6 +238,100 @@ describe('LocalActiveSessionRepository', () => {
     expect([...storage.values.keys()]).toEqual([ACTIVE_SESSION_STORAGE_KEY])
     // 快照以 JSON 字符串写入，不是对象（3.4「必须保持」）。
     expect(typeof storage.values.get(ACTIVE_SESSION_STORAGE_KEY)).toBe('string')
+  })
+
+  it('回写迁移：旧 rules/hybrid/ai 结果从已完成快照丢弃，牌面事实与其他字段保留', () => {
+    const base = completedSession()
+    expect(base.result).toBeNull()
+    for (const source of ['rules', 'hybrid', 'ai'] as const) {
+      const { repository, storage } = createRepositoryFixture()
+      const legacy = {
+        ...base,
+        result: legacyResult(source),
+        updatedAt: '2026-08-28T09:00:00.000Z',
+      }
+      storage.values.set(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(legacy))
+
+      const loaded = repository.load()
+      expect(loaded).toEqual({
+        ...base,
+        updatedAt: '2026-08-28T09:00:00.000Z',
+      })
+      expect(loaded?.result).toBeNull()
+      expect(loaded?.phase).toBe('completed')
+      expect(loaded?.drawnCards).toEqual(base.drawnCards)
+
+      const raw = JSON.parse(
+        storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string,
+      ) as Record<string, unknown>
+      expect(raw.result).toBeNull()
+      expect(raw).toEqual(loaded)
+    }
+  })
+
+  it('回写迁移：历史 interpreting(result null) 转为 completed 并写回同一键', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const base = completedSession()
+    const legacy = {
+      ...base,
+      phase: 'interpreting',
+      result: null,
+      updatedAt: '2026-08-28T09:00:00.000Z',
+    }
+    storage.values.set(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(legacy))
+
+    const loaded = repository.load()
+    expect(loaded).toEqual({
+      ...base,
+      phase: 'completed',
+      result: null,
+      updatedAt: '2026-08-28T09:00:00.000Z',
+    })
+    const raw = JSON.parse(
+      storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string,
+    ) as Record<string, unknown>
+    expect(raw.phase).toBe('completed')
+    expect(raw.result).toBeNull()
+    expect(raw).toEqual(loaded)
+    expect(repository.load()).toEqual(loaded)
+    expect([...storage.values.keys()]).toEqual([ACTIVE_SESSION_STORAGE_KEY])
+  })
+
+  it('回写迁移：历史 interpreting 携带旧结果时只丢弃结果，牌面事实保留且可再次读取', () => {
+    const base = completedSession()
+    for (const source of ['rules', 'hybrid', 'ai'] as const) {
+      const { repository, storage } = createRepositoryFixture()
+      const legacy = {
+        ...base,
+        phase: 'interpreting',
+        result: legacyResult(source),
+      }
+      storage.values.set(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(legacy))
+
+      const loaded = repository.load()
+      expect(loaded).toEqual({ ...base, phase: 'interpreting', result: null })
+      expect(loaded?.drawnCards).toEqual(base.drawnCards)
+      const raw = JSON.parse(
+        storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string,
+      ) as Record<string, unknown>
+      expect(raw.result).toBeNull()
+      expect(raw).toEqual(loaded)
+    }
+  })
+
+  it('历史授权版本 1/2 原样保存读取，不自动升级为当前 v3', () => {
+    for (const aiDisclosureVersion of [1, 2] as const) {
+      const { repository, storage } = createRepositoryFixture()
+      const session = { ...completedSession(), aiDisclosureVersion }
+      repository.save(session)
+      const loaded = repository.load()
+      expect(loaded).toEqual(session)
+      expect(loaded?.aiDisclosureVersion).toBe(aiDisclosureVersion)
+      const raw = JSON.parse(
+        storage.values.get(ACTIVE_SESSION_STORAGE_KEY) as string,
+      ) as Record<string, unknown>
+      expect(raw.aiDisclosureVersion).toBe(aiDisclosureVersion)
+    }
   })
 
   it('returns null for an empty slot and clears only the active slot', () => {

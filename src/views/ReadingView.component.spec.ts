@@ -140,9 +140,13 @@ describe('ReadingView', () => {
 
     await waitForAssertion(() => {
       expect(readingStore.currentSession?.phase).toBe('completed')
-      expect(readingStore.currentSession?.result).not.toBeNull()
+      // 第三张牌翻开即完成：不写规则结果，也不等待任何解读阶段。
+      expect(readingStore.currentSession?.result).toBeNull()
       expect(router.currentRoute.value.path).toBe('/result')
     })
+    expect(readingStore.currentSession?.revealedPositionIds).toEqual([
+      ...THREE_CARD_SPREAD.revealOrder,
+    ])
     expect(wrapper.get('[data-testid="reading-phase"]').text()).toBe('解读已完成')
   })
 

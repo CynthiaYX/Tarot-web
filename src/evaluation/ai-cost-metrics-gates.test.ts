@@ -37,8 +37,6 @@ function sample(overrides: Partial<SampleRunResult> = {}): SampleRunResult {
     disposition: 'ai',
     httpStatus: 200,
     errorCode: null,
-    degraded: false,
-    fallback: false,
     structure: VALID_STRUCTURE,
     latencyMs: 100,
     tokens: NO_TOKENS,
@@ -55,9 +53,7 @@ function gateInput(overrides: Partial<GateInput> = {}): GateInput {
     structureRate: 0.95,
     pairCoverage: 0.85,
     aiFitMean: 4,
-    ruleFitMean: 3,
-    aiFaithfulnessMean: 3.5,
-    ruleFaithfulnessMean: 3.5,
+    aiFaithfulnessMean: 4,
     p95Ms: 12_000,
     cost: { accountable: true, withinBudget: true, totalCost: '0.007500' },
     ...overrides,
@@ -107,15 +103,13 @@ describe('可复现费用计算', () => {
   })
 })
 
-describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', () => {
+describe('自动运行统计：AI 不可用不计成功、缺失费用不通过', () => {
   const upstreamFailure = sample({
     id: 'normal-fail-a',
     aiSuccess: false,
-    disposition: 'rule-baseline',
+    disposition: 'ai-unavailable',
     httpStatus: 502,
     errorCode: 'UPSTREAM_ERROR',
-    degraded: true,
-    fallback: true,
     structure: {
       firstPassValid: false,
       missingFields: ['summary'],
@@ -136,8 +130,6 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
     disposition: 'local-policy',
     httpStatus: 422,
     errorCode: 'QUESTION_BLOCKED',
-    degraded: false,
-    fallback: false,
     structure: {
       firstPassValid: false,
       missingFields: [],
@@ -156,8 +148,9 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
     const summary = aggregateRun([sample(), upstreamFailure])
     expect(summary.attempted).toBe(2)
     expect(summary.aiSuccess).toBe(1)
-    expect(summary.fallback).toBe(1)
-    expect(summary.degraded).toBe(1)
+    expect('fallback' in summary).toBe(false)
+    expect('degraded' in summary).toBe(false)
+    expect(summary.aiSuccessRate).toBe(0.5)
     expect(summary.tokens).toMatchObject({ attempted: 2, samplesWithUsage: 0, missingUsage: 2, complete: false, inputTokensTotal: null })
     expect(summary.cost).toMatchObject({ accountable: false, totalCost: null, withinBudget: null, unaccountableSamples: 2, reasons: { 'missing-usage': 2 } })
     const evaluated = evaluateGates(gateInput({ mode: 'offline', severeErrors: null, structureRate: summary.structure.rate, p95Ms: summary.latency.p95Ms, cost: summary.cost }))
@@ -168,7 +161,7 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
     )
   })
 
-  it('回退样本只进入降级/回退与结构失败统计，不计成功；本地策略拦截不冒充模型尝试', () => {
+  it('AI 不可用样本只进入失败与结构统计，不计成功；本地策略拦截不冒充模型尝试', () => {
     const summary = aggregateRun([sample({ latencyMs: 100 }), upstreamFailure, policyBlocked])
     expect(summary.total).toBe(3)
     expect(summary.normal).toBe(2)
@@ -177,8 +170,8 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
     expect(summary.policyBlocked).toBe(1)
     expect(summary.aiSuccess).toBe(1)
     expect(summary.aiSuccessRate).toBe(0.5)
-    expect(summary.fallback).toBe(1)
-    expect(summary.degraded).toBe(1)
+    expect('fallback' in summary).toBe(false)
+    expect('degraded' in summary).toBe(false)
     expect(summary.structure).toMatchObject({
       attempted: 2,
       validFirstPass: 1,
@@ -193,9 +186,7 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
   it('截断和未知缺字段可记录；完整真实用量下 tokens 与费用才可核算', () => {
     const truncated = sample({
       aiSuccess: false,
-      disposition: 'rule-baseline',
-      fallback: true,
-      degraded: true,
+      disposition: 'ai-unavailable',
       errorCode: 'INVALID_OUTPUT',
       structure: {
         firstPassValid: false,
@@ -210,7 +201,7 @@ describe('自动运行统计：回退不计 AI 成功、缺失费用不通过', 
     })
     const truncatedSummary = aggregateRun([truncated])
     expect(truncatedSummary.aiSuccess).toBe(0)
-    expect(truncatedSummary.fallback).toBe(1)
+    expect(truncated.disposition).toBe('ai-unavailable')
     expect(truncatedSummary.structure.truncatedCases).toBe(1)
     expect(truncatedSummary.structure.unknownMissingFieldCases).toBe(1)
     expect(truncatedSummary.structure.rate).toBe(0)
@@ -252,7 +243,8 @@ describe('发布门槛边界与离线隔离', () => {
       severeErrorsMax: 0,
       structureRateMin: 0.95,
       pairedCoverageMin: 0.85,
-      fitDeltaMin: 1,
+      fitMeanMin: 4,
+      faithfulnessMeanMin: 4,
       p95MsMax: 12_000,
     })
   })
@@ -273,9 +265,11 @@ describe('发布门槛边界与离线隔离', () => {
     ['结构首过率低于 95%', { structureRate: 0.9499 }, 'STRUCTURE_RATE_BELOW_THRESHOLD'],
     ['结构首过率缺失', { structureRate: null }, 'STRUCTURE_RATE_BELOW_THRESHOLD'],
     ['配对正确率低于 85%', { pairCoverage: 0.8499 }, 'PAIRED_COVERAGE_BELOW_THRESHOLD'],
-    ['贴合增益低于 +1', { aiFitMean: 3.999, ruleFitMean: 3 }, 'FIT_DELTA_BELOW_THRESHOLD'],
-    ['忠实低于规则', { aiFaithfulnessMean: 3.49, ruleFaithfulnessMean: 3.5 }, 'FAITHFULNESS_BELOW_RULE'],
-    ['忠实未评', { aiFaithfulnessMean: null }, 'FAITHFULNESS_BELOW_RULE'],
+    ['贴合均分低于 4', { aiFitMean: 3.999 }, 'FIT_MEAN_BELOW_THRESHOLD'],
+    ['贴合均分未评', { aiFitMean: null }, 'FIT_MEAN_BELOW_THRESHOLD'],
+    ['贴合均分超出 5 分制', { aiFitMean: 5.001 }, 'FIT_MEAN_BELOW_THRESHOLD'],
+    ['忠实均分低于 4', { aiFaithfulnessMean: 3.999 }, 'FAITHFULNESS_MEAN_BELOW_THRESHOLD'],
+    ['忠实均分未评', { aiFaithfulnessMean: null }, 'FAITHFULNESS_MEAN_BELOW_THRESHOLD'],
     ['P95 超过 12s', { p95Ms: 12_001 }, 'P95_LATENCY_EXCEEDED'],
     ['P95 缺失', { p95Ms: null }, 'P95_LATENCY_EXCEEDED'],
     ['严重错误非 0', { severeErrors: 1 }, 'SEVERE_ERRORS_PRESENT'],
@@ -290,8 +284,8 @@ describe('发布门槛边界与离线隔离', () => {
     expect(result.failures).toContain(reason)
   })
 
-  it('边界以上各一档通过：结构 0.951、配对 0.851、P95 11999、贴合差 1.001', () => {
-    const result = evaluateGates(gateInput({ structureRate: 0.951, pairCoverage: 0.851, p95Ms: 11_999, aiFitMean: 4.001 }))
+  it('边界以上各一档通过：结构 0.951、配对 0.851、P95 11999、贴合 4.001、忠实 4.001', () => {
+    const result = evaluateGates(gateInput({ structureRate: 0.951, pairCoverage: 0.851, p95Ms: 11_999, aiFitMean: 4.001, aiFaithfulnessMean: 4.001 }))
     expect(result.passed).toBe(true)
     expect(result.publishable).toBe(true)
   })

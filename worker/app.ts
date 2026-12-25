@@ -9,12 +9,8 @@ import {
   validateEnhancementResponse,
   validateModelOutput,
 } from '../src/shared/tarot/enhancement-contract'
-import { createRuleBaseline, RuleBaselineError } from '../src/shared/tarot/rule-baseline'
 import {
-  TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
-  TAROT_DISCLAIMER,
-  TAROT_SCHEMA_VERSION,
   THREE_CARD_SPREAD,
 } from '../src/content/tarot'
 import { TAROT_ENGINE_VERSION } from '../src/domain/tarot/versions'
@@ -51,7 +47,7 @@ import {
   type ModelTokenUsage,
   type UpstreamFailureReason,
 } from './logger'
-import { READING_ZH_V1_SYSTEM_PROMPT } from './prompts'
+import { READING_ZH_V2_SYSTEM_PROMPT } from './prompts'
 import { createModelProvider, type FetchLike } from './providers'
 
 export const INTERPRETATIONS_PATH = '/api/v1/interpretations'
@@ -123,7 +119,7 @@ function retryAfterHeader(seconds: number | undefined): Readonly<Record<string, 
   return { 'Retry-After': String(Math.max(1, Math.ceil(seconds))) }
 }
 
-function hasValidVersionBaseline(request: EnhancementRequest): boolean {
+function hasValidVersions(request: EnhancementRequest): boolean {
   return (
     request.contentVersion === TAROT_CONTENT_VERSION &&
     request.engineVersion === TAROT_ENGINE_VERSION &&
@@ -183,44 +179,9 @@ export function createWorker(deps: WorkerDeps = {}) {
     }
     const enhancementRequest = validated.value
 
-    // 3) 用当前内容与可信版本重建规则基准；不信任客户端提交的基准文本。
-    let baseline: ReturnType<typeof createRuleBaseline>
-    if (!hasValidVersionBaseline(enhancementRequest)) {
+    // 3) 核对可信版本；Worker 不再生成规则基准或跨牌推断。
+    if (!hasValidVersions(enhancementRequest)) {
       return failure('VERSION_MISMATCH', undefined, modelInfo)
-    }
-    try {
-      baseline = createRuleBaseline(
-        {
-          question: enhancementRequest.question,
-          facts: enhancementRequest.cards,
-          spread: THREE_CARD_SPREAD,
-          versions: {
-            schemaVersion: TAROT_SCHEMA_VERSION,
-            contentVersion: enhancementRequest.contentVersion,
-            engineVersion: enhancementRequest.engineVersion,
-          },
-        },
-        {
-          cards: TAROT_CARD_DEFINITIONS,
-          disclaimer: TAROT_DISCLAIMER,
-          expectedVersions: {
-            schemaVersion: TAROT_SCHEMA_VERSION,
-            contentVersion: TAROT_CONTENT_VERSION,
-            engineVersion: TAROT_ENGINE_VERSION,
-          },
-          expectedSpread: THREE_CARD_SPREAD,
-        },
-      )
-    } catch (error) {
-      if (error instanceof RuleBaselineError) {
-        if (error.code === 'VERSION_MISMATCH') {
-          return failure('VERSION_MISMATCH', undefined, modelInfo)
-        }
-        if (error.code === 'INVALID_INPUT') {
-          return failure('INVALID_INPUT', undefined, modelInfo)
-        }
-      }
-      return failure('INTERNAL_ERROR', undefined, modelInfo)
     }
 
     // 4) 白名单上下文；问题只作为数据进入独立 user 消息。
@@ -228,7 +189,6 @@ export function createWorker(deps: WorkerDeps = {}) {
     try {
       const context = buildModelContext({
         request: enhancementRequest,
-        baseline,
         modelId: config.modelId,
         promptVersion: READING_PROMPT_VERSION,
       })
@@ -310,7 +270,7 @@ export function createWorker(deps: WorkerDeps = {}) {
     let result: Awaited<ReturnType<typeof provider.invoke>>
     try {
       result = await provider.invoke({
-        systemPrompt: READING_ZH_V1_SYSTEM_PROMPT,
+        systemPrompt: READING_ZH_V2_SYSTEM_PROMPT,
         userData,
         signal: controller.signal,
       })

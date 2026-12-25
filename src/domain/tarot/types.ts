@@ -40,8 +40,8 @@ export type ReadingPhase =
   | 'interpreting'
   | 'completed'
 
-/** 版本 2 表示用户在提问页主动勾选了本局 AI 授权。 */
-export const READING_AI_DISCLOSURE_VERSION = 2 as const
+/** 版本 3：说明进入结果页会自动发送问题与三牌信息；旧版本不视为自动发送授权。 */
+export const READING_AI_DISCLOSURE_VERSION = 3 as const
 
 export interface MeaningBlock {
   /** 面向当前主题与方向的一句核心解读。 */
@@ -158,6 +158,6 @@ export interface ReadingSession {
   readonly result: ReadingResult | null
   readonly createdAt: string
   readonly updatedAt: string
-  /** 版本 1 仅记录曾展示说明，与缺失字段一样不代表授权。 */
-  readonly aiDisclosureVersion?: 1 | typeof READING_AI_DISCLOSURE_VERSION
+  /** 版本 1/2 是历史说明，与缺失字段一样不代表自动发送授权。 */
+  readonly aiDisclosureVersion?: 1 | 2 | typeof READING_AI_DISCLOSURE_VERSION
 }

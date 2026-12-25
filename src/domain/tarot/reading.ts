@@ -12,7 +12,6 @@ import type {
   Orientation,
   QuestionContext,
   ReadingPhase,
-  ReadingResult,
   ReadingSession,
   SessionId,
   SpreadDefinition,
@@ -54,7 +53,6 @@ export type ReadingEvent =
       readonly type: 'CARD_REVEAL_FINISHED'
       readonly positionId: SpreadPositionId
     }
-  | { readonly type: 'INTERPRETATION_COMPLETED'; readonly result: ReadingResult }
   | { readonly type: 'ABANDON_READING' }
   | { readonly type: 'RESTART_READING' }
   | { readonly type: 'START_NEW_READING' }
@@ -423,7 +421,7 @@ export function applyReadingEvent(
         ]
         const phase =
           revealedPositionIds.length === context.spread.cardCount
-            ? 'interpreting'
+            ? 'completed'
             : 'revealing'
         return succeed(
           updateSession(session, context.now, {
@@ -432,23 +430,6 @@ export function applyReadingEvent(
           }),
         )
       }
-
-      case 'INTERPRETATION_COMPLETED':
-        if (session.phase === 'completed') {
-          return succeed(session)
-        }
-        if (session.phase !== 'interpreting') {
-          return fail(session, 'INVALID_PHASE', '只有 interpreting 阶段可以完成解牌')
-        }
-        if (!event.result) {
-          return fail(session, 'RESULT_REQUIRED', '完成解牌必须提供结构化结果')
-        }
-        return succeed(
-          updateSession(session, context.now, {
-            phase: 'completed',
-            result: event.result,
-          }),
-        )
 
       case 'ABANDON_READING':
         if (session.phase !== 'ready') {

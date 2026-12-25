@@ -21,7 +21,7 @@ import {
 } from './question-policy'
 import { validateReadingFacts } from './reading-facts'
 
-export const READING_PROMPT_VERSION = 'reading-zh-v1' as const
+export const READING_PROMPT_VERSION = 'reading-zh-v2' as const
 
 export const ENHANCEMENT_LIMITS = {
   summary: 100,
@@ -698,7 +698,7 @@ const POSITION_TEXT_SCHEMA = (maxLength: number) => ({
 
 export const MODEL_OUTPUT_JSON_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'tarot_reading_zh_v1',
+  title: 'tarot_reading_zh_v2',
   oneOf: [
     {
       type: 'object',

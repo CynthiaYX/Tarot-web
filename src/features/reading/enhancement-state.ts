@@ -5,7 +5,7 @@ import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
 import type { QuestionBlockCategory } from '@/domain/tarot/enhancement'
 import type { ReadingResult, ReadingSession } from '@/domain/tarot/types'
 import type { QuestionSafetyAssessment } from '@/domain/tarot/interpretation'
-import { mergeEnhancement } from '@/shared/tarot/merge-enhancement'
+import { assembleAiReading } from '@/shared/tarot/merge-enhancement'
 import { cacheFailureCode, type AiReadingCacheRepository, type AiReadingCacheValue } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
 
@@ -143,8 +143,8 @@ function errorCopyForCode(code: string): string {
 }
 
 /**
- * 结果页的自动增强状态机。规则版始终是会话里的基准；成功结果或安全阻断另存独立缓存。
- * 每次请求绑定发起时的 sessionId、规则版基准与 AbortSignal；离开/清局后的迟到响应丢弃。
+ * 结果页的 AI 状态机。牌面与固定牌义直接来自会话，AI 正文不写回会话。
+ * 每次请求绑定 sessionId、事实请求指纹与 AbortSignal；离开/清局后的迟到响应丢弃。
  */
 export function useReadingEnhancement(
   options: ReadingEnhancementOptions,
@@ -223,12 +223,8 @@ export function useReadingEnhancement(
     state.failure = null
     state.blockCategory = null
 
-    const baseline = session.result
-    if (!baseline) {
-      failWith('NOT_READY')
-      return
-    }
     const sessionId = session.sessionId
+    const expectedRequest = JSON.stringify(request.request)
     const controller = new AbortController()
     activeAbort = controller
     state.state = 'loading'
@@ -237,8 +233,9 @@ export function useReadingEnhancement(
       if (state.requestId !== requestId) return false
       if (controller.signal.aborted || activeAbort !== controller) return false
       const current = options.getSession()
-      return !!current && current.sessionId === sessionId &&
-        current.phase === 'completed' && current.result === baseline
+      if (!current || current.sessionId !== sessionId || current.phase !== 'completed') return false
+      const latest = buildEnhancementRequest(current)
+      return latest.ok && JSON.stringify(latest.request) === expectedRequest
     }
 
     try {
@@ -246,8 +243,7 @@ export function useReadingEnhancement(
         signal: controller.signal,
       })
       if (!isCurrent()) return
-      const merged = mergeEnhancement({
-        baseline,
+      const merged = assembleAiReading({
         request: request.request,
         response,
       })
@@ -315,9 +311,8 @@ export function useReadingEnhancement(
   }
 
   const displayedResult = computed<ReadingResult | null>(() => {
-    if (state.state === 'blocked') return null
     if (state.state === 'ready') return state.enhancedResult
-    return options.getSession()?.result ?? null
+    return null
   })
 
   const blockedAssessment = computed<QuestionSafetyAssessment | null>(() => {

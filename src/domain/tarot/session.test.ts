@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   applyReadingEvent,
   createReadingSession,
+  migrateReadingSessionSnapshot,
   recoverReadingSession,
+  READING_AI_DISCLOSURE_VERSION,
   TAROT_ENGINE_VERSION,
   type ReadingDomainContext,
-  type ReadingResult,
   type ReadingSession,
   type ReadingSessionValidationContext,
 } from './index'
@@ -82,7 +83,7 @@ function sessionAtSelecting(): ReadingSession {
   )
 }
 
-function sessionAtInterpreting(): ReadingSession {
+function sessionAtCompleted(): ReadingSession {
   const context = domainContext()
   let session = sessionAtSelecting()
   for (const [index, position] of THREE_CARD_SPREAD.positions.entries()) {
@@ -100,23 +101,13 @@ function sessionAtInterpreting(): ReadingSession {
   return session
 }
 
-function resultFor(session: ReadingSession): ReadingResult {
+/** 历史版本可能写入过结果的旧快照正文（当前 domain 不再生成）。 */
+function legacyResult(source: 'rules' | 'hybrid' | 'ai') {
   return {
-    source: 'rules',
+    source,
     title: '一次自我探索',
     summary: '将注意力放回可以观察和行动的部分。',
-    cards: session.drawnCards.map((drawnCard) => ({
-      positionId: drawnCard.positionId,
-      positionName:
-        THREE_CARD_SPREAD.positions.find(
-          (position) => position.id === drawnCard.positionId,
-        )?.name ?? drawnCard.positionId,
-      cardId: drawnCard.cardId,
-      cardName: drawnCard.cardId,
-      orientation: drawnCard.orientation,
-      keywords: ['观察'],
-      interpretation: '可以结合这张牌所在的位置观察当前经验。',
-    })),
+    cards: [],
     synthesis: '现状、阻碍与建议可以放在同一条观察线上。',
     actions: ['可以考虑记录一个具体观察。'],
     cautions: [],
@@ -130,16 +121,28 @@ function resultFor(session: ReadingSession): ReadingResult {
   }
 }
 
-describe('reading session snapshot validation', () => {
-  it.each([1, 2])('preserves AI disclosure version %i without upgrading on recovery', (aiDisclosureVersion) => {
-    const validated = validateReadingSessionSnapshot(
-      { ...sessionAtSpreading(), aiDisclosureVersion }, validationContext(),
-    )
-    const recovered = recoverReadingSession(validated, { now: () => '2026-08-27T17:00:00.000Z' })
-    expect(recovered.session.aiDisclosureVersion).toBe(aiDisclosureVersion)
-  })
+/** 历史快照里可能残留的 interpreting 阶段（当前状态机不再产出）。 */
+function legacyInterpreting(result: unknown): ReadingSession {
+  return {
+    ...sessionAtCompleted(),
+    phase: 'interpreting',
+    result,
+  } as unknown as ReadingSession
+}
 
-  it.each([0, 3, '2', true, null])('rejects invalid AI disclosure version %j', (aiDisclosureVersion) => {
+describe('reading session snapshot validation', () => {
+  it.each([1, 2, READING_AI_DISCLOSURE_VERSION])(
+    'preserves AI disclosure version %i without upgrading on recovery',
+    (aiDisclosureVersion) => {
+      const validated = validateReadingSessionSnapshot(
+        { ...sessionAtSpreading(), aiDisclosureVersion }, validationContext(),
+      )
+      const recovered = recoverReadingSession(validated, { now: () => '2026-08-27T17:00:00.000Z' })
+      expect(recovered.session.aiDisclosureVersion).toBe(aiDisclosureVersion)
+    },
+  )
+
+  it.each([0, 4, '2', true, null])('rejects invalid AI disclosure version %j', (aiDisclosureVersion) => {
     expect(() => validateReadingSessionSnapshot(
       { ...createSession(), aiDisclosureVersion }, validationContext(),
     )).toThrow('活动牌局 AI 说明版本无效')
@@ -155,13 +158,54 @@ describe('reading session snapshot validation', () => {
     expect(validated.drawnCards).toEqual(selecting.drawnCards)
   })
 
-  it('rejects missing fields, incompatible versions, and inconsistent completed results', () => {
-    const completedBase = sessionAtInterpreting()
-    const completed = apply(
-      completedBase,
-      { type: 'INTERPRETATION_COMPLETED', result: resultFor(completedBase) },
-      domainContext(),
-    )
+  it('第三张翻牌直接产出 completed 且 result 为 null，且快照可校验', () => {
+    const placed = sessionAtSelecting()
+    const context = domainContext()
+    let session = placed
+    for (const [index, position] of THREE_CARD_SPREAD.positions.entries()) {
+      session = apply(session, { type: 'CARD_SELECTED', deckIndex: index }, context)
+      session = apply(
+        session,
+        { type: 'CARD_PLACEMENT_FINISHED', positionId: position.id },
+        context,
+      )
+    }
+    expect(session.phase).toBe('placed')
+    session = apply(session, { type: 'REVEAL_STARTED' }, context)
+    expect(session.phase).toBe('revealing')
+    session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId: 'situation' }, context)
+    session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId: 'obstacle' }, context)
+    expect(session.phase).toBe('revealing')
+    expect(session.result).toBeNull()
+    session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' }, context)
+    expect(session.phase).toBe('completed')
+    expect(session.result).toBeNull()
+    expect(session.revealedPositionIds).toEqual(THREE_CARD_SPREAD.revealOrder)
+    expect(Object.prototype.hasOwnProperty.call(session, 'result')).toBe(true)
+    expect(validateReadingSessionSnapshot(session, validationContext())).toBe(session)
+    // 第三张翻牌后的重复翻牌事件不再改变稳定状态。
+    const duplicate = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' }, context)
+    expect(duplicate).toBe(session)
+  })
+
+  it('completed 快照不再接受任何来源的解读正文', () => {
+    const completed = sessionAtCompleted()
+    expect(completed.phase).toBe('completed')
+    expect(completed.result).toBeNull()
+    expect(validateReadingSessionSnapshot(completed, validationContext())).toBe(completed)
+
+    for (const source of ['rules', 'hybrid', 'ai'] as const) {
+      expect(() =>
+        validateReadingSessionSnapshot(
+          { ...completed, result: legacyResult(source) },
+          validationContext(),
+        ),
+      ).toThrow('活动牌局不应保存解读正文')
+    }
+  })
+
+  it('rejects missing fields, incompatible versions, and incomplete completed facts', () => {
+    const completed = sessionAtCompleted()
 
     expect(() =>
       validateReadingSessionSnapshot(
@@ -177,18 +221,19 @@ describe('reading session snapshot validation', () => {
       ),
     ).toThrow('版本与当前应用不兼容')
 
-    const mismatchedResult = {
-      ...completed,
-      result: {
-        ...completed.result,
-        cards: completed.result?.cards.map((card, index) =>
-          index === 0 ? { ...card, cardId: CARD_IDS[77] } : card,
-        ),
-      },
-    }
     expect(() =>
-      validateReadingSessionSnapshot(mismatchedResult, validationContext()),
-    ).toThrow('解牌结果与已抽牌事实不一致')
+      validateReadingSessionSnapshot(
+        { ...completed, revealedPositionIds: completed.revealedPositionIds.slice(0, 2) },
+        validationContext(),
+      ),
+    ).toThrow('已完成牌局的牌面事实不完整')
+
+    expect(() =>
+      validateReadingSessionSnapshot(
+        { ...completed, phase: 'interpreting', result: legacyResult('rules') },
+        validationContext(),
+      ),
+    ).toThrow('活动牌局不应保存解读正文')
   })
 })
 
@@ -201,6 +246,7 @@ describe('reading session recovery', () => {
 
     expect(fromSpreading.session.phase).toBe('selecting')
     expect(fromSpreading.session.deckOrder).toEqual(spreading.deckOrder)
+    expect(fromSpreading.session.cutIndex).toEqual(spreading.cutIndex)
     expect(fromSpreading.session.cutIndex).toBe(spreading.cutIndex)
 
     const context = domainContext()
@@ -218,29 +264,110 @@ describe('reading session recovery', () => {
     expect(fromShuffling.session.drawnCards).toEqual([])
   })
 
-  it('reinterprets an interrupted interpreting phase or reports it as pending', () => {
-    const interpreting = sessionAtInterpreting()
-    const pending = recoverReadingSession(interpreting, {
-      now: () => '2026-08-27T17:00:00.000Z',
-    })
-    expect(pending.session).toBe(interpreting)
-    expect(pending.interpretationPending).toBe(true)
+  it('历史 interpreting(result null) 恢复为 completed，result 为 null 且不再调用任何解读器', () => {
+    const interpreting = legacyInterpreting(null)
+    expect(validateReadingSessionSnapshot(interpreting, validationContext())).toBe(interpreting)
 
-    const completed = recoverReadingSession(interpreting, {
+    const recovered = recoverReadingSession(interpreting, {
       now: () => '2026-08-27T17:00:00.000Z',
-      interpret: resultFor,
     })
-    expect(completed.session.phase).toBe('completed')
-    expect(completed.session.result?.source).toBe('rules')
-    expect(completed.session.drawnCards).toEqual(interpreting.drawnCards)
+    expect(recovered.changed).toBe(true)
+    expect(recovered.interpretationPending).toBe(false)
+    expect(recovered.session).not.toBe(interpreting)
+    expect(recovered.session.phase).toBe('completed')
+    expect(recovered.session.result).toBeNull()
+    expect(recovered.session.updatedAt).toBe('2026-08-27T17:00:00.000Z')
+    expect(recovered.session.drawnCards).toEqual(interpreting.drawnCards)
+    expect(recovered.session.revealedPositionIds).toEqual(interpreting.revealedPositionIds)
+    expect(recovered.session.deckOrder).toEqual(interpreting.deckOrder)
+    expect(validateReadingSessionSnapshot(recovered.session, validationContext())).toBe(
+      recovered.session,
+    )
+  })
 
-    const failed = recoverReadingSession(interpreting, {
+  it('已完成且无结果的牌局恢复时保持引用不变、无待解读标记', () => {
+    const completed = sessionAtCompleted()
+    const recovered = recoverReadingSession(completed, {
       now: () => '2026-08-27T17:00:00.000Z',
-      interpret: () => {
-        throw new Error('interpretation failed')
-      },
     })
-    expect(failed.session).toBe(interpreting)
-    expect(failed.interpretationPending).toBe(true)
+    expect(recovered.changed).toBe(false)
+    expect(recovered.interpretationPending).toBe(false)
+    expect(recovered.session).toBe(completed)
+  })
+})
+
+describe('reading session legacy snapshot migration', () => {
+  it('interpreting(result null) 迁移为 completed 且保留牌面事实', () => {
+    const interpreting = legacyInterpreting(null)
+    const migrated = migrateReadingSessionSnapshot(interpreting)
+    expect(migrated.changed).toBe(true)
+    expect(migrated.value).not.toBe(interpreting)
+    expect(migrated.value).toEqual({ ...interpreting, result: null, phase: 'completed' })
+    expect((migrated.value as ReadingSession).phase).toBe('completed')
+    expect((migrated.value as ReadingSession).result).toBeNull()
+    expect((migrated.value as ReadingSession).drawnCards).toEqual(interpreting.drawnCards)
+    expect(validateReadingSessionSnapshot(migrated.value, validationContext())).toEqual(
+      migrated.value,
+    )
+    expect(interpreting.phase).toBe('interpreting')
+    expect(interpreting.result).toBeNull()
+  })
+
+  it.each(['rules', 'hybrid', 'ai'] as const)(
+    '旧 %s 结果从 completed 快照中丢弃，其他字段不变',
+    (source) => {
+      const completed = sessionAtCompleted()
+      const legacy = { ...completed, result: legacyResult(source) }
+      const migrated = migrateReadingSessionSnapshot(legacy)
+      expect(migrated.changed).toBe(true)
+      expect(migrated.value).toEqual({ ...completed, result: null })
+      expect((migrated.value as ReadingSession).phase).toBe('completed')
+      expect((migrated.value as ReadingSession).result).toBeNull()
+      expect((migrated.value as ReadingSession).drawnCards).toEqual(completed.drawnCards)
+      expect(legacy.result.source).toBe(source)
+    },
+  )
+
+  it.each(['rules', 'hybrid', 'ai'] as const)(
+    '旧 %s 结果从 interpreting 快照中丢弃，阶段保持 interpreting 等待恢复推进',
+    (source) => {
+      const legacy = { ...legacyInterpreting(null), result: legacyResult(source) }
+      const migrated = migrateReadingSessionSnapshot(legacy)
+      expect(migrated.changed).toBe(true)
+      expect((migrated.value as ReadingSession).phase).toBe('interpreting')
+      expect((migrated.value as ReadingSession).result).toBeNull()
+      expect(migrated.value).toEqual({ ...legacy, result: null })
+      expect(validateReadingSessionSnapshot(migrated.value, validationContext())).toEqual(
+        migrated.value,
+      )
+    },
+  )
+
+  it('当前形态的 completed/ready/空值快照不迁移且保持引用不变', () => {
+    const completed = sessionAtCompleted()
+    expect(migrateReadingSessionSnapshot(completed)).toEqual({
+      value: completed,
+      changed: false,
+    })
+    const ready = createSession()
+    expect(migrateReadingSessionSnapshot(ready)).toEqual({ value: ready, changed: false })
+    for (const value of [null, undefined, 'broken', 42, []]) {
+      expect(migrateReadingSessionSnapshot(value)).toEqual({ value, changed: false })
+    }
+  })
+
+  it('历史授权版本随迁移原样保留，不升级为 v3', () => {
+    for (const aiDisclosureVersion of [1, 2] as const) {
+      const legacy = {
+        ...legacyInterpreting(null),
+        aiDisclosureVersion,
+      }
+      const migrated = migrateReadingSessionSnapshot(legacy)
+      expect(migrated.changed).toBe(true)
+      expect((migrated.value as ReadingSession).aiDisclosureVersion).toBe(
+        aiDisclosureVersion,
+      )
+      expect((migrated.value as ReadingSession).phase).toBe('completed')
+    }
   })
 })

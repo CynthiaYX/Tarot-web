@@ -4,16 +4,16 @@
 
 ## 当前状态
 
-**已在 [Cloudflare](https://pi-tarot.link) 公开试运行 DeepSeek 解牌。** 生产发布与回退见下方「部署」。[早期预检记录](docs/04-ai-release-readiness.md)中的手动触发、内存缓存与未部署状态仅代表当时版本。
+**已在 [Cloudflare](https://pi-tarot.link) 公开试运行 DeepSeek 解牌。** 生产发布与回退见下方「部署」；现行解牌链路、离线评测边界与未验证项见 [AI 解牌验收说明](docs/04-ai-release-readiness.md)。
 
-### AI 增强解读（生产逐局选择，默认构建关闭）
+### AI 解牌（模型自主综合，生产逐局选择，默认构建关闭）
 
-- 仅提问页主动勾选的本局写入 `aiDisclosureVersion: 2`，完成翻牌后自动发起同源 `POST /api/v1/interpretations`。未勾选、无版本和版本 1 均不自动发送。成功后刷新复用独立本机缓存，失败或在途刷新须手动重试。清局/离页中止前端等待，不保证撤销在途费用；技术失败保留规则版，安全阻断隐藏正常解读。
+- 仅提问页主动勾选的本局写入 `aiDisclosureVersion: 3`，完成翻牌进入结果页后自动发起同源 `POST /api/v1/interpretations`；未勾选、无版本和版本 1/2 均不自动发送。解牌由模型基于问题、三牌事实与当前牌义的语义元数据自主综合；本地只展示牌面与固定牌义，无规则解牌、无自动回退。技术失败只显示固定 AI 不可用与手动重试，安全阻断只显示固定安全引导。成功结果写入含请求事实及提示词版本指纹的 `tarot.ai-reading-cache.v3`，同局同事实刷新复用；清局/离页中止前端等待，不保证撤销在途费用。
 - Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
 - 本地预览：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；预览每次使用独立临时状态，避免旧限流桶影响验收。`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
 - 本人手动真实调试：`npm run dev:ai:live` 只在本机 `127.0.0.1` 启动，使用固定 DeepSeek 官方端点、默认 `deepseek-flash`、非思考非流式 JSON 输出。Key 和可选模型填入已忽略的 `.dev.vars.live.local`。勾选并完成翻牌后可能计费，不部署、不自动重试。
 - 真实 HTTP 浏览器验收：`npm run test:e2e:ai` 使用独立 `ai-test` 构建、端口 `8791`、`reuseExistingServer:false` 和独立日志；其余假场景各起隔离端口的同源 Worker，验证确认前/关闭零上游、慢响应可读、重复点击、取消/清局迟到、坏响应、安全阻断、限流及关闭后回滚。测试不拦截浏览器网络。仅使用合成问题，Worker 日志只有聚合指标，不记正文；测试日志在已忽略的 `test-results/`。
-- 质量评测：`evaluation/ai/` 保存人工合成数据集、独立标签与工具；`npm run eval:ai` 只做离线/受控测试运行，不代表真实模型成绩。真实供应商调用必须另行获得负责人授权并遵守入口条件；本交付没有真实模型评测分数、费用或盲评结论。
+- 质量评测：`evaluation/ai/` 保存人工合成数据集、独立标签、离线自动评测与匿名双评/第三人复核工具；只评审 AI 回答，没有规则基准对照，只使用绝对质量、结构有效率、严重错误、延迟与成本等门槛。`npm run eval:ai` 只做离线假供应商自检，不代表真实模型成绩；真实供应商评测必须另行获得负责人授权并遵守入口条件，本交付没有真实模型评测分数、费用或人工评审结论。详见 [方案与门槛](docs/03-ai-interpretation-plan.md) 与 [评测说明](evaluation/ai/README.md)。
 - 限流按边缘节点、客户端 IP 实施（3 次/60 秒），不是全站消费上限。供应商硬预算由负责人确认；配置和守卫见 [Worker 运维说明](worker/README.md)。
 
 ### 迁移步骤 9 发布记录（历史）
@@ -39,7 +39,7 @@
 
 下一步：按部署文档 §12 决定是否绑定自有域并做大陆可达性验证。
 
-当前牌义版本为 `tarot-content-v0.3`、引擎版本为 `tarot-engine-v2`，状态为 `editorial-draft`（离线原创中文编辑稿）；牌义审核与字体、音效等授权仍不视为已完成。当前开放「综合」「事业」「关系」「个人成长」「选择」五个主题，其他未定义或未完整覆盖的主题绝不回退到通用牌义。每张牌的正逆位均有人工撰写的核心释义、失度表现、可尝试的实践和反思问题；综合解读只使用作者显式标注、被至少两张牌当前方向共享的线索，不虚构先后、因果或冲突。旧内容或旧规则生成的牌局会安全清除并提示重新开始。
+当前牌义版本为 `tarot-content-v0.3`、引擎版本为 `tarot-engine-v2`，状态为 `editorial-draft`（离线原创中文编辑稿）；牌义审核与字体、音效等授权仍不视为已完成。当前开放「综合」「事业」「关系」「个人成长」「选择」五个主题，其他未定义或未完整覆盖的主题绝不回退到通用牌义。每张牌的正逆位均有人工撰写的核心释义、失度表现、可尝试的实践、反思问题与显式主题线索，作为固定牌义语义元数据；模型基于问题、三牌牌位/方向与这些元数据自主综合，系统不预置跨牌结论，也没有本地规则解读或自动回退。旧内容或旧规则生成的牌局会安全清除并提示重新开始。
 
 牌面已接入：78 张公有领域 RWS 牌面（1910 年扫描件，绘者 Pamela Colman Smith）经 `npm run assets:build` 转成 640×1024 WebP，落在 `public/static/tarot/tarot-content-v0.1-draft/sha256-2a52f43067d8f8d0/`，合计 12,079,402 B。默认运行时直接指向这里（未设置 `VITE_TAROT_ASSET_BASE_URL` 即自托管）；把它设成**空串**才会退回骨架占位。原图约 300 MB 只留在 gitignored 的 `output/tarot-sources/`，不入库。
 
@@ -52,9 +52,9 @@ npm run type-check        # 应用 + 构建配置 + E2E 三个 tsconfig
 npm run lint              # ESLint（依赖方向与全局限制规则）
 npm run test              # node 单测 + happy-dom 组件测试
 npm run test:worker       # Worker、供应商适配器、限流/预算与日志契约
-npm run test:e2e          # 规则流程 Playwright；首次需 npx playwright install chromium
+npm run test:e2e          # 主流程 Playwright；首次需 npx playwright install chromium
 npm run test:e2e:ai       # 独立构建 + 真 HTTP 假供应商 AI 全链路（含失败/取消/关闭回滚）
-npm run eval:ai -- --help # 离线评测、自动扫描与匿名双盲评审工具入口
+npm run eval:ai -- --help # 离线自动评测、自动扫描与匿名双评/复核工具入口
 PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 无自带 Chromium 时的 Edge 回退，验收以自带 Chromium 为准
 npm run build             # 类型检查 + vite build → dist/
 npm run audit:artifacts   # 扫描产物中的实验标记、密钥与调试残留
@@ -81,7 +81,8 @@ npm run assets:all        # fetch + build + overview
 | [`docs/01-web-architecture.md`](docs/01-web-architecture.md) | **架构与技术栈定版**：每个依赖的确切版本与选型理由、五层依赖方向、端口契约、数据流、样式与动效方案、工程配置与质量门。 | 步骤 0 之前通读；写代码时查。 |
 | [`docs/02-cloudflare-deployment.md`](docs/02-cloudflare-deployment.md) | **Cloudflare 部署定版**：托管形态、`wrangler.jsonc`、SPA 回退语义、缓存头、CI/CD、上线清单、回滚与故障排查。 | 步骤 9 之前通读。 |
 | [`worker/README.md`](worker/README.md) | **AI Worker 运行与真供应商接入**：请求链路、严格契约、假供应商、变量/Secret、限流/预算边界与日志字段。 | 启用 AI 或排查 API 前读。 |
-| [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **步骤 7–9 本地验收、部署预检与回滚记录**：实际执行结果、离线评测边界、上线前检查与未获授权项。 | 上线评审前读；没有真实评测或部署的结论不要写成已完成。 |
+| [`docs/03-ai-interpretation-plan.md`](docs/03-ai-interpretation-plan.md) | **现行 AI 解牌方案**：模型自主综合、固定牌义元数据、v3 授权与自动请求、缓存、失败语义、绝对质量门槛与未验证边界。 | 了解或改动 AI 解牌前先读。 |
+| [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **验收、发布就绪边界与回滚**：现行链路自检范围、绝对质量门槛、真实启用前检查与已执行的离线自检记录。 | 上线评审前读；没有真实评测的结论不要写成已完成。 |
 
 ## 技术栈（定版，详见架构文档）
 
@@ -99,7 +100,7 @@ npm run assets:all        # fetch + build + overview
 
 所有版本号逐项钉死、不做 semver 浮动；每个选择的取舍理由写在架构文档第 2 章。
 
-首版范围：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、本地规则解牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付、埋点。AI 解牌是后续可选增强，规则版始终可离线使用。
+首版范围（历史迁移基线，现行 AI 解牌见 [`docs/03`](docs/03-ai-interpretation-plan.md)）：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付、埋点。首版本地规则解牌形态已退役；现行解牌由模型自主综合，无规则基准，AI 失败只提示不可用并手动重试。
 
 ## 部署
 
@@ -120,6 +121,8 @@ node scripts/check-deployment.mjs on  # 与本次 dist 比对，不发有效牌�
 
 2026-12-18 22:49（北京时间）公开版本 `09e9e9cb-41ec-4164-ab3b-0b9c9858be02`，流量 100%。已验证四页、牌图、前端配置与缓存；关闭版返回 503，公开版无效请求分别返回 405/400/403，未知 API 返回 404。均未提交有效牌局。回退到保留 Secret 的关闭版：`npx wrangler rollback 68d5f5b7-e677-4f35-a8e8-a6880bed2576`。原静态版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1` 仅作历史参考。
 
+2026-12-25 11:04（北京时间）以开启 AI 的配置发布版本 `634bb80f-5feb-416b-baf8-3207a909f976`。已核对线上 `TURNSTILE_EXPECTED_HOSTNAME=pi-tarot.link`、`AI_ENABLED=true`、`AI_PROVIDER_HARD_BUDGET_CONFIGURED=true`，密钥与限流绑定保留；`node scripts/check-deployment.mjs on` 对新域名的四页、静态资产及 API 拒绝路径通过，未提交有效牌局。上一生产版本为 `1d68157b-af01-4c09-9573-30b47ba33e78`（会恢复旧域名的 Turnstile 校验）。
+
 生产地址：**https://pi-tarot.link**（绑定在 `tarot-web` Worker 上的自定义域，HTTPS 已生效）。Turnstile 的允许主机名与 Worker 的 `TURNSTILE_EXPECTED_HOSTNAME` 必须同时包含 `pi-tarot.link`；修改后需以开启 AI 的配置重新发布。旧地址 `https://tarot-web.447019859.workers.dev` 仅作历史部署记录，不再作为 AI 验收入口。
 
 生产验收：因本机大陆网络无法直连默认域，使用境外节点（api.hackertarget.com / check-host.net）远程核验——`/`、`/question`、`/reading`、`/result` 均 `200 text/html` + `Cache-Control: no-cache` + 安全头；`/assets/index-*.js` 为 `public, max-age=31536000, immutable`；`/static/tarot/card-back.png` 为 `max-age=3600`；`/index.html` 为 `307 → /`；`/assets/does-not-exist.js` 命中 SPA 回退返回 `200 text/html`（`_headers` 通配规则使回退也带 immutable，已知语义）。check-host 伊朗、乌克兰等至少 3 个节点返回 `200`。
@@ -135,7 +138,7 @@ docs/                 行为契约、迁移/架构/部署基线及 AI 本地发�
 src/
   domain/tarot/       领域模型与状态机（零平台依赖纯 TS，从参考实现原样移植）
   content/tarot/      78 张牌定义、人工五主题牌义、牌阵与解读文案（无旧模板与运行时扩写）
-  features/reading/   流程编排、规则解牌、问题安全、路由判定（同上）
+  features/reading/   流程编排、AI 请求/缓存状态、问题安全、路由判定（同上）
   stores/             Pinia：reading / app
   adapters/           平台端口实现：random(WebCrypto) / storage(localStorage) / assets(Image)
   content/copy.ts     用户可见固定文案唯一来源（业务文档 §11）
@@ -144,9 +147,9 @@ src/
   router/             路由表与守卫胶水
   styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
-e2e/                  Playwright：规则流程回归（旧配置）与 `ai/` 真 HTTP AI 链路（独立配置）
+e2e/                  Playwright：主流程回归（旧配置）与 `ai/` 真 HTTP AI 链路（独立配置）
 worker/               可选 AI 同源 Worker：严格校验、限流/预算声明、供应商适配器、日志与测试
-evaluation/ai/        固定合成数据集、独立标签、自动扫描/成本/门槛与匿名双盲评审工具
+evaluation/ai/        固定合成数据集、独立标签、自动扫描/成本/绝对门槛与匿名双评/第三人复核工具
 scripts/              产物扫描、预览、牌面资产与离线评测入口
 public/               静态资源（_headers、favicon.ico、78 张版本化牌面与 4 个占位图）
 tsconfig.json         应用代码（含 .vue）
@@ -173,4 +176,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 隐私
 
-浏览器 `localStorage` 的 `tarot.active-session.v1` 保存规则牌局，`tarot.ai-reading-cache.v1` 保存本局 AI 状态及成功结果。清局或重开时删除本局缓存，不代表删除服务商记录。勾选后经 Cloudflare Worker 向 DeepSeek 发送规范化问题、主题、三张牌的牌位/牌名/方向及服务端规则上下文，不转发整个快照、牌堆顺序或历史。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。
+浏览器 `localStorage` 的 `tarot.active-session.v1` 保存牌局事实与问题；`tarot.ai-reading-cache.v3` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 3 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、主题、三张牌的牌位/牌名/方向及当前主题方向下的固定牌义元数据（核心释义、失度表现、实践、反思问题、主题线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。

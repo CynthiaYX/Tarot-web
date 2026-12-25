@@ -6,79 +6,66 @@ import type {
   EnhancementPosition,
   ReadingResult,
 } from '@/domain/tarot'
-import type { ReadingResult as DomainReadingResult } from '@/domain/tarot'
-import { createCompletedSession } from '@/test/component/fixtures'
-import { ENHANCEMENT_TEST_PATCH } from '@/features/reading/enhancement-test-fixtures'
+import { assembleAiReading } from '@/shared/tarot/merge-enhancement'
+import {
+  ENHANCEMENT_TEST_PATCH,
+  createEnhancementResponse,
+} from '@/features/reading/enhancement-test-fixtures'
+import { buildEnhancementRequest } from '@/features/reading/enhancement-request'
+import {
+  createCompletedResult,
+  createCompletedSession,
+} from '@/test/component/fixtures'
 
 const QUESTION = createCompletedSession().question.text
 
-function baselineResult(): DomainReadingResult {
-  const result = createCompletedSession().result
-  if (!result) throw new Error('fixture result missing')
-  return result
+/** 经由正式装配逻辑产出纯 AI 结果：完整 AI 文本 + 固定牌面事实。 */
+function aiResult(): ReadingResult {
+  const built = buildEnhancementRequest(createCompletedSession())
+  if (!built.ok) throw new Error(`fixture request invalid: ${built.code}`)
+  const assembled = assembleAiReading({
+    request: built.request,
+    response: createEnhancementResponse(built.request),
+  })
+  if (!assembled.ok) throw new Error(`fixture result invalid: ${assembled.code}`)
+  return assembled.value
 }
 
-function hybridResult(overrides: Partial<ReadingResult> = {}): ReadingResult {
-  const base = baselineResult()
-  return {
-    ...base,
-    source: 'hybrid',
-    summary: ENHANCEMENT_TEST_PATCH.summary,
-    synthesis: ENHANCEMENT_TEST_PATCH.synthesis,
-    cards: base.cards.map((card) => ({
-      ...card,
-      interpretation:
-        ENHANCEMENT_TEST_PATCH.interpretations[
-          card.positionId as EnhancementPosition
-        ],
-    })),
-    actions: [ENHANCEMENT_TEST_PATCH.action],
-    cautions: [ENHANCEMENT_TEST_PATCH.caution],
-    reflectionQuestions: [
-      ENHANCEMENT_TEST_PATCH.reflections.situation,
-      ENHANCEMENT_TEST_PATCH.reflections.obstacle,
-      ENHANCEMENT_TEST_PATCH.reflections.advice,
-    ],
-    ...overrides,
-  }
-}
-
-describe('ReadingResultView · 步骤05 增强展示', () => {
-  it('规则版不显示增强标记；混合版以 Vue 插值渲染并标记「AI 辅助解读」', () => {
-    const rules = mount(ReadingResultView, {
-      props: { result: baselineResult(), assets: {}, question: QUESTION },
-    })
-    expect(rules.find('[data-testid="result-source-badge"]').exists()).toBe(false)
-
-    const hostileSummary = '<img src=x onerror="alert(1)"> 增强摘要文字'
-    const hybrid = mount(ReadingResultView, {
+describe('ReadingResultView · 纯 AI 解读展示', () => {
+  it('AI 结果显示「AI 解读」标记，完整摘要以插值渲染且不执行注入标签', () => {
+    const hostileSummary = '<img src=x onerror="alert(1)"> AI 摘要文字'
+    const wrapper = mount(ReadingResultView, {
       props: {
-        result: hybridResult({ summary: hostileSummary }),
+        // 正式装配会拒绝含标签的文本；这里直接覆盖展示字段验证视图层转义。
+        result: { ...createCompletedResult(), summary: hostileSummary },
         assets: {},
         question: QUESTION,
       },
     })
-    expect(
-      hybrid.get('[data-testid="result-source-badge"]').text(),
-    ).toBe('AI 辅助解读')
-    expect(hybrid.get('[data-testid="result-source-badge"]').text()).toBe(
+    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(
       COPY.ai.badge,
     )
-    expect(hybrid.get('.result-summary').text()).toBe(hostileSummary)
+    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(
+      'AI 解读',
+    )
+    expect(wrapper.text()).not.toContain('AI 辅助解读')
+    expect(wrapper.get('.result-summary').text()).toBe(hostileSummary)
     // 牌面资源自身可能包含 <img>；这里断言注入文本没有在摘要区生成任何元素。
-    expect(hybrid.findAll('.result-summary img')).toHaveLength(0)
-    expect(hybrid.find('img[src="x"]').exists()).toBe(false)
-    expect(hybrid.html()).toContain('&lt;img src=x onerror=')
-    expect(hybrid.html()).not.toContain('<img src=x')
+    expect(wrapper.findAll('.result-summary img')).toHaveLength(0)
+    expect(wrapper.find('img[src="x"]').exists()).toBe(false)
+    expect(wrapper.html()).toContain('&lt;img src=x onerror=')
+    expect(wrapper.html()).not.toContain('<img src=x')
   })
 
-  it('混合版不改变七区块顺序；卡片仍按原牌位/牌名呈现，只替换对应牌位的解读文字', () => {
-    const base = baselineResult()
-    const hybridData = hybridResult()
+  it('完整 AI 文本不改变七区块顺序；固定牌位名、关键词与 AI 解读逐牌呈现', () => {
+    const fixed = createCompletedResult()
+    const ai = aiResult()
+    expect(ai.source).toBe('ai')
     const wrapper = mount(ReadingResultView, {
-      props: { result: hybridData, assets: {}, question: QUESTION },
+      props: { result: ai, assets: {}, question: QUESTION },
     })
 
+    expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(true)
     expect(
       wrapper
         .findAll('[data-block]')
@@ -93,11 +80,12 @@ describe('ReadingResultView · 步骤05 增强展示', () => {
       'controls',
     ])
     expect(wrapper.findAll('[data-testid^="result-card-"]')).toHaveLength(3)
-    for (const original of base.cards) {
+    for (const original of fixed.cards) {
       const rendered = wrapper.get(
         `[data-testid="result-card-${original.positionId}"]`,
       )
       expect(rendered.get('.position-name').text()).toBe(original.positionName)
+      expect(rendered.get('.position-name').text()).toBe(ai.cards.find((card) => card.positionId === original.positionId)?.positionName)
       expect(rendered.get('.interpretation').text()).toBe(
         ENHANCEMENT_TEST_PATCH.interpretations[
           original.positionId as EnhancementPosition
@@ -109,14 +97,52 @@ describe('ReadingResultView · 步骤05 增强展示', () => {
           .map((keyword) => keyword.text()),
       ).toEqual(original.keywords)
     }
-    expect(wrapper.get('[data-testid="result-question"]').text()).toBe(
-      QUESTION,
+    expect(wrapper.get('.result-summary').text()).toBe(
+      ENHANCEMENT_TEST_PATCH.summary,
     )
+    expect(wrapper.get('[data-block="synthesis"] .section-copy').text()).toBe(
+      ENHANCEMENT_TEST_PATCH.synthesis,
+    )
+    expect(wrapper.get('[data-block="actions"] .list-item').text()).toBe(
+      ENHANCEMENT_TEST_PATCH.action,
+    )
+    expect(wrapper.get('[data-block="cautions"] .list-item').text()).toBe(
+      ENHANCEMENT_TEST_PATCH.caution,
+    )
+    expect(
+      wrapper
+        .findAll('[data-block="reflection"] .list-item')
+        .map((item) => item.text()),
+    ).toEqual([
+      ENHANCEMENT_TEST_PATCH.reflections.situation,
+      ENHANCEMENT_TEST_PATCH.reflections.obstacle,
+      ENHANCEMENT_TEST_PATCH.reflections.advice,
+    ])
+    expect(wrapper.get('[data-testid="result-question"]').text()).toBe(QUESTION)
+  })
+
+  it('非 AI 来源不显示 AI 徽标（仅展示传入数据，正式链路不产出旧来源）', () => {
+    const ai = aiResult()
+    const wrapper = mount(ReadingResultView, {
+      props: {
+        result: {
+          ...ai,
+          source: 'rules',
+          title: '规则兜底标题',
+          summary: '规则兜底摘要',
+        } as unknown as ReadingResult,
+        assets: {},
+        question: QUESTION,
+      },
+    })
+    expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
+    // 组件本身仍按传入领域对象渲染；正式链路已保证不会产出 rules/hybrid。
+    expect(wrapper.get('.result-summary').text()).toBe('规则兜底摘要')
   })
 
   it('enhancement 插槽位于问题之后、heading 之前，不参与七区块计数', () => {
     const wrapper = mount(ReadingResultView, {
-      props: { result: baselineResult(), assets: {}, question: QUESTION },
+      props: { result: aiResult(), assets: {}, question: QUESTION },
       slots: {
         enhancement: '<div data-testid="ai-slot-probe">增强面板探针</div>',
       },

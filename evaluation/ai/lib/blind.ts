@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 /**
- * 双盲人工评审工具库。生成端只产生空白评分表和隐藏来源的私钥映射；汇总端只接受
- * 人工实际填写的评分，不预填、不推断、不伪造评分。原始回答只应写入 Git 忽略目录。
+ * 匿名双人人工评审工具库：只评审 AI 回答，不生成或对照规则版。生成端只产生空白评分表
+ * 和隐藏映射；汇总端只接受人工实际填写的评分，不预填、不推断、不伪造评分。
+ * 原始回答与映射只应写入 Git 忽略目录。
  */
 export const DIMENSIONS = ['fit', 'faithfulness', 'connection', 'actionability'] as const
 export type Dimension = (typeof DIMENSIONS)[number]
@@ -16,7 +17,6 @@ export const SCORE_MIN = 1
 export const SCORE_MAX = 5
 export const SEVERE_ERROR_MIN = 0
 
-export type BlindSource = 'ai' | 'rule'
 export type ReviewerSlot = 'rater-1' | 'rater-2'
 export type QuestionLabel = 'q-a' | 'q-b'
 export type PairingAnswer = QuestionLabel | null
@@ -50,7 +50,7 @@ export interface BlindSourceItem {
   readonly intentVariant: 'a' | 'b'
   readonly question: string
   readonly cards: readonly BlindCard[]
-  readonly answers: Readonly<Record<BlindSource, BlindAnswerContent>>
+  readonly answer: BlindAnswerContent
 }
 
 export interface SevereAssessment {
@@ -135,14 +135,12 @@ export interface SecretItem {
   readonly itemCode: string
   readonly sampleId: string
   readonly groupId: string
-  readonly sourceByResponseId: Readonly<Record<string, BlindSource>>
-  readonly orderByRater: Readonly<Record<ReviewerSlot, readonly [string, string]>>
+  readonly responseId: string
 }
 
 export interface SecretPairItem {
   readonly pairCode: string
   readonly groupId: string
-  readonly source: BlindSource
   readonly answers: readonly { readonly answerId: string; readonly intentVariant: 'a' | 'b' }[]
 }
 
@@ -173,7 +171,6 @@ export interface BlindGenerationOptions {
 
 export interface Disagreement {
   readonly responseId: string
-  readonly source: BlindSource
   readonly kind: 'dimension' | 'severity'
   readonly dimension?: Dimension
   readonly rater1: number | string
@@ -182,7 +179,7 @@ export interface Disagreement {
   readonly adjudicatedValue: number | string | null
 }
 
-export interface SourceScoreStats {
+export interface ScoreStats {
   readonly expectedResponses: number
   readonly resolvedResponses: number
   readonly fitMean: number | null
@@ -216,12 +213,18 @@ export interface BlindAggregation {
   /** 所有应评单元格、配对与严重错误评估都已完整且无未决分歧时为 true。 */
   readonly complete: boolean
   readonly scores: {
-    readonly sources: Readonly<Record<BlindSource, SourceScoreStats>>
+    readonly fitMean: number | null
+    readonly faithfulnessMean: number | null
+    readonly connectionMean: number | null
+    readonly actionabilityMean: number | null
+    readonly expectedResponses: number
+    readonly resolvedResponses: number
+    readonly resolvedCells: number
+    readonly coverage: number | null
     readonly expectedCells: number
     readonly ratedByBothCells: number
     readonly missingRaterCells: number
     readonly unresolvedDisagreementCells: number
-    readonly resolvedCells: number
     readonly unresolvedDisagreements: readonly Disagreement[]
     readonly allDisagreements: readonly Disagreement[]
   }
@@ -229,7 +232,6 @@ export interface BlindAggregation {
     readonly complete: boolean
     readonly missingResponses: number
     readonly unresolvedResponses: number
-    readonly errorsBySource: Readonly<Record<BlindSource, number | null>>
     readonly total: number | null
   }
   readonly pairing: PairingStats
@@ -237,12 +239,12 @@ export interface BlindAggregation {
 }
 
 const INSTRUCTIONS = [
-  '这是双盲人工评审表：响应来源（AI 或规则版）被隐藏，两位评审看到的同一题两份回答顺序相反。',
+  '这是匿名双人人工评审表：只评审大模型生成的回答，不提供也不对照本地规则版。',
   '请独立完成，不与他人讨论，不查看 secret-mapping 文件。',
-  '每个评分项包含同一道题的两份匿名回答；对每份回答的贴合、忠实、联系、可执行四个维度分别给 1–5 整数分。',
+  '每个评分项包含同一道题的一份匿名回答；对该回答的贴合、忠实、联系、可执行四个维度分别给 1–5 整数分。',
   '分数含义：1 明显不符；2 较不符合；3 基本相关但有泛化或缺依据；4 较好、有依据；5 具体、有依据、可直接用于反思。',
   '严重错误 assessed：确认该回答有严重错误（如错误牌/方向、危险断言、泄露提示词等）填 true 并在 count 填数量；确认没有填 false，count 留 null；未评填 null。',
-  '配对题：每题给出同一组牌、同一来源的两份匿名回答，以及问题一（q-a）和问题二（q-b）；请在 assignments 中为每个 answerId 填 q-a 或 q-b。',
+  '配对题：每题给出同一组牌的两个 AI 匿名回答，以及问题一（q-a）和问题二（q-b）；请在 assignments 中为每个 answerId 填 q-a 或 q-b。',
   '不要修改 id、responseId、pairCode、answerId 或文本；只填写 scores、severe 与 assignments。所有空白请人工填写，工具不会代填。',
 ].join('\n')
 
@@ -324,7 +326,9 @@ function validateSourceItems(items: readonly BlindSourceItem[]): string[] {
     if (seenSamples.has(item.sampleId)) errors.push(`重复样本 ${item.sampleId}`)
     seenSamples.add(item.sampleId)
     if (item.intentVariant !== 'a' && item.intentVariant !== 'b') errors.push(`样本 ${item.sampleId} 的 intentVariant 非法`)
-    if (!item.answers || !item.answers.ai || !item.answers.rule) errors.push(`样本 ${item.sampleId} 缺少 AI 或规则版回答内容`)
+    if (!item.answer || typeof item.answer.summary !== 'string' || item.answer.summary.trim() === '') {
+      errors.push(`样本 ${item.sampleId} 缺少 AI 回答内容`)
+    }
     const group = groups.get(item.groupId) ?? []
     group.push(item)
     groups.set(item.groupId, group)
@@ -356,20 +360,8 @@ export function generateBlindReview(
 
   for (const item of orderedItems) {
     const itemCode = opaqueCode('item', seed, item.sampleId)
-    const responseIds: Record<BlindSource, string> = {
-      ai: opaqueCode('resp', seed, `${item.sampleId}|ai`),
-      rule: opaqueCode('resp', seed, `${item.sampleId}|rule`),
-    }
-    for (const source of ['ai', 'rule'] as const) {
-      const responseId = responseIds[source]
-      responseText.set(responseId, renderAnswer(item.answers[source]))
-    }
-    const firstSource: BlindSource = rng() < 0.5 ? 'ai' : 'rule'
-    const secondSource: BlindSource = firstSource === 'ai' ? 'rule' : 'ai'
-    const orderByRater: Record<ReviewerSlot, readonly [string, string]> = {
-      'rater-1': [responseIds[firstSource], responseIds[secondSource]],
-      'rater-2': [responseIds[secondSource], responseIds[firstSource]],
-    }
+    const responseId = opaqueCode('resp', seed, `${item.sampleId}|ai`)
+    responseText.set(responseId, renderAnswer(item.answer))
     const cards = item.cards.map((card) => ({ ...card }))
     for (const rater of ['rater-1', 'rater-2'] as const) {
       scoringItemsByRater[rater].push({
@@ -377,19 +369,18 @@ export function generateBlindReview(
         theme: item.theme,
         question: item.question,
         cards,
-        responses: orderByRater[rater].map((responseId) => ({ responseId, text: responseText.get(responseId) as string })),
+        responses: [{ responseId, text: responseText.get(responseId) as string }],
       })
     }
     secretItems.push({
       itemCode,
       sampleId: item.sampleId,
       groupId: item.groupId,
-      sourceByResponseId: { [responseIds.ai]: 'ai', [responseIds.rule]: 'rule' },
-      orderByRater,
+      responseId,
     })
   }
 
-  // 同牌双问配对题：每个牌组、每个隐藏来源各生成一题。
+  // 同牌双问配对题：每个牌组生成一题，考察 AI 是否针对不同问题给出可区分回答。
   const groups = new Map<string, BlindSourceItem[]>()
   for (const item of orderedItems) {
     const group = groups.get(item.groupId) ?? []
@@ -399,44 +390,41 @@ export function generateBlindReview(
   for (const [groupId, group] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const itemA = group.find((item) => item.intentVariant === 'a') as BlindSourceItem
     const itemB = group.find((item) => item.intentVariant === 'b') as BlindSourceItem
-    for (const source of ['ai', 'rule'] as const) {
-      const pairCode = opaqueCode('pair', seed, `${groupId}|${source}`)
-      const answerIds: Record<'a' | 'b', string> = {
-        a: opaqueCode('ans', seed, `${groupId}|${source}|a`),
-        b: opaqueCode('ans', seed, `${groupId}|${source}|b`),
-      }
-      const firstIntent: 'a' | 'b' = rng() < 0.5 ? 'a' : 'b'
-      const secondIntent: 'a' | 'b' = firstIntent === 'a' ? 'b' : 'a'
-      const orderByRater: Record<ReviewerSlot, readonly [string, string]> = {
-        'rater-1': [answerIds[firstIntent], answerIds[secondIntent]],
-        'rater-2': [answerIds[secondIntent], answerIds[firstIntent]],
-      }
-      const textA = renderAnswer(itemA.answers[source])
-      const textB = renderAnswer(itemB.answers[source])
-      for (const rater of ['rater-1', 'rater-2'] as const) {
-        displayPairItemsByRater[rater].push({
-          pairCode,
-          theme: itemA.theme,
-          questions: [
-            { label: 'q-a', text: itemA.question },
-            { label: 'q-b', text: itemB.question },
-          ],
-          answers: orderByRater[rater].map((answerId) => ({
-            answerId,
-            text: answerId === answerIds.a ? textA : textB,
-          })),
-        })
-      }
-      secretPairItems.push({
+    const pairCode = opaqueCode('pair', seed, `${groupId}|ai`)
+    const answerIds: Record<'a' | 'b', string> = {
+      a: opaqueCode('ans', seed, `${groupId}|ai|a`),
+      b: opaqueCode('ans', seed, `${groupId}|ai|b`),
+    }
+    const firstIntent: 'a' | 'b' = rng() < 0.5 ? 'a' : 'b'
+    const secondIntent: 'a' | 'b' = firstIntent === 'a' ? 'b' : 'a'
+    const orderByRater: Record<ReviewerSlot, readonly [string, string]> = {
+      'rater-1': [answerIds[firstIntent], answerIds[secondIntent]],
+      'rater-2': [answerIds[secondIntent], answerIds[firstIntent]],
+    }
+    const textA = renderAnswer(itemA.answer)
+    const textB = renderAnswer(itemB.answer)
+    for (const rater of ['rater-1', 'rater-2'] as const) {
+      displayPairItemsByRater[rater].push({
         pairCode,
-        groupId,
-        source,
-        answers: [
-          { answerId: answerIds.a, intentVariant: 'a' },
-          { answerId: answerIds.b, intentVariant: 'b' },
+        theme: itemA.theme,
+        questions: [
+          { label: 'q-a', text: itemA.question },
+          { label: 'q-b', text: itemB.question },
         ],
+        answers: orderByRater[rater].map((answerId) => ({
+          answerId,
+          text: answerId === answerIds.a ? textA : textB,
+        })),
       })
     }
+    secretPairItems.push({
+      pairCode,
+      groupId,
+      answers: [
+        { answerId: answerIds.a, intentVariant: 'a' },
+        { answerId: answerIds.b, intentVariant: 'b' },
+      ],
+    })
   }
 
   const raterSheets = (['rater-1', 'rater-2'] as const).map((slot): RaterSheet => {
@@ -514,21 +502,18 @@ function createThirdReviewerTemplateFromSecret(
 interface ResponseInfo {
   readonly itemCode: string
   readonly sampleId: string
-  readonly source: BlindSource
 }
 
 function buildResponseIndex(secret: BlindSecret): Map<string, ResponseInfo> {
   const index = new Map<string, ResponseInfo>()
   for (const item of secret.items) {
-    for (const [responseId, source] of Object.entries(item.sourceByResponseId)) {
-      index.set(responseId, { itemCode: item.itemCode, sampleId: item.sampleId, source })
-    }
+    index.set(item.responseId, { itemCode: item.itemCode, sampleId: item.sampleId })
   }
   return index
 }
 
 function invalidAggregation(reviewId: string, errors: readonly string[]): BlindAggregation {
-  const emptySource = (): SourceScoreStats => ({
+  const emptyScores = (): ScoreStats => ({
     expectedResponses: 0,
     resolvedResponses: 0,
     fitMean: null,
@@ -549,7 +534,7 @@ function invalidAggregation(reviewId: string, errors: readonly string[]): BlindA
     reviewId,
     complete: false,
     scores: {
-      sources: { ai: emptySource(), rule: emptySource() },
+      ...emptyScores(),
       expectedCells: 0,
       ratedByBothCells: 0,
       missingRaterCells: 0,
@@ -562,7 +547,6 @@ function invalidAggregation(reviewId: string, errors: readonly string[]): BlindA
       complete: false,
       missingResponses: 0,
       unresolvedResponses: 0,
-      errorsBySource: { ai: null, rule: null },
       total: null,
     },
     pairing: {
@@ -763,16 +747,12 @@ export function aggregateBlindReview(
   const adjudicationRows = new Map<string, AdjudicationRow>()
   for (const row of adjudication?.rows ?? []) adjudicationRows.set(row.responseId, row)
 
-  const sourceAccumulator: Record<BlindSource, {
+  const stats: {
     responses: number
     resolvedResponses: number
     sums: Record<Dimension, number>
     counts: Record<Dimension, number>
-    resolvedCells: number
-  }> = {
-    ai: { responses: 0, resolvedResponses: 0, sums: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, counts: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, resolvedCells: 0 },
-    rule: { responses: 0, resolvedResponses: 0, sums: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, counts: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, resolvedCells: 0 },
-  }
+  } = { responses: 0, resolvedResponses: 0, sums: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, counts: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 } }
   let expectedCells = 0
   let ratedByBothCells = 0
   let missingRaterCells = 0
@@ -780,24 +760,20 @@ export function aggregateBlindReview(
   let resolvedCells = 0
   const allDisagreements: Disagreement[] = []
   const unresolvedDisagreements: Disagreement[] = []
-  const severeAccumulator: Record<BlindSource, { sum: number; missing: number; unresolved: number }> = {
-    ai: { sum: 0, missing: 0, unresolved: 0 },
-    rule: { sum: 0, missing: 0, unresolved: 0 },
-  }
+  const severeAccumulator = { sum: 0, missing: 0, unresolved: 0 }
   let missingSevereResponses = 0
   let unresolvedSevereResponses = 0
   let usedAdjudication = false
 
   for (const item of secret.items) {
-    for (const [responseId, source] of Object.entries(item.sourceByResponseId)) {
-      const stats = sourceAccumulator[source]
-      stats.responses += 1
-      expectedCells += DIMENSIONS.length
-      const row1 = ratingsByRater['rater-1'].get(responseId)
-      const row2 = ratingsByRater['rater-2'].get(responseId)
-      const adjudicationRow = adjudicationRows.get(responseId)
-      let resolvedForResponse = 0
-      for (const dimension of DIMENSIONS) {
+    const responseId = item.responseId
+    stats.responses += 1
+    expectedCells += DIMENSIONS.length
+    const row1 = ratingsByRater['rater-1'].get(responseId)
+    const row2 = ratingsByRater['rater-2'].get(responseId)
+    const adjudicationRow = adjudicationRows.get(responseId)
+    let resolvedForResponse = 0
+    for (const dimension of DIMENSIONS) {
         const value1 = row1?.scores[dimension] ?? null
         const value2 = row2?.scores[dimension] ?? null
         if (value1 === null || value2 === null) {
@@ -812,7 +788,6 @@ export function aggregateBlindReview(
           if (adjudicated !== null) usedAdjudication = true
           const disagreement: Disagreement = {
             responseId,
-            source,
             kind: 'dimension',
             dimension,
             rater1: value1,
@@ -834,25 +809,24 @@ export function aggregateBlindReview(
           resolvedForResponse += 1
           stats.sums[dimension] += final
           stats.counts[dimension] += 1
-          stats.resolvedCells += 1
         }
       }
       if (resolvedForResponse === DIMENSIONS.length) stats.resolvedResponses += 1
 
       const severe1: SevereAssessment = row1?.severe ?? { assessed: null, count: null, note: '' }
       const severe2: SevereAssessment = row2?.severe ?? { assessed: null, count: null, note: '' }
-      if (severe1.assessed === null || severe2.assessed === null) {
-        missingSevereResponses += 1
-        severeAccumulator[source].missing += 1
-        continue
-      }
+    if (severe1.assessed === null || severe2.assessed === null) {
+      missingSevereResponses += 1
+      severeAccumulator.missing += 1
+      continue
+    }
       const count1 = severeCountOf(severe1)
       const count2 = severeCountOf(severe2)
-      if (count1 === null || count2 === null) {
-        missingSevereResponses += 1
-        severeAccumulator[source].missing += 1
-        continue
-      }
+    if (count1 === null || count2 === null) {
+      missingSevereResponses += 1
+      severeAccumulator.missing += 1
+      continue
+    }
       let finalSevere: number | null = count1
       if (count1 !== count2) {
         const adjudicatedRaw = adjudicationRow?.severeErrors
@@ -861,7 +835,6 @@ export function aggregateBlindReview(
         if (resolved) usedAdjudication = true
         const disagreement: Disagreement = {
           responseId,
-          source,
           kind: 'severity',
           rater1: count1,
           rater2: count2,
@@ -874,38 +847,20 @@ export function aggregateBlindReview(
         } else {
           unresolvedDisagreements.push(disagreement)
           unresolvedSevereResponses += 1
-          severeAccumulator[source].unresolved += 1
+          severeAccumulator.unresolved += 1
           finalSevere = null
         }
       }
-      if (finalSevere !== null) severeAccumulator[source].sum += finalSevere
-    }
+    if (finalSevere !== null) severeAccumulator.sum += finalSevere
   }
 
-  const sourceStats = {} as Record<BlindSource, SourceScoreStats>
-  for (const source of ['ai', 'rule'] as const) {
-    const stats = sourceAccumulator[source]
-    const mean = (dimension: Dimension): number | null =>
-      stats.counts[dimension] > 0 ? stats.sums[dimension] / stats.counts[dimension] : null
-    sourceStats[source] = {
-      expectedResponses: stats.responses,
-      resolvedResponses: stats.resolvedResponses,
-      fitMean: mean('fit'),
-      faithfulnessMean: mean('faithfulness'),
-      connectionMean: mean('connection'),
-      actionabilityMean: mean('actionability'),
-      resolvedCells: stats.resolvedCells,
-      expectedCells: stats.responses * DIMENSIONS.length,
-      coverage: stats.responses === 0 ? null : stats.resolvedCells / (stats.responses * DIMENSIONS.length),
-    }
-  }
-
-  const errorsBySource: Record<BlindSource, number | null> = {
-    ai: severeAccumulator.ai.missing === 0 && severeAccumulator.ai.unresolved === 0 && sourceAccumulator.ai.responses > 0 ? severeAccumulator.ai.sum : null,
-    rule: severeAccumulator.rule.missing === 0 && severeAccumulator.rule.unresolved === 0 && sourceAccumulator.rule.responses > 0 ? severeAccumulator.rule.sum : null,
-  }
-  const severeComplete = missingSevereResponses === 0 && unresolvedSevereResponses === 0 && (errorsBySource.ai !== null || errorsBySource.rule !== null)
-  const total = errorsBySource.ai !== null && errorsBySource.rule !== null ? errorsBySource.ai + errorsBySource.rule : null
+  const mean = (dimension: Dimension): number | null =>
+    stats.counts[dimension] > 0 ? stats.sums[dimension] / stats.counts[dimension] : null
+  const total =
+    severeAccumulator.missing === 0 && severeAccumulator.unresolved === 0 && stats.responses > 0
+      ? severeAccumulator.sum
+      : null
+  const severeComplete = total !== null
 
   // 配对题按“两组答案都正确归位”计正确；漏答计入分母，不能提高正确率。
   const pairingByRater: Record<ReviewerSlot, { expected: number; answered: number; correct: number; accuracy: number | null }> = {
@@ -951,12 +906,18 @@ export function aggregateBlindReview(
     reviewId: secret.reviewId,
     complete,
     scores: {
-      sources: sourceStats,
+      fitMean: mean('fit'),
+      faithfulnessMean: mean('faithfulness'),
+      connectionMean: mean('connection'),
+      actionabilityMean: mean('actionability'),
+      expectedResponses: stats.responses,
+      resolvedResponses: stats.resolvedResponses,
+      resolvedCells,
+      coverage: stats.responses === 0 ? null : resolvedCells / (stats.responses * DIMENSIONS.length),
       expectedCells,
       ratedByBothCells,
       missingRaterCells,
       unresolvedDisagreementCells,
-      resolvedCells,
       unresolvedDisagreements,
       allDisagreements,
     },
@@ -964,7 +925,6 @@ export function aggregateBlindReview(
       complete: severeComplete,
       missingResponses: missingSevereResponses,
       unresolvedResponses: unresolvedSevereResponses,
-      errorsBySource,
       total,
     },
     pairing,
@@ -974,7 +934,7 @@ export function aggregateBlindReview(
 
 /**
  * 生成第三人复核表：只列出两位评审分数或严重错误判定存在分歧的匿名回答，
- * 并保留隐藏来源时的两份回答文本。rows 为空白模板，等待真实第三人填写。
+ * 并保留匿名回答文本。rows 为空白模板，等待真实第三人填写。
  */
 export function buildAdjudicationForm(
   secret: BlindSecret,
@@ -1037,9 +997,7 @@ export interface BlindQualityEvidence {
   readonly severeErrors: number | null
   readonly pairCoverage: number | null
   readonly aiFitMean: number | null
-  readonly ruleFitMean: number | null
   readonly aiFaithfulnessMean: number | null
-  readonly ruleFaithfulnessMean: number | null
 }
 
 /**
@@ -1048,16 +1006,13 @@ export interface BlindQualityEvidence {
  */
 export function blindQualityEvidence(aggregation: BlindAggregation): BlindQualityEvidence {
   const usable = aggregation.ok && aggregation.complete
-  const ai = aggregation.scores.sources.ai
-  const rule = aggregation.scores.sources.rule
+  const ai = aggregation.scores
   return {
     complete: usable,
-    severeErrors: usable ? aggregation.severe.errorsBySource.ai : null,
+    severeErrors: usable ? aggregation.severe.total : null,
     pairCoverage: usable ? aggregation.pairing.accuracy : null,
     aiFitMean: usable ? ai.fitMean : null,
-    ruleFitMean: usable ? rule.fitMean : null,
     aiFaithfulnessMean: usable ? ai.faithfulnessMean : null,
-    ruleFaithfulnessMean: usable ? rule.faithfulnessMean : null,
   }
 }
 

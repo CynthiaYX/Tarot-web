@@ -10,9 +10,10 @@ import {
   type SyncStoragePort,
 } from '@/adapters/storage/active-session'
 import { buildEnhancementRequest } from './enhancement-request'
+import { READING_PROMPT_VERSION } from '@/shared/tarot/enhancement-contract'
 
-export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v1' as const
-export const AI_READING_CACHE_VERSION = 1 as const
+export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v3' as const
+export const AI_READING_CACHE_VERSION = 3 as const
 
 // 不持久化任意上游错误字符串、错误详情或请求正文。
 const FAILURE_CODES = [
@@ -72,7 +73,7 @@ function stableSerialize(value: unknown): string {
   return JSON.stringify(value)
 }
 
-/** 仅用 53 位非加密指纹识别基准，不在缓存中重复存储问题与整份规则解读。 */
+/** 仅用 53 位非加密指纹识别请求事实，不在缓存中重复存储问题原文。 */
 function fingerprint(text: string): string {
   let left = 0xdeadbeef
   let right = 0x41c6ce57
@@ -94,10 +95,10 @@ function fingerprint(text: string): string {
 
 function basisFor(session: ReadingSession): string | null {
   const built = buildEnhancementRequest(session)
-  if (!built.ok || !session.result) return null
-  return `basis-v1-${fingerprint(stableSerialize({
+  if (!built.ok) return null
+  return `facts-v3-${fingerprint(stableSerialize({
     request: built.request,
-    baseline: session.result,
+    promptVersion: READING_PROMPT_VERSION,
   }))}`
 }
 
@@ -145,7 +146,7 @@ function validateValue(
       schemaVersion: TAROT_SCHEMA_VERSION,
       contentVersion: built.request.contentVersion,
       engineVersion: built.request.engineVersion,
-      expectedSource: 'hybrid',
+      expectedSource: 'ai',
       facts: built.request.cards,
     })
     return { status: 'ready', result }

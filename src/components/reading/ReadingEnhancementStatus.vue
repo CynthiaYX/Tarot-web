@@ -8,7 +8,6 @@ defineEmits<{ start: []; retry: [] }>()
 const props = withDefaults(defineProps<{
   readonly state: EnhancementState
   readonly configured: boolean
-  readonly verifying?: boolean
   readonly failureMessage?: string | null
 }>(), { failureMessage: null })
 
@@ -30,8 +29,8 @@ const mode = computed(() => {
       class="ai-status__spinner"
       aria-hidden="true"
     />
-    <p class="ai-status__title">{{ verifying ? COPY.ai.verifying : COPY.ai.loading }}</p>
-    <p class="ai-status__copy">{{ verifying ? COPY.ai.verificationHint : COPY.ai.loadingHint }}</p>
+    <p class="ai-status__title">{{ COPY.ai.loading }}</p>
+    <p class="ai-status__copy">{{ COPY.ai.loadingHint }}</p>
   </div>
 
   <aside

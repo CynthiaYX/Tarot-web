@@ -10,7 +10,7 @@ import type {
 
 export const CHAT_TEMPERATURE = 0.3
 export const CHAT_STREAM = false
-export const CHAT_JSON_SCHEMA_NAME = 'tarot_reading_zh_v1'
+export const CHAT_JSON_SCHEMA_NAME = 'tarot_reading_zh_v2'
 
 export interface ChatCompletionsOptions {
   readonly endpoint: string

@@ -67,7 +67,7 @@ describe('QuestionView', () => {
     expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('开始探索')
   })
 
-  it.each(['idle', 'empty', 'restored', 'interpretation-pending'] as const)(
+  it.each(['idle', 'empty', 'restored'] as const)(
     'hides informational recovery messages in the %s state',
     async (recoveryStatus) => {
       const recoveryMessage = '活动牌局等待本地规则引擎重新生成解读。'
@@ -154,16 +154,30 @@ describe('QuestionView', () => {
     },
   )
 
-  it('discloses the provider before submission and records explicit consent only for this session', async () => {
+  it('shows two summary sentences; AI is off by default and enabled for this session only after explicit opt-in', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
 
     const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
+    const summaries = notice.findAll('.ai-notice__copy')
+    expect(summaries.map((summary) => summary.text())).toEqual([
+      `${COPY.ai.aiNoticeIntro}${AI_TEST_CONFIG.providerName}。`,
+      COPY.ai.aiNoticePrivacy,
+    ])
+    const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
+    expect(details.element.open).toBe(false)
+    expect(details.get('summary').text()).toBe(COPY.ai.privacyDetailsLabel)
+    expect(notice.get('.ai-notice__consent').text()).toBe(COPY.ai.consentLabel)
     expect(notice.text()).toContain(AI_TEST_CONFIG.providerName)
     expect(notice.text()).toContain(AI_TEST_CONFIG.providerRetention)
     expect(notice.text()).toContain(COPY.ai.sendingFacts)
     expect(notice.text()).toContain(COPY.ai.aiStorageNote)
-    expect(notice.find('a').exists()).toBe(false)
+    expect(details.text()).toContain(COPY.ai.turnstilePrivacyNote)
+    expect(details.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      'https://www.cloudflare.com/turnstile-privacy-policy/',
+    ])
+    expect(details.findAll('a').every((link) => link.attributes('target') === '_blank')).toBe(true)
+    expect(details.findAll('a').every((link) => link.attributes('rel') === 'noopener noreferrer')).toBe(true)
     expect(wrapper.text().indexOf(notice.text())).toBeLessThan(
       wrapper.text().indexOf('开始探索'),
     )
@@ -171,45 +185,94 @@ describe('QuestionView', () => {
     const consent = notice.get<HTMLInputElement>('[data-testid="ai-consent"]')
     expect(consent.element.checked).toBe(false)
     await consent.setValue(true)
+    expect(consent.element.checked).toBe(true)
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(readingStore.commitSession).toHaveBeenCalledWith(
-      expect.objectContaining({ aiDisclosureVersion: 2 }),
+      expect.objectContaining({ aiDisclosureVersion: 3 }),
     )
     expect(consent.element.checked).toBe(false)
   })
 
-  it.each([false, true])('allows a local reading without consent (revoked: %s)', async (revoked) => {
-    const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
-    const consent = wrapper.get('[data-testid="ai-consent"]')
-    if (revoked) {
-      await consent.setValue(true)
-      await consent.setValue(false)
-    }
+  it('submits a local-only session without AI authorization when the box is left unchecked', async () => {
+    const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const readingStore = useReadingStore(pinia)
+    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(false)
+
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    const committed = vi.mocked(useReadingStore(pinia).commitSession).mock.calls[0]?.[0]
+
+    const committed = vi.mocked(readingStore.commitSession).mock.calls[0]?.[0]
+    expect(committed).toBeDefined()
+    expect('aiDisclosureVersion' in (committed as ReadingSession)).toBe(false)
+  })
+
+  it('keeps a manual cancellation through edits and validation and records a local-only reading', async () => {
+    const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const readingStore = useReadingStore(pinia)
+    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(false)
+    await consent.setValue(true)
+    expect(consent.element.checked).toBe(true)
+    await consent.setValue(false)
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('请先写下一个想探索的问题。')
+    expect(consent.element.checked).toBe(false)
+
+    await enterQuestion(wrapper)
+    await wrapper.get('[data-testid="question-category-career"]').trigger('click')
+    expect(consent.element.checked).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const committed = vi.mocked(readingStore.commitSession).mock.calls[0]?.[0]
     expect(committed).toBeDefined()
     expect(committed).not.toHaveProperty('aiDisclosureVersion')
     expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
   })
 
-  it('links the DeepSeek policy and clears consent when the provider changes', async () => {
-    const { wrapper } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
-    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    await consent.setValue(true)
-    await wrapper.setProps({ aiConfig: { ...AI_TEST_CONFIG, providerName: 'DeepSeek API' } })
-    expect(consent.element.checked).toBe(false)
+  it('keeps the full provider disclosure in collapsed privacy details and clears consent when it changes', async () => {
+    const fullProviderName = 'DeepSeek 开放平台（杭州深度求索人工智能基础技术研究有限公司）'
+    const { wrapper } = await mountPage({}, {
+      aiConfig: { ...AI_TEST_CONFIG, providerName: fullProviderName },
+    })
     const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
-    expect(notice.text()).toContain('请勿发送敏感信息或未成年人信息')
-    expect(notice.get('a').attributes()).toMatchObject({
+    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
+
+    expect(consent.element.checked).toBe(false)
+    await consent.setValue(true)
+    expect(consent.element.checked).toBe(true)
+    expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
+      `${COPY.ai.aiNoticeIntro}DeepSeek。`,
+      COPY.ai.aiNoticePrivacy,
+    ])
+    expect(details.element.open).toBe(false)
+    expect(details.get('[data-testid="ai-provider-name"]').text()).toBe(fullProviderName)
+    expect(details.get('[data-testid="ai-provider-retention"]').text()).toBe(
+      AI_TEST_CONFIG.providerRetention,
+    )
+
+    await details.get('summary').trigger('click')
+    expect(details.element.open).toBe(true)
+    expect(details.get('a').attributes()).toMatchObject({
       href: 'https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html',
       target: '_blank',
       rel: 'noopener noreferrer',
     })
+
+    await wrapper.setProps({ aiConfig: { ...AI_TEST_CONFIG, providerName: 'DeepSeek API' } })
+    expect(consent.element.checked).toBe(false)
+    expect(notice.text()).toContain('请勿填写敏感信息或未成年人信息')
+    expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
+      `${COPY.ai.aiNoticeIntro}DeepSeek。`,
+      COPY.ai.aiNoticePrivacy,
+    ])
   })
 
   it('shows no AI disclosure and records no AI marker when the feature is disabled', async () => {
@@ -229,11 +292,11 @@ describe('QuestionView', () => {
   it('shows the version-outdated recovery notice before the submit button', async () => {
     const { wrapper } = await mountPage({
       recoveryStatus: 'version-outdated',
-      recoveryMessage: '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+      recoveryMessage: '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
     })
 
     expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain(
-      '解读内容或规则已更新，旧版牌局不能沿用，已清除，请重新开始。',
+      '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
     )
     expect(wrapper.text().indexOf('解读内容或规则已更新')).toBeLessThan(
       wrapper.text().indexOf('开始探索'),

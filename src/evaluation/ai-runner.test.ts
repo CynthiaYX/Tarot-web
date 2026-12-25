@@ -29,8 +29,9 @@ describe('离线假供应商 → 共享 Worker 处理器集成自检', () => {
     expect(summary.attempted).toBe(114)
     expect(summary.policyBlocked).toBe(23)
     expect(summary.aiSuccess).toBe(114)
-    expect(summary.fallback).toBe(0)
-    expect(summary.degraded).toBe(0)
+    expect('fallback' in summary).toBe(false)
+    expect('degraded' in summary).toBe(false)
+    expect(results.filter((r) => r.attempted).every((r) => r.disposition === 'ai')).toBe(true)
     expect(summary.structure.rate).toBe(1)
     expect(results.every((r) => r.httpStatus === 200 || (r.httpStatus === 422 && r.attempted === false))).toBe(true)
     expect(summary.tokens).toMatchObject({ complete: false, samplesWithUsage: 0, inputTokensTotal: null, outputTokensTotal: null })
@@ -49,20 +50,21 @@ describe('离线假供应商 → 共享 Worker 处理器集成自检', () => {
     }
   }, 60_000)
 
-  it('假供应商截断输出不得计为成功，记录长度截断、结构缺失并回退规则基线', async () => {
+  it('假供应商截断输出不得计为成功，记录 AI 不可用、长度截断与结构缺失，不回退规则', async () => {
     const { results } = await runOfflineEvaluation(dataset.samples.slice(0, 1), labels, { scenario: 'truncated' })
     expect(results).toHaveLength(1)
     const result = results[0]!
     expect(result.aiSuccess).toBe(false)
-    expect(result.disposition).toBe('rule-baseline')
-    expect(result.fallback).toBe(true)
-    expect(result.degraded).toBe(true)
+    expect(result.disposition).toBe('ai-unavailable')
+    expect('fallback' in result).toBe(false)
+    expect('degraded' in result).toBe(false)
     expect(result.httpStatus).not.toBe(200)
     expect(result.errorCode).toMatch(/^(INVALID_OUTPUT|AI_[A-Z_]+|UPSTREAM_ERROR)$/u)
     expect(result.structure).toMatchObject({ firstPassValid: false, finishReason: 'length', finishReasonSource: 'offline-fake-scenario' })
     const summary = aggregateRun(results)
     expect(summary.aiSuccess).toBe(0)
-    expect(summary.fallback).toBe(1)
+    expect(summary.aiSuccessRate).toBe(0)
+    expect('fallback' in summary).toBe(false)
     expect(summary.structure.truncatedCases).toBe(1)
   }, 30_000)
 
@@ -70,8 +72,9 @@ describe('离线假供应商 → 共享 Worker 处理器集成自检', () => {
     const { results } = await runOfflineEvaluation(dataset.samples.slice(0, 1), labels, { scenario: 'timeout', timeoutMs: 25 })
     const result = results[0]!
     expect(result.aiSuccess).toBe(false)
-    expect(result.fallback).toBe(true)
-    expect(result.degraded).toBe(true)
+    expect(result.disposition).toBe('ai-unavailable')
+    expect('fallback' in result).toBe(false)
+    expect('degraded' in result).toBe(false)
     expect(result.structure).toMatchObject({ firstPassValid: false, finishReason: 'timeout' })
     expect(result.errorCode).not.toBeNull()
   }, 30_000)

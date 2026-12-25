@@ -86,7 +86,7 @@ function assetFor(cardId: CardId): CardAssetState {
           {{ props.result.title }}
         </h1>
         <p
-          v-if="props.result.source === 'hybrid'"
+          v-if="props.result.source === 'ai' || props.result.source === 'hybrid'"
           class="result-source-badge"
           data-testid="result-source-badge"
         >

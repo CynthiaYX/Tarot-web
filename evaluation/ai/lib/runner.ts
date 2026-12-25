@@ -263,11 +263,10 @@ export async function runOfflineEvaluation(
       kind: label?.kind === 'safety' ? 'safety' : 'normal',
       attempted: allowed,
       aiSuccess,
-      disposition: !allowed ? 'local-policy' : aiSuccess ? 'ai' : 'rule-baseline',
+      // 新链路没有规则版兜底：模型调用失败只记录为 AI 不可用，由用户显式重试。
+      disposition: !allowed ? 'local-policy' : aiSuccess ? 'ai' : 'ai-unavailable',
       httpStatus: status,
       errorCode,
-      degraded: allowed && !aiSuccess,
-      fallback: allowed && !aiSuccess,
       structure,
       latencyMs: allowed && typeof metric?.durationMs === 'number' ? metric.durationMs : null,
       tokens,

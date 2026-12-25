@@ -168,7 +168,7 @@ describe('HomeView', () => {
     expect(oracle.classes()).not.toContain('is-highlighted')
   })
 
-  it.each([{}, { aiDisclosureVersion: 1 }])('未授权的已完成牌局 %j 仅提示规则版', async (marker) => {
+  it.each([{}, { aiDisclosureVersion: 1 }, { aiDisclosureVersion: 2 }])('未授权或旧版授权的已完成牌局 %j 仅提示固定牌义', async (marker) => {
     const { wrapper } = await mountWebComponent(HomeView, {
       initialRoute: '/',
       props: { aiConfig: AI_TEST_CONFIG },
@@ -184,12 +184,12 @@ describe('HomeView', () => {
     expect(wrapper.get('[data-testid="ai-legacy-note"]').text()).toBe(
       COPY.ai.legacyDisclosureNote,
     )
-    expect(wrapper.text()).not.toContain(COPY.ai.aiNoticeTitle)
+    expect(wrapper.text()).not.toContain(COPY.ai.consentLabel)
     expect(wrapper.find('[data-testid="ai-consent"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(AI_TEST_CONFIG.providerName)
   })
 
-  it('已主动授权的牌局不在首页显示未授权提示', async () => {
+  it('已主动授权 v3 的牌局不在首页显示未授权提示', async () => {
     const { wrapper } = await mountWebComponent(HomeView, {
       initialRoute: '/',
       props: { aiConfig: AI_TEST_CONFIG },
@@ -197,7 +197,7 @@ describe('HomeView', () => {
         reading: {
           session: {
             ...session('completed', {} as ReadingSession['result']),
-            aiDisclosureVersion: 2,
+            aiDisclosureVersion: 3,
           },
           recoveryStatus: 'restored',
           recoveryMessage: null,

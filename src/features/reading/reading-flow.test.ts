@@ -4,7 +4,6 @@ import {
   SeededRandomSource,
   TAROT_ENGINE_VERSION,
   validateReadingSessionSnapshot,
-  type ReadingResult,
   type ReadingSession,
 } from '@/domain/tarot'
 import {
@@ -34,25 +33,6 @@ function createSession(): ReadingSession {
   })
 }
 
-function resultFixture(): ReadingResult {
-  return {
-    source: 'rules',
-    title: '一次可观察的探索',
-    summary: '结果来自固定牌局事实。',
-    cards: [],
-    synthesis: '现状与建议可以放在同一条观察线上。',
-    actions: ['可以考虑记录一个具体观察。'],
-    cautions: [],
-    reflectionQuestions: ['我现在能观察到哪些事实？'],
-    disclaimer: '仅用于自我探索，不构成确定性预测或专业意见。',
-    versionMetadata: {
-      schemaVersion: TAROT_SCHEMA_VERSION,
-      contentVersion: TAROT_CONTENT_VERSION,
-      engineVersion: TAROT_ENGINE_VERSION,
-    },
-  }
-}
-
 function createFlow(overrides: Partial<ReadingFlowDependencies> = {}): {
   flow: ReadingFlow
   commits: ReadingSession[]
@@ -70,7 +50,6 @@ function createFlow(overrides: Partial<ReadingFlowDependencies> = {}): {
     prepareRandom: async (minimum) => {
       prepared.push(minimum)
     },
-    interpret: () => resultFixture(),
     ...overrides,
   }
   return { flow: new ReadingFlow(dependencies), commits, prepared }
@@ -268,7 +247,7 @@ describe('ReadingFlow', () => {
     expect(flow.getSnapshot()).toEqual(before)
   })
 
-  it('reveals in spread order, saves interpreting, and completes with one result', async () => {
+  it('按牌阵顺序翻牌，第三张翻牌直接 completed 且 result 为 null', async () => {
     const completed: string[] = []
     const { flow, commits } = createFlow({
       onCompleted: () => completed.push('done'),
@@ -292,17 +271,30 @@ describe('ReadingFlow', () => {
       positionId: 'advice',
     })
 
-    expect(commits.at(-2)?.phase).toBe('interpreting')
     expect(commits.at(-1)?.phase).toBe('completed')
-    expect(flow.getSnapshot().session.result).toEqual(resultFixture())
+    expect(flow.getSnapshot().session.phase).toBe('completed')
+    expect(flow.getSnapshot().session.revealedPositionIds).toEqual([
+      'situation',
+      'obstacle',
+      'advice',
+    ])
+    expect(flow.getSnapshot().session.result).toBeNull()
+    expect(commits.some((session) => session.phase === 'interpreting')).toBe(false)
     expect(completed).toEqual(['done'])
+    expect(commits.at(-1)?.result).toBeNull()
   })
 
-  it('keeps interpreting when the local interpreter fails', async () => {
-    const { flow } = createFlow({
-      interpret: () => {
-        throw new Error('interpreter failed')
+  it('完成态提交失败时保留 revealing 与结果 null，重试同一翻牌事件即可完成', async () => {
+    const completed: string[] = []
+    let shouldFail = true
+    const { flow, commits } = createFlow({
+      commitSession: (session) => {
+        if (shouldFail && session.phase === 'completed') {
+          throw new Error('storage unavailable')
+        }
+        commits.push(session)
       },
+      onCompleted: () => completed.push('done'),
     })
     await moveToSelecting(flow)
     await completePlaced(flow)
@@ -312,15 +304,29 @@ describe('ReadingFlow', () => {
     await send(flow, { type: 'CARD_REVEAL_FINISHED', positionId: 'obstacle' })
     await expect(
       send(flow, { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' }),
-    ).rejects.toMatchObject({ code: 'INTERPRETATION_FAILED' })
+    ).rejects.toThrow('storage unavailable')
 
-    expect(flow.getSnapshot().session.phase).toBe('interpreting')
+    expect(flow.getSnapshot().session.phase).toBe('revealing')
+    expect(flow.getSnapshot().session.result).toBeNull()
+    expect(flow.getSnapshot().session.revealedPositionIds).toEqual([
+      'situation',
+      'obstacle',
+    ])
+    expect(commits.at(-1)?.phase).toBe('revealing')
+    expect(completed).toEqual([])
+    expect(flow.getSnapshot().errorMessage).toContain('storage unavailable')
+
+    shouldFail = false
+    await send(flow, { type: 'CARD_REVEAL_FINISHED', positionId: 'advice' })
+    expect(flow.getSnapshot().session.phase).toBe('completed')
     expect(flow.getSnapshot().session.result).toBeNull()
     expect(flow.getSnapshot().session.revealedPositionIds).toEqual([
       'situation',
       'obstacle',
       'advice',
     ])
+    expect(commits.at(-1)?.phase).toBe('completed')
+    expect(completed).toEqual(['done'])
   })
 
   it('retains stable state and pending card when any placement checkpoint fails', async () => {

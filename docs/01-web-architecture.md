@@ -1,22 +1,22 @@
 # 塔罗自我探索 · 网页版架构与技术栈定版
 
+> **现行架构口径（2026-12-25）**：本文是首版纯前端 SPA 的架构决策记录，仍适用于目录、依赖方向、资源、存储、可访问性与构建约束。**解牌相关部分已改变**：模型基于问题、三牌事实与固定牌义语义元数据自主综合；没有本地规则解牌、规则补丁、`hybrid` 结果或自动回退。仅提问页显式勾选版本 3 且服务启用时，进入结果页自动请求同源 Worker；成功完整 AI 回答只作为 AI 结果展示，并可用含请求事实与提示词版本指纹的 `tarot.ai-reading-cache.v3` 恢复。未授权/关闭/失败时只保留牌面与固定牌义资料，技术失败仅固定不可用与手动重试，安全阻断仅固定引导。下文涉及规则提供方、规则优先、增强补丁或“未部署”的陈述均属首版历史，以 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md)、[`worker/README.md`](../worker/README.md) 和当前源码为准。
+
 ## 0. 元信息与阅读方式
 
 | 项 | 值 |
 | --- | --- |
 | 文档性质 | **定版（decision record）**，不是候选清单。文中每个版本号、每个目录、每个配置项都是已经做出的决定。 |
 | 上游输入 | `docs/00-tarot-business-flow.md`（行为契约）、`docs/00-web-migration-plan.md`（迁移计划）、参考实现 `D:\private\Tarot` 分支 `develop` 基线 `5221a29` |
-| 下游文档 | `docs/02-cloudflare-deployment.md`（部署定版） |
-| 适用范围 | 首版浏览器 SPA：首页 → 问题确认 → 洗牌 → 切牌 → 铺牌抽三张 → 落位翻牌 → 本地规则解牌 → 结果页 |
+| 下游文档 | `docs/02-cloudflare-deployment.md`（首版静态部署定版，现行云部署见根 README） |
+| 适用范围 | 首版浏览器 SPA：首页 → 问题确认 → 洗牌 → 切牌 → 铺牌抽三张 → 落位翻牌 → 结果页（首版形态）；现行模型自主解读见顶部现行架构说明 |
 | 最后实测时间 | 2026-12-12（版本号均来自 npm registry 实时查询，非记忆值） |
 
-**冲突时的优先级**：`00-tarot-business-flow.md`（行为契约）> 本文 > `00-web-migration-plan.md` 的技术细节。
+**冲突时的优先级**：首版设计以 `00-tarot-business-flow.md`（行为契约）> 本文 > `00-web-migration-plan.md` 的技术细节；**现行解牌链路以 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md)、[`worker/README.md`](../worker/README.md)、当前源码及实际配置为准**，历史冲突不再要求保留首版行为。
 
 理由：业务文档是唯一的事实源，标「原文」的文案与判定顺序不可改；本文定义「怎么搭」，与迁移计划冲突时以本文为准（迁移计划写于版本定版之前，其 `00` §3.1 / §3.12 的版本号将被本文替换）。
 
-**本文不定义**：业务流程、阶段状态机、文案、牌义内容、安全判定规则。这些全部在行为契约里，本文只引用章节号。
-
-> **现行实现补充（2026-12-18）**：下文 §§1–13 保留首版 SPA 迁移的决策记录；其中「无后端/无服务端逻辑/纯静态部署」只描述首版形态。步骤 04–07 已增加**可选的 AI 增强解读**：默认隐藏入口且关闭服务端开关；规则牌局仍全在浏览器本地运行和保存，增强正文只驻留 ResultView 内存状态。用户确认后才同源 `POST /api/v1/interpretations` 到 `worker/index.ts`，由 Worker 校验、限流、预算声明守卫和调用供应商，再把严格校验通过的补丁合并为临时 `hybrid` 视图，不写回规则快照。架构、错误边界、配置与验证入口见 [`worker/README.md`](../worker/README.md) 和 [本地发布预检](./04-ai-release-readiness.md)；没有账号体系，不按用户灰度，未部署 AI 工作树、未调用真实模型。
+**本文不定义**：解牌方案、模型提示词、接口契约、配置值或验收门槛。这些以现行方案、Worker 说明与源码为准。
 
 ---
 
@@ -37,9 +37,9 @@
 | 四页：首页 / 问题确认 / 占卜页 / 结果页 | 登录、账号、用户体系 |
 | 单一三牌阵（现状 · 阻碍 · 建议） | 多牌阵、自定义牌阵 |
 | 单一活动牌局 + 本地持久化与恢复 | 历史牌局列表、云端同步 |
-| 本地规则解牌（`RuleInterpretationProvider`） | AI 解牌、混合解读 |
+| 首版本地规则解牌（`RuleInterpretationProvider`，已退役，不是现行能力） | 首版不含 AI 解牌、混合解读；现行模型自主综合见顶部说明 |
 | 全响应式（移动 / 平板 / 桌面） | 支付、订阅、埋点、A/B |
-| 首版：纯静态部署（无后端） | 首版不含服务端接口、数据库、`cloudfunctions/`、`packages/contracts/`；AI 增强例外见上方现行补充 |
+| 首版：纯静态部署（无后端） | 首版不含服务端接口、数据库、`cloudfunctions/`；现行静态资产 + `/api` Worker 例外见顶部说明 |
 
 依据：行为契约 §13.1「本期不做」。
 
@@ -139,7 +139,7 @@ engines.node: "^22.19.0 || ^24.0.0 || >=26.0.0"
 | --- | --- | --- | --- |
 | 领域层 | `src/domain/tarot` | 类型、状态机事实校验、随机算法、结果契约、错误码 | 仅自身 |
 | 内容层 | `src/content/tarot` | 78 张牌定义、三牌阵、原创人工通用/主题牌义、受控线索目录、解读固定引导文案、元数据、资源清单 | 领域层 |
-| 功能层 | `src/features/reading` | 流程编排、路由判定（纯函数）、安全评估、规则解牌、断点窗口 | 领域层、内容层 |
+| 功能层 | `src/features/reading` | 流程编排、路由判定（纯函数）、安全评估、AI 请求/缓存状态、断点窗口 | 领域层、内容层 |
 | 状态层 | `src/stores` | Pinia store：活动牌局、恢复状态、资源可用性；依赖注入装配 | 领域层、功能层、适配器（注入） |
 | 适配层 | `src/adapters` | 平台能力的实现：随机、存储、资源加载 | 领域层（仅端口类型） |
 | 视图层 | `src/views`、`src/components` | DOM 渲染、动效、交互 | 功能层、状态层、领域层类型 |
@@ -430,20 +430,12 @@ img.onerror / decode() reject
 
 ### 6.4 解牌引擎
 
-```ts
-export interface ReadingEngine {
-  interpret(input: ReadingEngineInput): ReadingResult
-}
-export interface ReadingEngineInput {
-  readonly question: QuestionContext
-  readonly spread: SpreadDefinition
-  readonly drawnCards: readonly DrawnCard[]
-}
-```
+**现行架构（2026-12-25）已没有本地 `ReadingEngine`、规则提供方或规则解牌回退。** `reading-flow` 只负责牌局阶段与牌事实，翻出第三张后把牌局标为完成并由结果视图触发可选 AI 流程；共享校验负责请求事实与输出契约，固定牌义只提供问题相关的语义元数据。
 
-首版只有本地实现 `RuleInterpretationProvider`（`rule-interpretation.ts`）。步骤 05–07 现已通过结果页增强状态机、`EnhancementClient` 同源适配器与可选 Worker 实现行为契约 §13.3；增强是规则结果之后的独立补丁，不替换规则提供方或引擎版本。引擎仍为 `tarot-engine-v2`，读取人工牌义并按显式共享的 `threads` 生成综合对照；旧模板、关键词扩写、等级插句、冲突轴线与运行时措辞替换均已删除。详细规则以业务文档 §7 为准，AI 边界见 §2.1 更新与 [步骤 7–9 记录](./04-ai-release-readiness.md)。
-
-解牌必须是确定性的：同一 `(question, spread, drawnCards)` 必须产出逐字相同的结果，便于测试断言与「刷新后重新解牌」的一致性。
+- **AI 请求层：** 结果视图通过同源客户端提交规范化请求。只有服务启用且本局 `aiDisclosureVersion === 3` 才在进入结果页时自动发送；`pending`、`ready`、`unavailable` 与 `blocked` 是互斥状态，不能把失败投影成另一份本地答案。
+- **成功：** 只展示通过共享响应校验的完整 AI 正文（`source: 'ai'`），没有基础/增强切换、规则补丁合并或 `hybrid` 视图。AI 不是确定性的本地计算，不能用逐字相同的输出做断言；测试校验契约、缓存键与状态，评测检验质量与稳定性。
+- **失败：** 技术错误只显示固定不可用与手动重试，不自动重发、不降级到规则版；安全阻断只显示固定引导。
+- **恢复：** 成功状态可按 `tarot.ai-reading-cache.v3` 恢复，指纹包含规范化请求事实与提示词版本；在途/失败终态刷新等待手动重试，旧规则快照不生成规则解读。架构边界详见 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 与 [验收说明](./04-ai-release-readiness.md)。
 
 ---
 
@@ -498,17 +490,17 @@ index.html
 
 `placed` 是瞬时阶段：N=1 或 2 时立刻回到 `selecting`，N=3 时进入 `revealing`。**但 `placed` 必须保留稳定快照**，否则「落位动画中途刷新」无法校验。
 
-### 7.4 翻牌 → 解牌 → 结果
+### 7.4 翻牌 → 结果页 → 可选 AI 解读
 
 ```
 revealing：按 revealOrder 逐张翻（每张 620ms），revealedPositionIds 递增
-  → 三张翻完 → phase = 'interpreting' → save()
-  → ruleInterpretation.interpret({question, spread, drawnCards})
-  → phase = 'completed' + result → save()
+  → 三张翻完 → phase = 'completed' → save()
   → router.replace('/result')
+  → 仅当 AI 启用且本局版本 3：自动 POST /api/v1/interpretations（loading → ready / unavailable / blocked）
+  → 未授权/旧版本/关闭：零请求，只展示牌面与固定牌义资料
 ```
 
-`interpreting` 阶段若浏览器崩溃/刷新：恢复时检测到 `phase === 'interpreting'` 且 `result === null`，`recoverReadingSession` 会自动重跑解牌（`interpretationPending: false`）；若 `interpret` 抛错，返回 `{ session, changed: false, interpretationPending: true }`，Store 的 `recoveryStatus` 置 `'interpretation-pending'`，UI 提示「活动牌局等待本地规则引擎重新生成解读。」
+完成翻牌不调用本地规则引擎。若浏览器在 AI 在途时崩溃/刷新，前端从独立缓存恢复中断/不可用状态，等待用户手动重试，不自动重发也不生成规则结果；迟到响应在离页、清局或状态失效后丢弃。已知安全阻断只恢复固定安全引导。成功仅在本局仍版本 3 且服务启用时按 cache v3 展示；关闭或未授权不能绕过当前有效状态。
 
 ### 7.5 快照写入时机总表
 
@@ -668,7 +660,7 @@ router.beforeEach((to) => {
 | 场景 | 文案 |
 | --- | --- |
 | 快照损坏 | 「上次活动牌局快照已损坏，已安全清除，请重新开始。」 |
-| 解牌待重跑 | 「活动牌局等待本地规则引擎重新生成解读。」 |
+| AI 解读暂不可用 | 固定 AI 不可用文案与手动重试入口；具体逐字文案以现行常量和测试为准，不再提示本地规则引擎重跑 |
 | 存储不可用 | 「本地存储暂时不可用，请稍后重试。」 |
 | 替换未授权 | 「替换活动牌局需要明确确认」 |
 | 牌面重试失败 | 「牌面重试暂时失败，但文字解读仍然可用。」 |

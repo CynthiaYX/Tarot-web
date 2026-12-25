@@ -7,7 +7,9 @@ import {
   type ReadingResult,
   type ReadingSession,
 } from '@/domain/tarot'
-import { interpretSession } from '@/features/reading/interpret-session'
+import { assembleAiReading } from '@/shared/tarot/merge-enhancement'
+import { buildEnhancementRequest } from '@/features/reading/enhancement-request'
+import { createEnhancementResponse } from '@/features/reading/enhancement-test-fixtures'
 import {
   TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_VERSION,
@@ -86,12 +88,9 @@ export function createRevealingSession(): ReadingSession {
   return apply(createPlacedSession(), { type: 'REVEAL_STARTED' })
 }
 
+/** 翻完第三张牌即 completed，解读结果不写回会话。 */
 export function createInterpretingSession(): ReadingSession {
-  let session = createRevealingSession()
-  for (const positionId of THREE_CARD_SPREAD.revealOrder) {
-    session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId })
-  }
-  return session
+  return createCompletedSession()
 }
 
 export function createPendingSelection(): {
@@ -110,15 +109,24 @@ export function createPendingSelection(): {
 }
 
 export function createCompletedSession(): ReadingSession {
-  const session = createInterpretingSession()
-  const result = interpretSession(session)
-  return apply(session, { type: 'INTERPRETATION_COMPLETED', result })
+  let session = createRevealingSession()
+  for (const positionId of THREE_CARD_SPREAD.revealOrder) {
+    session = apply(session, { type: 'CARD_REVEAL_FINISHED', positionId })
+  }
+  return session
 }
 
+/** 只供测试展示的完整 AI 结果（纯 AI 来源，不经过规则引擎）。 */
 export function createCompletedResult(): ReadingResult {
   const session = createCompletedSession()
-  if (!session.result) throw new Error('fixture completed result was not created')
-  return session.result
+  const built = buildEnhancementRequest(session)
+  if (!built.ok) throw new Error(`fixture request invalid: ${built.code}`)
+  const assembled = assembleAiReading({
+    request: built.request,
+    response: createEnhancementResponse(built.request),
+  })
+  if (!assembled.ok) throw new Error(`fixture result invalid: ${assembled.code}`)
+  return assembled.value
 }
 
 export function createQuestionSession(): ReadingSession {

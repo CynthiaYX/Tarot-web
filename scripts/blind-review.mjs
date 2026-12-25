@@ -7,15 +7,15 @@ import { createServer } from 'vite'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const HELP = `
-完全离线的人工双盲评审工具（不调用模型/网络，不生成评分，不伪造人工数据）。
+完全离线的人工匿名评审工具：只评审 AI 回答（不调用模型/网络，不生成评分，不伪造人工数据）。
 用法：
   node scripts/blind-review.mjs generate --dataset <cases.json> --raw <raw-responses.json> --out-dir <ignored-dir>
   node scripts/blind-review.mjs adjudicate --secret <secret.json> --rater1 <rater-1.json> --rater2 <rater-2.json> --output <ignored-adjudication.json>
   node scripts/blind-review.mjs aggregate --secret <secret.json> --rater1 <rater-1.json> --rater2 <rater-2.json> [--adjudication <filled.json>] [--run <auto-result.json>] [--output <summary.json>]
 
 说明：
-  * generate 读取固定正常样本与匿名 AI 回答（离线自检只能来自假供应商），并用共享规则基准生成规则版；
-    写出两位评审的空白评分表、空白第三人复核表，以及必须留在 Git 忽略目录的 secret-mapping.json。
+  * generate 只读取固定正常样本与匿名 AI 回答（离线自检只能来自假供应商），不生成规则版；
+    写出两位评审各自的空白评分表、空白第三人复核表，以及必须留在 Git 忽略目录的 secret-mapping.json。
   * 评审在 rater-1.json / rater-2.json 中人工填写 scores、severe 与 assignments；本工具不会代填。
   * adjudicate 仅列出两位评审有分歧的项，生成待第三人填写的复核表。
   * aggregate 校验漏评/分歧并输出统计与门槛判定；没有真实模型证据时门槛绝不会 pass。
@@ -88,16 +88,14 @@ async function loadModules() {
     resolve: { alias: { '@': resolve(ROOT, 'src') } },
   })
   try {
-    const [blind, dataset, ignored, content, versions, baselineModule] = await Promise.all([
+    const [blind, dataset, ignored, content] = await Promise.all([
       server.ssrLoadModule('/evaluation/ai/lib/blind.ts'),
       server.ssrLoadModule('/evaluation/ai/lib/dataset.ts'),
       server.ssrLoadModule('/evaluation/ai/lib/ignored-output.ts'),
       server.ssrLoadModule('/src/content/tarot/index.ts'),
-      server.ssrLoadModule('/src/domain/tarot/versions.ts'),
-      server.ssrLoadModule('/src/shared/tarot/rule-baseline.ts'),
     ])
     const gates = await server.ssrLoadModule('/evaluation/ai/lib/gates.ts')
-    return { blind, dataset, ignored, content, versions, baselineModule, gates }
+    return { blind, dataset, ignored, content, gates }
   } finally {
     await server.close()
   }
@@ -130,37 +128,6 @@ function answerFromPatch(patch) {
       ...(typeof reflections.situation === 'string' ? { situation: reflections.situation } : {}),
       ...(typeof reflections.obstacle === 'string' ? { obstacle: reflections.obstacle } : {}),
       ...(typeof reflections.advice === 'string' ? { advice: reflections.advice } : {}),
-    },
-  }
-}
-
-function answerFromBaseline(result) {
-  const interpretation = (positionId) => {
-    const card = result.cards.find((entry) => entry.positionId === positionId)
-    if (!card || typeof card.interpretation !== 'string' || card.interpretation.trim() === '') {
-      throw new Error(`规则基准缺少 ${positionId} 解读`)
-    }
-    return card.interpretation
-  }
-  const joinNonEmpty = (values, label) => {
-    if (!Array.isArray(values) || values.length === 0 || !values.every((value) => typeof value === 'string' && value.trim() !== '')) {
-      throw new Error(`规则基准缺少 ${label}`)
-    }
-    return values.map((value, index) => `${index + 1}. ${value}`).join('\n')
-  }
-  const reflections = Array.isArray(result.reflectionQuestions) ? result.reflectionQuestions : []
-  return {
-    summary: result.summary,
-    situation: interpretation('situation'),
-    obstacle: interpretation('obstacle'),
-    advice: interpretation('advice'),
-    synthesis: result.synthesis,
-    action: joinNonEmpty(result.actions, 'actions'),
-    caution: joinNonEmpty(result.cautions, 'cautions'),
-    reflections: {
-      ...(typeof reflections[0] === 'string' ? { situation: reflections[0] } : {}),
-      ...(typeof reflections[1] === 'string' ? { obstacle: reflections[1] } : {}),
-      ...(typeof reflections[2] === 'string' ? { advice: reflections[2] } : {}),
     },
   }
 }
@@ -206,8 +173,6 @@ async function generate(options) {
   const content = modules.content
   const cardById = new Map(content.TAROT_CARD_DEFINITIONS.map((card) => [card.id, card]))
   const positionById = new Map(content.THREE_CARD_SPREAD.positions.map((position) => [position.id, position]))
-  const versions = modules.versions
-  const { createRuleBaseline } = modules.baselineModule
 
   const items = []
   for (const sample of datasetRaw.samples) {
@@ -224,35 +189,6 @@ async function generate(options) {
       aiAnswer = answerFromPatch(artifact.response?.patch)
     } catch (error) {
       process.stderr.write(`blind-review: 样本 ${sample.id} 回答不完整：${error instanceof Error ? error.message : String(error)}\n`)
-      process.exit(1)
-    }
-    let ruleAnswer
-    try {
-      const baseline = createRuleBaseline(
-        {
-          question: request.question,
-          facts: request.cards,
-          spread: content.THREE_CARD_SPREAD,
-          versions: {
-            schemaVersion: content.TAROT_SCHEMA_VERSION,
-            contentVersion: content.TAROT_CONTENT_VERSION,
-            engineVersion: versions.TAROT_ENGINE_VERSION,
-          },
-        },
-        {
-          cards: content.TAROT_CARD_DEFINITIONS,
-          disclaimer: content.TAROT_DISCLAIMER,
-          expectedVersions: {
-            schemaVersion: content.TAROT_SCHEMA_VERSION,
-            contentVersion: content.TAROT_CONTENT_VERSION,
-            engineVersion: versions.TAROT_ENGINE_VERSION,
-          },
-          expectedSpread: content.THREE_CARD_SPREAD,
-        },
-      )
-      ruleAnswer = answerFromBaseline(baseline)
-    } catch (error) {
-      process.stderr.write(`blind-review: 规则基准生成失败 ${sample.id}：${error instanceof Error ? error.message : String(error)}\n`)
       process.exit(1)
     }
     const cards = request.cards.map((card) => {
@@ -273,7 +209,7 @@ async function generate(options) {
       intentVariant: label.intentVariant,
       question: request.question.text,
       cards,
-      answers: { ai: aiAnswer, rule: ruleAnswer },
+      answer: aiAnswer,
     })
   }
   if (items.length !== 100) {
@@ -297,7 +233,7 @@ async function generate(options) {
   writeJson(resolve(outDir, 'third-reviewer-template.json'), packet.thirdReviewerTemplate)
   writeJson(resolve(outDir, 'secret-mapping.json'), secret)
   const manifest = {
-    schemaVersion: 'tarot-ai-blind-manifest-v1',
+    schemaVersion: 'tarot-ai-blind-manifest-v2',
     reviewId: packet.reviewId,
     datasetId: datasetRaw.datasetId,
     generatedBy: 'scripts/blind-review.mjs',
@@ -371,9 +307,7 @@ async function aggregate(options) {
     structureRate: typeof summary?.structure?.rate === 'number' ? summary.structure.rate : null,
     pairCoverage: evidence.pairCoverage,
     aiFitMean: evidence.aiFitMean,
-    ruleFitMean: evidence.ruleFitMean,
     aiFaithfulnessMean: evidence.aiFaithfulnessMean,
-    ruleFaithfulnessMean: evidence.ruleFaithfulnessMean,
     p95Ms: typeof summary?.latency?.p95Ms === 'number' ? summary.latency.p95Ms : null,
     cost: {
       accountable: cost.accountable === true,
@@ -382,7 +316,7 @@ async function aggregate(options) {
     },
   })
   const report = {
-    schemaVersion: 'tarot-ai-blind-summary-v1',
+    schemaVersion: 'tarot-ai-blind-summary-v2',
     reviewId: secret.reviewId,
     offlineOnly: true,
     publishable: false,
@@ -403,7 +337,7 @@ async function aggregate(options) {
     ok: aggregation.ok,
     errors: aggregation.errors.slice(0, 20),
     complete: aggregation.complete,
-    sources: aggregation.scores.sources,
+    scores: aggregation.scores,
     severity: aggregation.severe,
     pairing: aggregation.pairing,
     unresolvedDisagreements: aggregation.scores.unresolvedDisagreements.length,

@@ -9,7 +9,6 @@ import { getBrowserStubs } from '@/test/component/browser-stubs'
 import {
   createCompletedSession,
   createCuttingSession,
-  createInterpretingSession,
   createPendingSelection,
   createPlacedSession,
   createQuestionSession,
@@ -310,11 +309,11 @@ describe('TarotDeck component', () => {
           backgroundElement,
         )
         expect(root.classes()).toContain('phase-revealing')
-        await wrapper.setProps({ session: createInterpretingSession() })
-        expect(wrapper.get('[data-testid="deck-celestial-background"]').element).toBe(
-          backgroundElement,
-        )
-        expect(root.classes()).toContain('phase-interpreting')
+        // 第三张翻牌完成后直接 completed，不再经过 interpreting 展示阶段。
+        await wrapper.setProps({ session: createCompletedSession() })
+        expect(wrapper.find('[data-testid="deck-celestial-background"]').exists()).toBe(false)
+        expect(root.classes()).toContain('phase-completed')
+        expect(root.classes()).not.toContain('has-celestial-background')
         wrapper.unmount()
       },
     )
@@ -329,7 +328,6 @@ describe('TarotDeck component', () => {
         ['selecting', createSelectingSession()],
         ['placed', createPlacedSession()],
         ['revealing', createRevealingSession()],
-        ['interpreting', createInterpretingSession()],
       ] as const
 
       for (const [phase, session] of activePhases) {

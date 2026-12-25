@@ -128,7 +128,7 @@ describe('app router guards', () => {
     // 恢复完成后同一个地址放行 —— 这正是 `main.ts` 里
     // `bootstrapReadingStore(...)` 必须早于 `app.use(router)` 的原因。
     const store = useReadingStore(pinia)
-    store.restoreActiveSession({})
+    store.restoreActiveSession()
 
     await router.push('/reading')
 

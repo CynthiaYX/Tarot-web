@@ -10,11 +10,6 @@ import type {
   SpreadDefinition,
   SpreadPositionId,
 } from './types'
-import {
-  ReadingResultValidationError,
-  validateReadingResult,
-  type ReadingResultValidationContext,
-} from './result'
 
 export interface ReadingSessionValidationContext {
   readonly cardIds: readonly CardId[]
@@ -43,7 +38,6 @@ export class ReadingSessionValidationError extends Error {
 
 export interface ReadingSessionRecoveryOptions {
   readonly now: () => string
-  readonly interpret?: (session: ReadingSession) => ReadingResult
 }
 
 export interface ReadingSessionRecoveryResult {
@@ -359,33 +353,9 @@ function validatePhaseFacts(
   }
 
   if (phase === 'completed') {
-    if (!(hasDeck && hasCut && drawnCards.length === spread.cardCount && revealedPositionIds.length === spread.cardCount && result !== null)) {
-      invalid('invalid-facts', '已完成牌局缺少完整事实或结构化结果')
+    if (!(hasDeck && hasCut && drawnCards.length === spread.cardCount && revealedPositionIds.length === spread.cardCount && result === null)) {
+      invalid('invalid-facts', '已完成牌局的牌面事实不完整')
     }
-  }
-}
-
-function validateSessionResult(
-  value: unknown,
-  context: ReadingSessionValidationContext,
-  drawnCards: readonly DrawnCard[],
-): ReadingResult {
-  const resultContext: ReadingResultValidationContext = {
-    spread: context.spread,
-    drawnCards,
-    schemaVersion: context.schemaVersion,
-    contentVersion: context.contentVersion,
-    engineVersion: context.engineVersion,
-    disclaimer: context.disclaimer,
-  }
-
-  try {
-    return validateReadingResult(value, resultContext)
-  } catch (error) {
-    if (error instanceof ReadingResultValidationError) {
-      invalid(error.reason, error.message)
-    }
-    throw error
   }
 }
 
@@ -414,6 +384,7 @@ export function validateReadingSessionSnapshot(
   if (
     Object.prototype.hasOwnProperty.call(value, 'aiDisclosureVersion') &&
     value.aiDisclosureVersion !== 1 &&
+    value.aiDisclosureVersion !== 2 &&
     value.aiDisclosureVersion !== READING_AI_DISCLOSURE_VERSION
   ) {
     invalid('invalid-shape', '活动牌局 AI 说明版本无效')
@@ -452,10 +423,9 @@ export function validateReadingSessionSnapshot(
     value.revealedPositionIds,
     context.spread,
   )
-  const result =
-    value.result === null
-      ? null
-      : validateSessionResult(value.result, context, drawnCards)
+  if (value.result !== null) {
+    invalid('invalid-facts', '活动牌局不应保存解读正文')
+  }
 
   validatePhaseFacts(
     phase,
@@ -463,11 +433,36 @@ export function validateReadingSessionSnapshot(
     cutIndex,
     drawnCards,
     revealedPositionIds,
-    result,
+    null,
     context.spread,
   )
 
   return value as unknown as ReadingSession
+}
+
+/**
+ * 将旧版已完成/待解读快照转换为“仅保存三牌事实”的形态。
+ * 结果正文不被迁移；转换后仍须经过完整快照校验，事实有误的快照不会被保留。
+ */
+export function migrateReadingSessionSnapshot(value: unknown): {
+  readonly value: unknown
+  readonly changed: boolean
+} {
+  if (!isRecord(value)) return { value, changed: false }
+  const oldResult = value.result
+  const validResult =
+    isRecord(oldResult) &&
+    (oldResult.source === 'rules' || oldResult.source === 'hybrid' || oldResult.source === 'ai')
+  const pendingFacts = value.phase === 'interpreting' && oldResult === null
+  if (!validResult && !pendingFacts) return { value, changed: false }
+  return {
+    value: {
+      ...value,
+      result: null,
+      ...(pendingFacts ? { phase: 'completed' } : {}),
+    },
+    changed: true,
+  }
 }
 
 export function recoverReadingSession(
@@ -499,24 +494,15 @@ export function recoverReadingSession(
   }
 
   if (session.phase === 'interpreting') {
-    if (!options.interpret) {
-      return { session, changed: false, interpretationPending: true }
-    }
-
-    try {
-      const result = options.interpret(session)
-      return {
-        session: {
-          ...session,
-          phase: 'completed',
-          result,
-          updatedAt: options.now(),
-        },
-        changed: true,
-        interpretationPending: false,
-      }
-    } catch {
-      return { session, changed: false, interpretationPending: true }
+    return {
+      session: {
+        ...session,
+        phase: 'completed',
+        result: null,
+        updatedAt: options.now(),
+      },
+      changed: true,
+      interpretationPending: false,
     }
   }
 

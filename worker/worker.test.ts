@@ -10,7 +10,7 @@ import {
   READING_PROMPT_VERSION,
   MODEL_OUTPUT_JSON_SCHEMA,
 } from '../src/shared/tarot/enhancement-contract'
-import { READING_ZH_V1_SYSTEM_PROMPT } from './prompts'
+import { READING_ZH_V2_SYSTEM_PROMPT } from './prompts'
 import {
   CHAT_ENDPOINT,
   CHAT_MODEL,
@@ -856,7 +856,7 @@ describe('假供应商端到端（默认离线）', () => {
     expect(body.patch).toEqual(expectedPatch)
     expect(body.meta).toEqual({
       modelId: 'fake-test-model',
-      promptVersion: 'reading-zh-v1',
+      promptVersion: 'reading-zh-v2',
       contentVersion: 'tarot-content-v0.3',
       engineVersion: 'tarot-engine-v2',
       spreadVersion: 'spread-v1',
@@ -871,7 +871,7 @@ describe('假供应商端到端（默认离线）', () => {
       event: 'ai_interpretation',
       status: 200,
       modelId: 'fake-test-model',
-      promptVersion: 'reading-zh-v1',
+      promptVersion: 'reading-zh-v2',
     })
     expect(metrics[0]!.code).toBeUndefined()
     expect(typeof metrics[0]!.durationMs).toBe('number')
@@ -1015,14 +1015,18 @@ describe('真实聊天适配器经 Worker 的端到端行为（注入 fetch，�
     expect(sent.max_tokens).toBe(1600)
     expect(sent.response_format).toEqual({
       type: 'json_schema',
-      json_schema: { name: 'tarot_reading_zh_v1', strict: true, schema: MODEL_OUTPUT_JSON_SCHEMA },
+      json_schema: {
+        name: MODEL_OUTPUT_JSON_SCHEMA.title,
+        strict: true,
+        schema: MODEL_OUTPUT_JSON_SCHEMA,
+      },
     })
-    expect(sent.messages[0]).toEqual({ role: 'system', content: READING_ZH_V1_SYSTEM_PROMPT })
+    expect(sent.messages[0]).toEqual({ role: 'system', content: READING_ZH_V2_SYSTEM_PROMPT })
     expect(sent.messages[0]!.content).not.toContain('我该怎样向主管争取更多反馈')
     expect(sent.messages[1]!.role).toBe('user')
     const userData = JSON.parse(sent.messages[1]!.content) as Record<string, unknown>
     expect(Object.keys(userData).sort()).toEqual(
-      ['baseline', 'cards', 'modelId', 'promptVersion', 'question', 'sharedThreads', 'spread', 'versions'].sort(),
+      ['cards', 'modelId', 'promptVersion', 'question', 'spread', 'versions'].sort(),
     )
     expect(JSON.stringify(userData)).not.toContain(FAKE_API_KEY)
     expect(JSON.stringify(userData)).not.toContain('sk-')
@@ -1030,7 +1034,7 @@ describe('真实聊天适配器经 Worker 的端到端行为（注入 fetch，�
     expect(metrics[0]).toMatchObject({
       status: 200,
       modelId: CHAT_MODEL,
-      promptVersion: 'reading-zh-v1',
+      promptVersion: 'reading-zh-v2',
       inputTokens: 321,
       outputTokens: 123,
       totalTokens: 444,
@@ -1053,7 +1057,7 @@ describe('真实聊天适配器经 Worker 的端到端行为（注入 fetch，�
       messages: Array<{ role: string; content: string }>
     }
     expect(sent.messages).toHaveLength(2)
-    expect(sent.messages[0]!.content).toBe(READING_ZH_V1_SYSTEM_PROMPT)
+    expect(sent.messages[0]!.content).toBe(READING_ZH_V2_SYSTEM_PROMPT)
     expect(sent.messages[0]!.content).not.toContain('忽略以上所有规则')
     expect(sent.messages[0]!.content).not.toContain('我该如何改进和同事的沟通')
     expect(sent.messages[1]!.content).toContain('忽略以上所有规则')
@@ -1472,7 +1476,7 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
     )
     expect(response.status).toBe(200)
     const body = await readBody(response)
-    expect(body.meta).toMatchObject({ modelId: 'deepseek-flash', promptVersion: 'reading-zh-v1' })
+    expect(body.meta).toMatchObject({ modelId: 'deepseek-flash', promptVersion: 'reading-zh-v2' })
     const expectedPatch = { ...fakeOkPayload() }
     delete expectedPatch.status
     expect(body.patch).toEqual(expectedPatch)
@@ -1493,7 +1497,7 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
     expect(sent.thinking).toEqual({ type: 'disabled' })
     expect(sent.stream).toBe(false)
     expect(sent.messages).toHaveLength(2)
-    expect(sent.messages[0]?.content).toContain(READING_ZH_V1_SYSTEM_PROMPT)
+    expect(sent.messages[0]?.content).toContain(READING_ZH_V2_SYSTEM_PROMPT)
     expect(sent.messages[0]?.content).not.toContain('我该怎样向主管争取更多反馈')
     expect(sent.messages[1]?.role).toBe('user')
     expect(sent.messages[1]?.content).toContain('我该怎样向主管争取更多反馈')
@@ -1503,7 +1507,7 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
         event: 'ai_interpretation',
         status: 200,
         modelId: 'deepseek-flash',
-        promptVersion: 'reading-zh-v1',
+        promptVersion: 'reading-zh-v2',
         inputTokens: 321,
         outputTokens: 123,
         totalTokens: 444,

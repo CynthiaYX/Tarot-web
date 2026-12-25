@@ -25,7 +25,7 @@ export const READING_PHASE_LABELS: Readonly<Record<ReadingPhase, string>> = {
 
 export function routeForContinue(session: ReadingSession | null): ReadingRoute {
   if (!session || session.phase === 'question') return READING_ROUTES.question
-  if (session.phase === 'completed' && session.result !== null) {
+  if (session.phase === 'completed') {
     return READING_ROUTES.result
   }
   return READING_ROUTES.session
@@ -64,7 +64,7 @@ export function guardSessionRoute(
 export function guardResultRoute(
   session: ReadingSession | null,
 ): RouteGuardDecision {
-  if (session?.phase === 'completed' && session.result !== null) {
+  if (session?.phase === 'completed') {
     return { allowed: true, redirect: null, message: null }
   }
 

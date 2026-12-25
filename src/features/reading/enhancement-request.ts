@@ -22,7 +22,7 @@ export type BuildEnhancementRequestResult =
     }
 
 /**
- * 把已完成的规则版牌局投影成增强请求：只含规范化问题、主题、牌位/牌名/正逆位
+ * 把三牌已揭晓的牌局投影成 AI 解读请求：只含规范化问题、主题、牌位/牌名/正逆位
  * 与版本字段。绝不携带 deckOrder、cutIndex、drawOrder、deckIndex（牌堆索引）、
  * sessionId、result、密钥或模型参数；最后再经共享契约白名单校验一次。
  */
@@ -31,9 +31,7 @@ export function buildEnhancementRequest(
 ): BuildEnhancementRequestResult {
   if (
     !session ||
-    session.phase !== 'completed' ||
-    !session.result ||
-    session.result.source !== 'rules'
+    session.phase !== 'completed'
   ) {
     return { ok: false, code: 'NOT_READY' }
   }

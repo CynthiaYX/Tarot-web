@@ -4,7 +4,6 @@ import {
   type DrawnCard,
   type RandomSource,
   type ReadingEvent,
-  type ReadingResult,
   type ReadingSession,
   type SpreadDefinition,
   type SpreadPositionId,
@@ -34,7 +33,6 @@ export interface ReadingFlowDependencies {
   readonly now: () => string
   readonly commitSession: (session: ReadingSession) => void
   readonly prepareRandom?: (minimum: number) => Promise<void>
-  readonly interpret: (session: ReadingSession) => ReadingResult
   readonly onAssetRetry?: (cardId: CardId) => Promise<void> | void
   readonly onCompleted?: () => void
 }
@@ -50,7 +48,6 @@ export type ReadingFlowErrorCode =
   | 'BUSY'
   | 'INVALID_EVENT'
   | 'RANDOM_UNAVAILABLE'
-  | 'INTERPRETATION_FAILED'
 
 export class ReadingFlowError extends Error {
   readonly code: ReadingFlowErrorCode
@@ -139,15 +136,6 @@ export class ReadingFlow {
       this.assertNoPendingPlacement()
       const next = this.transition({ type: 'REVEAL_STARTED' })
       this.commitAndAdopt(next)
-    })
-  }
-
-  async retryInterpretation(): Promise<void> {
-    await this.runExclusive(async () => {
-      if (this.workingSession.phase !== 'interpreting') {
-        throw new ReadingFlowError('INVALID_EVENT', COPY.errors.retryNotNeeded)
-      }
-      await this.completeInterpretation()
     })
   }
 
@@ -276,25 +264,6 @@ export class ReadingFlow {
     if (next === this.workingSession) return
 
     this.commitAndAdopt(next)
-    if (next.phase === 'interpreting') await this.completeInterpretation()
-  }
-
-  private async completeInterpretation(): Promise<void> {
-    let result: ReadingResult
-    try {
-      result = this.dependencies.interpret(this.workingSession)
-    } catch (error) {
-      throw new ReadingFlowError(
-        'INTERPRETATION_FAILED',
-        COPY.errors.ruleInterpretation(errorMessage(error, COPY.errors.causeUnknown)),
-      )
-    }
-
-    const completed = this.transition({
-      type: 'INTERPRETATION_COMPLETED',
-      result,
-    })
-    this.commitAndAdopt(completed)
-    this.dependencies.onCompleted?.()
+    if (next.phase === 'completed') this.dependencies.onCompleted?.()
   }
 }

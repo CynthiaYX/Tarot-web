@@ -16,7 +16,7 @@ export interface ReadingResultValidationContext {
   readonly contentVersion: string
   readonly engineVersion: string
   readonly disclaimer?: string
-  readonly expectedSource?: 'rules' | 'hybrid'
+  readonly expectedSource?: 'rules' | 'ai' | 'hybrid'
   /** 仅增强路径使用：已校验的最小事实，不接受伪造的牌堆索引。 */
   readonly facts?: readonly ReadingFact[]
 }
@@ -135,7 +135,7 @@ function validateCardReading(value: unknown): CardReading {
 function validateVersionMetadata(
   value: unknown,
   context: ReadingResultValidationContext,
-  source: 'rules' | 'hybrid',
+  source: 'rules' | 'ai' | 'hybrid',
 ): void {
   if (
     !isRecord(value) ||
@@ -167,7 +167,7 @@ function validateVersionMetadata(
     invalid('invalid-version', '解牌结果版本与活动牌局不一致')
   }
   if (
-    source === 'hybrid' &&
+    (source === 'ai' || source === 'hybrid') &&
     (!isNonEmptyString(value.promptVersion) || !isNonEmptyString(value.modelId))
   ) {
     invalid('invalid-shape', '增强解读必须带有模型和提示词版本')
@@ -276,7 +276,7 @@ export function validateReadingResult(
 ): ReadingResult {
   const facts = validateSpreadAndDrawnCards(context)
   const expectedSource = context.expectedSource ?? 'rules'
-  if (!['rules', 'hybrid'].includes(expectedSource)) {
+  if (!['rules', 'ai', 'hybrid'].includes(expectedSource)) {
     invalid('invalid-shape', '解牌结果来源无效')
   }
 
@@ -326,7 +326,7 @@ export function validateReadingResult(
   if (referencedPositionCount < 2) {
     invalid('invalid-facts', '综合解读必须至少引用两个牌位')
   }
-  if (expectedSource === 'hybrid') {
+  if (expectedSource === 'ai' || expectedSource === 'hybrid') {
     validateHybridSynthesis(synthesis, context.spread)
   }
 

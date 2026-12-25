@@ -1,8 +1,8 @@
 # 塔罗自我探索 · Cloudflare 部署定版
 
-> **历史基线说明（2026-12-17）**：本文记录步骤 9 的纯静态 SPA 部署方案及当次线上发布，仍适用于回滚和静态缓存核对；其中「无 `main` / 无 Worker / 无服务端接口」不再描述当前工作树。AI 步骤 06 新增默认关闭的可选 Worker，配置、运行限制、真实供应商接入与上线前待办以 [`worker/README.md`](../worker/README.md) 和 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 为准。当前未部署 AI 版本，未完成真实模型验收。
-
-> **现行部署入口（2026-12-18）**：当前工作树是「静态资产 + 仅 `/api` 优先进入 Worker」。默认 `AI_ENABLED="false"`，此时 API `503 {"code":"DISABLED"}` 且零上游，业务直链仍由静态资产与 SPA 回退处理。发布预检、本地开关/回滚演练、监控与仍阻塞上线的项目统一记录在 [AI 本地运维与验收记录](./04-ai-release-readiness.md)；配置和供应商适配细节见 [`worker/README.md`](../worker/README.md)。**没有执行 `npm run deploy`、没有真实供应商评测、没有上线证据。** 下文的无 `main`、无密钥、无 Worker 表与 §13.3 均按首版历史读取。
+> **历史基线（2026-12-17 首次发布；2026-12-25 校正口径）**：本文保留首版纯静态 SPA 的部署方案，仍适用于静态资产、缓存头与历史回滚版本的核对。文中「无 `main` / 无 Worker / 无服务端接口 / 无密钥 / 无 Worker 表」及 §1、§13.3 等纯静态结论只描述**首版历史**，不再描述当前工作树或生产形态。
+>
+> **现行部署入口**：当前形态为「静态资产 + 仅 `/api` 优先进入 Worker」，默认构建 `AI_ENABLED="false"`；开启时由 Worker 调用供应商，只展示完整 AI 回答或固定不可用/安全引导，**没有本地规则解读、增强补丁、`hybrid` 结果或失败回退**。生产域名、实际版本 ID、部署/回滚与已执行的生产核验统一记录在根 [`README.md`](../README.md)「部署」；配置、接口与错误码见 [`worker/README.md`](../worker/README.md)；解牌链路与本地调试见 [`docs/03`](03-ai-interpretation-plan.md)、[`docs/04`](04-ai-release-readiness.md) 与 [`docs/05`](05-ai-local-live-debug.md)。**本文件不维护线上开关或版本状态，也不能证明当前版本已上线、已评测或真实模型质量/成本达标。**
 
 ## 0. 元信息
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | 文档性质 | **定版**。每个配置项都是已做的决定，不是候选。 |
 | 上游 | `docs/01-web-architecture.md`（架构与技术栈）、`docs/00-tarot-business-flow.md`（行为契约） |
-| 部署目标 | 首版：Cloudflare **Workers 静态资产（Static Assets）**，纯静态 SPA，无 Worker 脚本；现行可选 AI Worker 见顶部更新 |
+| 部署目标 | 首版：Cloudflare **Workers 静态资产（Static Assets）**，纯静态 SPA；现行静态资产 + `/api` Worker 形态见顶部现行部署入口 |
 | 事实核实时间 | 2026-12-12（全部来自 developers.cloudflare.com 官方页面，非记忆） |
 | 适用地区 | 中国大陆访问 Workers 默认域可能不稳定，见 §12 |
 
@@ -409,6 +409,8 @@ curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 20
 **绑定自定义域后必须同步修改的配置**：
 
 1. 在 Cloudflare → Turnstile → 对应 Widget 的 Hostname Management 中添加自定义域主机名（不带协议、路径或端口），保留旧主机名便于回退。
+   - 同一 Widget 的 Mode 必须设为 **Invisible**。前端显式以 `appearance: 'always'`、`execution: 'render'` 对接该模式，不再提供可见验证控件或可见回退；若控制台仍是 Managed 或 Non-Interactive，即使前端隐藏了宿主也不能视为满足“全程后台”。Invisible 模式不会展示加载提示，Cloudflare 只在浏览器中后台完成验证。
+   - 已启用 AI 的首页披露须保留 Cloudflare Turnstile 隐私附录链接。该 Widget 只验证浏览器请求，不接收问题、牌面或解读正文。
 2. 将 `wrangler.jsonc` 的 `TURNSTILE_EXPECTED_HOSTNAME` 改为同一主机名（本项目现为 `pi-tarot.link`），并同步 `scripts/check-deployment.mjs` 的验收入口。Turnstile 允许列表不会自动修改 Worker 变量。
 3. 以线上实际需要的 AI 开关发布；当前公开 AI 版本使用 `npm run deploy -- --ai-budget-confirmed`。默认 `npm run deploy` 是关闭版，不能用于正常升级。发布后用对应模式运行 `node scripts/check-deployment.mjs on`（或 `off`），再在无代理网络验证验证码和真实解读。
 

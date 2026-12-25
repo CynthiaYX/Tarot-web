@@ -2,7 +2,8 @@ interface Turnstile {
   render(container: HTMLElement, options: {
     sitekey: string
     action: string
-    appearance: 'interaction-only'
+    appearance: 'always'
+    execution: 'render'
     theme: 'dark'
     language: 'zh-cn'
     retry: 'never'
@@ -64,7 +65,7 @@ export function requestTurnstileToken(container: HTMLElement | null, signal: Abo
     void loadSdk().then((api) => {
       if (finished || signal.aborted) return
       const id = api.render(container, {
-        sitekey, action: 'ai_interpretation', appearance: 'interaction-only',
+        sitekey, action: 'ai_interpretation', appearance: 'always', execution: 'render',
         theme: 'dark', language: 'zh-cn', retry: 'never',
         callback: resolve,
         'expired-callback': cancel,

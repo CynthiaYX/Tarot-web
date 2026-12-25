@@ -1,5 +1,6 @@
 import {
   ReadingSessionValidationError,
+  migrateReadingSessionSnapshot,
   validateReadingSessionSnapshot,
   type ReadingSession,
   type ReadingSessionValidationContext,
@@ -128,9 +129,21 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
       )
     }
 
-    // 矩阵第 5、6 行：结构或版本不匹配，按 error.reason 清除，不做迁移。
+    // 旧规则正文在验证前剥离，有效牌局保留；损坏的事实仍按原矩阵清除。
     try {
-      return validateReadingSessionSnapshot(parsed, this.context)
+      const migrated = migrateReadingSessionSnapshot(parsed)
+      const session = validateReadingSessionSnapshot(migrated.value, this.context)
+      if (migrated.changed) {
+        try {
+          this.storage.setStorageSync(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(session))
+        } catch (error) {
+          throw new ActiveSessionRepositoryError(
+            'WRITE_FAILED',
+            `迁移活动牌局失败：${describeError(error, '本地存储不可用')}`,
+          )
+        }
+      }
+      return session
     } catch (error) {
       if (error instanceof ReadingSessionValidationError) {
         return this.discardInvalidSnapshot(error.reason, error.message)
