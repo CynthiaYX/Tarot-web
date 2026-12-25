@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**2026-12-18 已在 [Cloudflare](https://tarot-web.447019859.workers.dev) 公开试运行 DeepSeek 解牌，真实线上解读待站点负责人验收。** 生产发布与回退见下方「部署」。[早期预检记录](docs/04-ai-release-readiness.md)中的手动触发、内存缓存与未部署状态仅代表当时版本。
+**已在 [Cloudflare](https://pi-tarot.link) 公开试运行 DeepSeek 解牌。** 生产发布与回退见下方「部署」。[早期预检记录](docs/04-ai-release-readiness.md)中的手动触发、内存缓存与未部署状态仅代表当时版本。
 
 ### AI 增强解读（生产逐局选择，默认构建关闭）
 
@@ -120,7 +120,7 @@ node scripts/check-deployment.mjs on  # 与本次 dist 比对，不发有效牌�
 
 2026-12-18 22:49（北京时间）公开版本 `09e9e9cb-41ec-4164-ab3b-0b9c9858be02`，流量 100%。已验证四页、牌图、前端配置与缓存；关闭版返回 503，公开版无效请求分别返回 405/400/403，未知 API 返回 404。均未提交有效牌局。回退到保留 Secret 的关闭版：`npx wrangler rollback 68d5f5b7-e677-4f35-a8e8-a6880bed2576`。原静态版本 `e5c9276e-1bfd-4772-9b35-67bfd79fe1d1` 仅作历史参考。
 
-生产地址：**https://tarot-web.447019859.workers.dev**（默认 `workers.dev` 域；本账号无自有域，未绑定自定义域）。
+生产地址：**https://pi-tarot.link**（绑定在 `tarot-web` Worker 上的自定义域，HTTPS 已生效）。Turnstile 的允许主机名与 Worker 的 `TURNSTILE_EXPECTED_HOSTNAME` 必须同时包含 `pi-tarot.link`；修改后需以开启 AI 的配置重新发布。旧地址 `https://tarot-web.447019859.workers.dev` 仅作历史部署记录，不再作为 AI 验收入口。
 
 生产验收：因本机大陆网络无法直连默认域，使用境外节点（api.hackertarget.com / check-host.net）远程核验——`/`、`/question`、`/reading`、`/result` 均 `200 text/html` + `Cache-Control: no-cache` + 安全头；`/assets/index-*.js` 为 `public, max-age=31536000, immutable`；`/static/tarot/card-back.png` 为 `max-age=3600`；`/index.html` 为 `307 → /`；`/assets/does-not-exist.js` 命中 SPA 回退返回 `200 text/html`（`_headers` 通配规则使回退也带 immutable，已知语义）。check-host 伊朗、乌克兰等至少 3 个节点返回 `200`。
 

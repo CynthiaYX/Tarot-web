@@ -66,7 +66,7 @@ Content-Type: application/json
 | HTTP | code | 场景 |
 | --- | --- | --- |
 | 400 | `INVALID_INPUT` | 非法 Content-Type/JSON/声明长度、结构/字段/问题/牌位事实非法、跨源之外的输入问题 |
-| 403 | `FORBIDDEN` | `Origin` 或 `Sec-Fetch-Site` 不同源 |
+| 403 | `FORBIDDEN` | `Origin` 或 `Sec-Fetch-Site` 不同源；或 Turnstile 令牌缺失、请求主机名与 `TURNSTILE_EXPECTED_HOSTNAME` 不符、Siteverify 验证失败 |
 | 404 | `NOT_FOUND` | 未知 `/api/*` |
 | 405 | `METHOD_NOT_ALLOWED` | 非 POST（带 `Allow: POST`） |
 | 409 | `VERSION_MISMATCH` | 引擎/内容/牌阵版本过期 |

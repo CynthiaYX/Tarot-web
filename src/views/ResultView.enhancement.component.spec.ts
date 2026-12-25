@@ -114,6 +114,21 @@ describe('ResultView · 逐局 AI 解读', () => {
     expectRuleResult(wrapper, session.result!)
   })
 
+  it('Cloudflare 验证脚本加载失败时只展示规则版，不提交解读请求', async () => {
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'public-key')
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const cache = new MemoryAiCache()
+    const { wrapper } = await mountResultView(eligibleSession(), { aiConfig: AI_TEST_CONFIG, aiCache: cache })
+    await wrapper.get('[data-testid="ai-start"]').trigger('click')
+    await flushView()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(cache.value).toMatchObject({ status: 'failed' })
+    expect(wrapper.find('[data-testid="ai-error"]').exists()).toBe(true)
+    expect(document.querySelector('script[src*="challenges.cloudflare.com"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('只在主动请求后验证，过期或被拒绝时重新申请凭证，离开时销毁组件', async () => {
     vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'public-key')
     type Callbacks = { callback: (token: string) => void; 'expired-callback': () => void }

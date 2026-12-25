@@ -5,7 +5,7 @@ import process from 'node:process'
 
 const mode = process.argv[2]
 assert.ok(['off', 'on'].includes(mode), 'Expected off or on')
-const origin = 'https://tarot-web.447019859.workers.dev'
+const origin = 'https://pi-tarot.link'
 const html = await readFile('dist/index.html', 'utf8')
 const config = html.match(/\/assets\/enhancement-config-[\w-]+\.js/)?.[0]
 assert.ok(config)

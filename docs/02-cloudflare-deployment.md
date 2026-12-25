@@ -406,7 +406,13 @@ curl -I https://tarot-web.<account-subdomain>.workers.dev/assets/<hash>.js  # 20
 | 子域（`example.com/tarot`） | 这是**路径子目录**，不是子域。需用 `assets.base_path` + `VITE_BASE_PATH`（见 §4.2） |
 | 裸域重定向（`example.com` → `www`） | 用 Cloudflare Redirect Rules，不在本项目内做 |
 
-**自定义域后必须改的一处**：如果把默认域换成自有域，且原默认域要保留，则**不改**。若只保留自有域，`README.md` 的部署地址同步更新即可。
+**绑定自定义域后必须同步修改的配置**：
+
+1. 在 Cloudflare → Turnstile → 对应 Widget 的 Hostname Management 中添加自定义域主机名（不带协议、路径或端口），保留旧主机名便于回退。
+2. 将 `wrangler.jsonc` 的 `TURNSTILE_EXPECTED_HOSTNAME` 改为同一主机名（本项目现为 `pi-tarot.link`），并同步 `scripts/check-deployment.mjs` 的验收入口。Turnstile 允许列表不会自动修改 Worker 变量。
+3. 以线上实际需要的 AI 开关发布；当前公开 AI 版本使用 `npm run deploy -- --ai-budget-confirmed`。默认 `npm run deploy` 是关闭版，不能用于正常升级。发布后用对应模式运行 `node scripts/check-deployment.mjs on`（或 `off`），再在无代理网络验证验证码和真实解读。
+
+若 Worker 预期主机名与访问主机名不一致，前端仍可能取得令牌，但 Worker 会在向 Siteverify 发请求前返回 `403 FORBIDDEN`；此时仅修改 Turnstile 控制台允许列表无效。
 
 **证书**：Workers 自定义域的证书由 Cloudflare 自动签发与续期，不需要 ACME 配置。
 

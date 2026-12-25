@@ -11,7 +11,7 @@
   },
   "vars": {
     "APP_ENV": "production",
-    "TURNSTILE_EXPECTED_HOSTNAME": "tarot-web.447019859.workers.dev",
+    "TURNSTILE_EXPECTED_HOSTNAME": "pi-tarot.link",
     "AI_ENABLED": "false",
     "AI_PROVIDER": "deepseek",
     "AI_MODEL_ID": "deepseek-flash",
