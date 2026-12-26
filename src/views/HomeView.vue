@@ -11,7 +11,7 @@ import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
-import puckWhispersUrl from '@/assets/puck-whispers.svg'
+import puckWhispersUrl from '@/assets/puck-whispers.png'
 import {
   normalizeEnhancementConfig,
   readEnhancementConfigFromEnv,

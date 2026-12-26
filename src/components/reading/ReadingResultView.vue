@@ -576,8 +576,8 @@ function assetFor(cardId: CardId): CardAssetState {
 
   .result-heading {
     display: grid;
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.45fr);
-    align-items: start;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
     column-gap: 2.5rem;
     padding: 0 0.25rem;
   }

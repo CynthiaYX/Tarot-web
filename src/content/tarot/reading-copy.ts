@@ -23,7 +23,7 @@ export const TAROT_READING_COPY = {
   },
   topics: {
     general: {
-      title: '一次自我探索',
+      title: '命运的低语',
       summary:
         '围绕“{question}”，这次用综合主题的通用牌义，依次看现状、阻碍和建议三个牌位。',
       synthesisOpening:
