@@ -83,7 +83,6 @@ interface AiCardSnapshot {
 interface AiReadingSnapshot {
   title: string
   summary: string
-  badge: string
   question: string
   cards: AiCardSnapshot[]
   synthesis: string
@@ -172,7 +171,6 @@ async function readAiReading(page: Page): Promise<AiReadingSnapshot> {
   return {
     title: (await root.locator('.result-title').textContent())?.trim() ?? '',
     summary: (await root.locator('.result-summary').textContent())?.trim() ?? '',
-    badge: (await root.getByTestId('result-source-badge').textContent())?.trim() ?? '',
     question: (await root.getByTestId('result-question').textContent())?.trim() ?? '',
     cards,
     synthesis: (await root.locator('[data-block="synthesis"] .section-copy').textContent())?.trim() ?? '',
@@ -192,6 +190,24 @@ async function readCache(page: Page): Promise<CachedEntry | null> {
 
 async function readStorageValue(page: Page, key: string): Promise<string | null> {
   return page.evaluate((storageKey) => window.localStorage.getItem(storageKey), key)
+}
+
+async function visibleBox(page: Page, selector: string) {
+  const box = await page.locator(selector).boundingBox()
+  expect(box, `${selector} should be visible`).not.toBeNull()
+  return box!
+}
+
+async function expectAiReadingReady(page: Page) {
+  const root = page.getByTestId('reading-result')
+  await expect(root).toBeVisible({ timeout: 15_000 })
+  await expect(root.locator('.result-summary')).toHaveText(patch.summary)
+  await expect(page.getByTestId('reading-facts')).toHaveCount(0)
+  await expect(page.getByTestId('ai-loading')).toHaveCount(0)
+  await expect(page.locator('.ai-status')).toHaveCount(0)
+  await expect(page.getByTestId('ai-ready')).toHaveCount(0)
+  await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('本次解读由 AI 生成')
 }
 
 async function openResult(
@@ -257,8 +273,6 @@ async function completeNewReading(
 
   const checkbox = page.getByTestId('ai-consent')
   await expect(checkbox).toBeVisible()
-  await expect(checkbox).not.toBeChecked()
-  await checkbox.check()
   await expect(checkbox).toBeChecked()
   if (!consent) {
     await checkbox.uncheck()
@@ -294,7 +308,108 @@ async function completeNewReading(
 }
 
 test.describe('经独立 Worker 的自动 AI 解读链路', () => {
-  test('未勾选授权：默认未勾且取消不写授权，第三张翻牌后只展示本地牌义并零请求', async ({
+  test('桌面提问页：默认勾选的 AI 说明位于右下，展开隐私详情后不遮挡提交区', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await withServer({ name: 'question-layout-desktop', mode: 'fake', delayMs: 0 }, async (server) => {
+      await page.goto(`${server.origin}/question`)
+      await expect(page.getByTestId('question-input')).toBeVisible()
+      await expect(page.getByTestId('ai-consent')).toBeChecked()
+
+      const disclosure = page.getByTestId('ai-disclosure-notice')
+      await disclosure.getByText(COPY.ai.privacyDetailsLabel).click()
+      await expect(disclosure.getByTestId('ai-provider-name')).toBeVisible()
+
+      const form = await visibleBox(page, '.question-form')
+      const guidance = await visibleBox(page, '.question-form__guidance')
+      const actions = await visibleBox(page, '.question-form__actions')
+      const notice = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
+      const submit = await visibleBox(page, '[data-testid="question-submit"]')
+
+      expect(notice.x).toBeGreaterThan(form.x + form.width / 2)
+      expect(Math.abs(notice.x - guidance.x)).toBeLessThanOrEqual(2)
+      expect(notice.y).toBeGreaterThanOrEqual(guidance.y + guidance.height - 1)
+      expect(notice.y).toBeGreaterThanOrEqual(actions.y - 1)
+      expect(notice.x).toBeGreaterThanOrEqual(submit.x + submit.width)
+      expect(await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      )).toBe(true)
+    })
+  })
+
+  test('手机提问页：AI 说明在引导后、提交前，取消勾选仍可提交且无横向溢出', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await withServer({ name: 'question-layout-mobile', mode: 'fake', delayMs: 0 }, async (server) => {
+      await page.goto(`${server.origin}/question`)
+      const checkbox = page.getByTestId('ai-consent')
+      await expect(checkbox).toBeChecked()
+      await checkbox.uncheck()
+      await expect(checkbox).not.toBeChecked()
+
+      const disclosure = page.getByTestId('ai-disclosure-notice')
+      await disclosure.getByText(COPY.ai.privacyDetailsLabel).click()
+      await expect(disclosure.getByTestId('ai-provider-name')).toBeVisible()
+
+      const guidance = await visibleBox(page, '.question-form__guidance')
+      const notice = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
+      const submit = await visibleBox(page, '[data-testid="question-submit"]')
+
+      expect(notice.y).toBeGreaterThanOrEqual(guidance.y + guidance.height - 1)
+      expect(submit.y).toBeGreaterThanOrEqual(notice.y + notice.height - 1)
+      expect(await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      )).toBe(true)
+    })
+  })
+
+  test('解读页布局：移除两处来源提示，桌面标题与摘要并排顶部对齐，手机纵排且无溢出', async ({
+    page,
+  }) => {
+    await withServer({ name: 'result-layout', mode: 'fake', delayMs: 0 }, async (server) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await openResult(page, server.origin, authorizedSession('e2e-result-layout'))
+      await expectAiReadingReady(page)
+
+      const viewports = [
+        { width: 1440, height: 900, desktop: true },
+        { width: 1024, height: 768, desktop: true },
+        { width: 390, height: 844, desktop: false },
+      ] as const
+      for (const { width, height, desktop } of viewports) {
+        await page.setViewportSize({ width, height })
+        const question = await visibleBox(page, '.result-question')
+        const heading = await visibleBox(page, '.result-heading')
+        const title = await visibleBox(page, '.result-title')
+        const summary = await visibleBox(page, '.result-summary')
+        const columnWidth = title.width + summary.width
+
+        if (desktop) {
+          expect(Math.abs(heading.y - (question.y + question.height) - 16)).toBeLessThanOrEqual(1)
+          expect(Math.abs(title.y - summary.y)).toBeLessThanOrEqual(1)
+          expect(title.width / columnWidth).toBeGreaterThan(0.38)
+          expect(title.width / columnWidth).toBeLessThan(0.42)
+          expect(summary.width / columnWidth).toBeGreaterThan(0.58)
+          expect(summary.width / columnWidth).toBeLessThan(0.62)
+          expect(summary.x).toBeGreaterThanOrEqual(title.x + title.width + 23)
+        } else {
+          expect(summary.y).toBeGreaterThanOrEqual(title.y + title.height + 7)
+          expect(summary.y).toBeLessThanOrEqual(title.y + title.height + 9)
+          expect(Math.abs(summary.x - title.x)).toBeLessThanOrEqual(1)
+        }
+        expect(await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        )).toBe(true)
+        await expect(page.getByTestId('ai-ready')).toHaveCount(0)
+        await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
+        await expect(page.locator('.ai-status')).toHaveCount(0)
+      }
+    })
+  })
+
+  test('取消勾选：默认勾选后可取消，不写授权，第三张翻牌后只展示本地牌义并零请求', async ({
     page,
   }) => {
     await withServer({ name: 'no-consent', mode: 'fake', delayMs: 0 }, async (server) => {
@@ -308,7 +423,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('ai-loading')).toHaveCount(0)
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       await expect(page.getByTestId('ai-skipped')).toHaveText(COPY.ai.skippedNote)
       await expect(page.getByTestId('ai-retry')).toHaveCount(0)
       await expect(page.getByTestId('ai-start')).toHaveCount(0)
@@ -380,7 +494,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-start')).toHaveCount(0)
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       const baseline = await readLocalFacts(page)
       expect(baseline.title).toBe(COPY.result.factsTitle)
       expect(baseline.question).toBe(QUESTION)
@@ -396,17 +509,12 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(pending?.status).toBe('pending')
       expect(pending?.basisKey).toMatch(BASIS_PATTERN)
 
-      await expect(page.getByTestId('ai-ready')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByTestId('reading-result')).toBeVisible()
-      await expect(page.getByTestId('reading-facts')).toHaveCount(0)
-      await expect(page.getByTestId('ai-ready-badge')).toHaveText(COPY.ai.badge)
-      await expect(page.getByTestId('result-source-badge')).toHaveText(COPY.ai.badge)
+      await expectAiReadingReady(page)
 
       const enhanced = await readAiReading(page)
       expect(enhanced.question).toBe(QUESTION)
       expect(enhanced.title).toBe(TAROT_READING_COPY.topics.general.title)
       expect(enhanced.summary).toBe(patch.summary)
-      expect(enhanced.badge).toBe(COPY.ai.badge)
       expect(enhanced.synthesis).toBe(patch.synthesis)
       expect(enhanced.actions).toEqual([patch.action])
       expect(enhanced.cautions).toEqual([patch.caution])
@@ -480,11 +588,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(tracker.requests).toHaveLength(1)
 
       await page.reload()
-      await expect(page.getByTestId('reading-result')).toBeVisible()
-      await expect(page.getByTestId('ai-ready')).toBeVisible()
-      await expect(page.getByTestId('result-source-badge')).toHaveText(COPY.ai.badge)
-      await expect(page.getByTestId('reading-facts')).toHaveCount(0)
-      await expect(page.getByTestId('ai-loading')).toHaveCount(0)
+      await expectAiReadingReady(page)
       expect(await readAiReading(page)).toEqual(enhanced)
       await page.waitForTimeout(600)
       expect(tracker.requests).toHaveLength(1)
@@ -493,7 +597,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
       await page.getByTestId('result-restart').click()
       await expect(page).toHaveURL(/\/question$/)
-      await expect(page.getByTestId('ai-consent')).not.toBeChecked()
+      await expect(page.getByTestId('ai-consent')).toBeChecked()
       expect(await readStoredSession(page)).toBeNull()
       expect(await readCache(page)).toBeNull()
       expect(await readStorageValue(page, AI_READING_CACHE_KEY)).toBeNull()
@@ -518,7 +622,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
         await expect(page.getByTestId('reading-facts')).toBeVisible()
         await expect(page.getByTestId('reading-result')).toHaveCount(0)
-        await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
         await expect(page.getByTestId('ai-skipped')).toHaveText(COPY.ai.skippedNote)
         await expect(page.getByTestId('ai-retry')).toHaveCount(0)
         await expect(page.getByTestId('ai-start')).toHaveCount(0)
@@ -558,7 +661,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
         await expect(page.getByTestId('reading-facts')).toBeVisible()
         await expect(page.getByTestId('reading-result')).toHaveCount(0)
-        await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
         await expect(page.getByTestId('ai-skipped')).toHaveText(COPY.ai.skippedNote)
         await expect(page.getByTestId('ai-retry')).toHaveCount(0)
         expect((await readLocalFacts(page)).cards).toHaveLength(3)
@@ -602,9 +704,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(await page.locator('body').innerText()).not.toContain(LEGACY_SUMMARY)
       await expect.poll(() => tracker.requests.length).toBe(1)
 
-      await expect(page.getByTestId('ai-ready')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByTestId('reading-result')).toBeVisible()
-      await expect(page.getByTestId('result-source-badge')).toHaveText(COPY.ai.badge)
+      await expectAiReadingReady(page)
       const enhanced = await readAiReading(page)
       expect(enhanced.summary).toBe(patch.summary)
       expect(enhanced.cards.map((card) => card.interpretation)).toEqual(
@@ -660,7 +760,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       expect(await page.locator('body').innerText()).not.toContain(LEGACY_SUMMARY)
       const baseline = await readLocalFacts(page)
       await page.waitForTimeout(500)
@@ -677,9 +776,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
       await page.getByTestId('ai-retry').click()
       await expect.poll(() => tracker.requests.length).toBe(1)
-      await expect(page.getByTestId('ai-ready')).toBeVisible()
-      await expect(page.getByTestId('reading-result')).toBeVisible()
-      await expect(page.getByTestId('result-source-badge')).toHaveText(COPY.ai.badge)
+      await expectAiReadingReady(page)
       expect(await page.locator('body').innerText()).not.toContain(LEGACY_SUMMARY)
       const enhanced = await readAiReading(page)
       expect(enhanced.summary).toBe(patch.summary)
@@ -710,7 +807,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       const baseline = await readLocalFacts(page)
       expect(baseline.cards).toHaveLength(3)
       await expect.poll(() => tracker.requests.length).toBe(1)
@@ -753,7 +849,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect.poll(() => tracker.requests.length).toBe(2)
       await expect(page.getByTestId('ai-error-message')).toHaveText(COPY.ai.errors.invalidResponse)
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       expect(await readLocalFacts(page)).toEqual(baseline)
       await expect.poll(() => readMetrics(server.logPath).length).toBe(2)
       expect(readMetrics(server.logPath).map((metric) => metric.status)).toEqual([502, 502])
@@ -779,7 +874,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       })
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       expect(await readLocalFacts(page)).toEqual(baseline)
       expect(tracker.requests).toHaveLength(1)
       await expect.poll(() => readMetrics(server.logPath).length, { timeout: 5_000 }).toBe(1)
@@ -818,7 +912,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('result-safety-block')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
       await expect(page.getByTestId('reading-facts')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       await expect(page.getByTestId('ai-retry')).toHaveCount(0)
       await expect(page.getByTestId('reading-facts')).toHaveCount(0)
       await expect.poll(() => tracker.requests.length).toBe(1)
@@ -877,7 +970,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       // Chromium 可能在卸载旧文档前先拒绝 fetch，也可能直接留下 pending。
       const saved = await readCache(page)
       if (saved?.status === 'failed') {
@@ -917,8 +1009,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await page.waitForTimeout(5_600)
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
       await expect(page.getByTestId('reading-facts')).toHaveCount(0)
-      await expect(page.getByTestId('ai-ready')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       expect(await readStoredSession(page)).toBeNull()
       expect(await readCache(page)).toBeNull()
       expect(tracker.requests).toHaveLength(1)
@@ -970,9 +1060,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(tracker.failed).toHaveLength(1)
       expect((await readCache(page))?.sessionId).toBe(secondSessionId)
 
-      await expect(page.getByTestId('ai-ready')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByTestId('reading-result')).toBeVisible()
-      await expect(page.getByTestId('result-source-badge')).toHaveText(COPY.ai.badge)
+      await expectAiReadingReady(page)
       const enhanced = await readAiReading(page)
       expect(enhanced.question).toBe(SECOND_QUESTION)
       expect(enhanced.summary).toBe(patch.summary)
@@ -1051,7 +1139,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       const baseline = await readLocalFacts(page)
       expect(baseline.cards).toHaveLength(3)
       expect(await page.locator('body').innerText()).not.toContain(patch.summary)
@@ -1088,7 +1175,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect(page.getByTestId('ai-retry')).toBeVisible()
       await expect(page.getByTestId('reading-facts')).toBeVisible()
       await expect(page.getByTestId('reading-result')).toHaveCount(0)
-      await expect(page.getByTestId('result-source-badge')).toHaveCount(0)
       const baseline = await readLocalFacts(page)
       expect(baseline.cards).toHaveLength(3)
       await expect.poll(() => readMetrics(server.logPath).length).toBe(1)

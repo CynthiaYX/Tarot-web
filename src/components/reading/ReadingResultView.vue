@@ -85,13 +85,6 @@ function assetFor(cardId: CardId): CardAssetState {
         <h1 class="result-title">
           {{ props.result.title }}
         </h1>
-        <p
-          v-if="props.result.source === 'ai' || props.result.source === 'hybrid'"
-          class="result-source-badge"
-          data-testid="result-source-badge"
-        >
-          {{ COPY.ai.badge }}
-        </p>
         <p class="result-summary">
           {{ props.result.summary }}
         </p>
@@ -297,19 +290,6 @@ function assetFor(cardId: CardId): CardAssetState {
   font-size: 1.75rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
-}
-
-.result-source-badge {
-  display: inline-flex;
-  align-items: center;
-  margin: 0.375rem 0 0;
-  padding: 0.125rem 0.5rem;
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-md);
-  color: var(--color-accent);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  line-height: 1.6;
 }
 
 .result-summary {
@@ -563,7 +543,7 @@ function assetFor(cardId: CardId): CardAssetState {
   .reading-result {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     column-gap: 1.5rem;
-    row-gap: 1.125rem;
+    row-gap: 1rem;
     padding-bottom: 0;
   }
 
@@ -597,7 +577,7 @@ function assetFor(cardId: CardId): CardAssetState {
   .result-heading {
     display: grid;
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.45fr);
-    align-items: end;
+    align-items: start;
     column-gap: 2.5rem;
     padding: 0 0.25rem;
   }
@@ -742,7 +722,6 @@ function assetFor(cardId: CardId): CardAssetState {
 @media (min-width: 1024px) and (max-width: 1279px) and (orientation: landscape) {
   .reading-result {
     column-gap: 1rem;
-    row-gap: 0.875rem;
   }
 
   .result-title {

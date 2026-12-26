@@ -194,9 +194,15 @@ function submit(): void {
         </section>
       </div>
 
+      <div
+        v-if="$slots['ai-notice']"
+        class="question-form__ai"
+      >
+        <slot name="ai-notice" />
+      </div>
+
       <section class="form-block question-form__actions form-actions">
         <slot name="notices" />
-        <slot name="ai-notice" />
         <div
           v-if="errorMessage"
           id="question-form-error"
@@ -248,13 +254,22 @@ function submit(): void {
   flex-shrink: 0;
 }
 
-// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 类别 → 输入 → 示例 → 引导 → 提交。
+// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 类别 → 输入 → 示例 → 引导 → AI 说明 → 提交。
 // 布局容器用 display: contents 展开，不额外制造间距，也不改变键盘顺序。
 .question-form__fields,
 .question-form__input-column,
 .question-form__guide-column {
   display: contents;
   min-width: 0;
+}
+
+.question-form__ai {
+  display: none;
+  min-width: 0;
+
+  &:not(:empty) {
+    display: block;
+  }
 }
 
 .form-actions {
@@ -503,6 +518,13 @@ function submit(): void {
 
   .question-form__actions {
     grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+  }
+
+  // 右下角与提交区并存：AI 说明不挤占左栏操作，也不遮挡表单内容。
+  .question-form__ai {
+    grid-column: 2;
     grid-row: 2;
     align-self: start;
   }

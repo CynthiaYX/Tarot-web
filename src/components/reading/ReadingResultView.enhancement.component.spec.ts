@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
-import { COPY } from '@/content/copy'
 import type {
   EnhancementPosition,
   ReadingResult,
@@ -32,7 +31,7 @@ function aiResult(): ReadingResult {
 }
 
 describe('ReadingResultView · 纯 AI 解读展示', () => {
-  it('AI 结果显示「AI 解读」标记，完整摘要以插值渲染且不执行注入标签', () => {
+  it('完整摘要以插值渲染且不执行注入标签，不显示 AI 来源提示', () => {
     const hostileSummary = '<img src=x onerror="alert(1)"> AI 摘要文字'
     const wrapper = mount(ReadingResultView, {
       props: {
@@ -42,12 +41,9 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
         question: QUESTION,
       },
     })
-    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(
-      COPY.ai.badge,
-    )
-    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(
-      'AI 解读',
-    )
+    expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
+    expect(wrapper.find('.result-heading').text()).not.toContain('AI 解读')
     expect(wrapper.text()).not.toContain('AI 辅助解读')
     expect(wrapper.get('.result-summary').text()).toBe(hostileSummary)
     // 牌面资源自身可能包含 <img>；这里断言注入文本没有在摘要区生成任何元素。
@@ -65,7 +61,8 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
       props: { result: ai, assets: {}, question: QUESTION },
     })
 
-    expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
     expect(
       wrapper
         .findAll('[data-block]')
@@ -121,7 +118,7 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
     expect(wrapper.get('[data-testid="result-question"]').text()).toBe(QUESTION)
   })
 
-  it('非 AI 来源不显示 AI 徽标（仅展示传入数据，正式链路不产出旧来源）', () => {
+  it('非 AI 来源仍只按传入数据展示标题和摘要，不额外显示来源徽标', () => {
     const ai = aiResult()
     const wrapper = mount(ReadingResultView, {
       props: {
@@ -136,6 +133,8 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
       },
     })
     expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
+    expect(wrapper.get('.result-title').text()).toBe('规则兜底标题')
     // 组件本身仍按传入领域对象渲染；正式链路已保证不会产出 rules/hybrid。
     expect(wrapper.get('.result-summary').text()).toBe('规则兜底摘要')
   })

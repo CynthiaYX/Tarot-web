@@ -4,10 +4,14 @@ import { TAROT_DISCLAIMER as SOURCE_DISCLAIMER } from './tarot/metadata'
 
 describe('用户可见固定文案', () => {
   it('集中维护业务文档 §11 的关键文案', () => {
-    expect(COPY.common.appName).toBe('塔罗自我探索')
+    expect(COPY.common.appName).toBe('皮球的塔罗悄悄话')
     expect(COPY.common.confirm).toBe('确定')
     expect(COPY.common.cancel).toBe('取消')
-    expect(COPY.home.eyebrow).toBe('SELF-EXPLORATION')
+    expect(COPY.home.eyebrow).toBe('PI TAROT · LITTLE WHISPERS')
+    expect(COPY.home.subtitle).toBe('嘘，皮球把耳朵凑过来了。')
+    expect(COPY.home.intro).toBe(
+      '有什么心事，想说给皮球听？写下你的问题，翻开塔罗牌，找找藏在画里的小小暗示。',
+    )
     expect(COPY.home.start).toBe('开始一次新探索')
     expect(COPY.home.continue).toBe('继续上次')
     expect(COPY.home.viewResult).toBe('查看上次结果')
@@ -61,7 +65,7 @@ describe('用户可见固定文案', () => {
   it('提问页说明 AI 自动解读的授权条件、隐私提醒与本地固定牌义保护', () => {
     expect(COPY.ai.consentLabel).toBe('本局启用 AI 自动解读')
     expect(`${COPY.ai.aiNoticeIntro}DeepSeek。`).toBe(
-      '同意后，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 DeepSeek。',
+      '保持勾选时，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 DeepSeek。',
     )
     expect(COPY.ai.aiNoticePrivacy).toBe(
       '请勿填写敏感信息或未成年人信息，取消勾选仍可查看本地牌面与固定牌义。',
@@ -81,7 +85,6 @@ describe('用户可见固定文案', () => {
     expect(COPY.ai.dismiss).toBe('取消')
     expect(COPY.ai.baseLabel).toBe('固定牌义')
     expect(COPY.ai.enhancedLabel).toBe('AI 解读')
-    expect(COPY.ai.badge).toBe('AI 解读')
     expect(COPY.ai.entryDescription).toContain('进入结果页会自动让 AI')
     expect(COPY.ai.entryDescription).toContain('生成解读')
     expect(COPY.ai.entryDescription).not.toContain('未确认前不会发送任何内容')

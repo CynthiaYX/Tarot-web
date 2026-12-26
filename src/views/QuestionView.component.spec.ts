@@ -154,7 +154,7 @@ describe('QuestionView', () => {
     },
   )
 
-  it('shows two summary sentences; AI is off by default and enabled for this session only after explicit opt-in', async () => {
+  it('shows two summary sentences; AI is checked by default and authorized for this session on submit', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
 
@@ -183,8 +183,6 @@ describe('QuestionView', () => {
     )
 
     const consent = notice.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(false)
-    await consent.setValue(true)
     expect(consent.element.checked).toBe(true)
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
@@ -196,10 +194,12 @@ describe('QuestionView', () => {
     expect(consent.element.checked).toBe(false)
   })
 
-  it('submits a local-only session without AI authorization when the box is left unchecked', async () => {
+  it('submits a local-only session without AI authorization when the default check is removed', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(true)
+    await consent.setValue(false)
     expect(consent.element.checked).toBe(false)
 
     await enterQuestion(wrapper)
@@ -215,8 +215,6 @@ describe('QuestionView', () => {
     const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(false)
-    await consent.setValue(true)
     expect(consent.element.checked).toBe(true)
     await consent.setValue(false)
 
@@ -245,8 +243,6 @@ describe('QuestionView', () => {
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
     const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
 
-    expect(consent.element.checked).toBe(false)
-    await consent.setValue(true)
     expect(consent.element.checked).toBe(true)
     expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
       `${COPY.ai.aiNoticeIntro}DeepSeek。`,

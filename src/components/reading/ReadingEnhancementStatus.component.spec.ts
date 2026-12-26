@@ -15,12 +15,13 @@ describe('ReadingEnhancementStatus', () => {
     expect(wrapper.text()).not.toContain(COPY.ai.confirm)
   })
 
-  it('成功态标明 AI 来源，但不声称牌面事实由 AI 生成', () => {
+  it('成功态不额外渲染来源提示，解读正文由结果视图单独呈现', () => {
     const wrapper = mount(ReadingEnhancementStatus, {
       props: { state: 'ready', configured: true },
     })
-    expect(wrapper.get('[data-testid="ai-ready-badge"]').text()).toBe(COPY.ai.badge)
-    expect(wrapper.text()).toContain(COPY.ai.aiReadyNote)
+    expect(wrapper.text()).toBe('')
+    expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
+    expect(wrapper.find('.ai-status').exists()).toBe(false)
   })
 
   it('失败态使用固定说明，仅在启用时允许手动重试', async () => {

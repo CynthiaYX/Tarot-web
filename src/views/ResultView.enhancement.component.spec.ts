@@ -111,7 +111,6 @@ type ResultWrapper = Awaited<ReturnType<typeof mountResultView>>['wrapper']
 function expectLocalFacts(wrapper: ResultWrapper, session: ReadingSession) {
   expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(true)
   expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
-  expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
   expect(wrapper.text()).not.toContain(ENHANCEMENT_TEST_PATCH.summary)
   expect(wrapper.get('[data-testid="result-question"]').text()).toBe(session.question.text)
   expect(wrapper.findAll('[data-testid^="result-card-"]')).toHaveLength(3)
@@ -132,8 +131,8 @@ function expectAiResult(
   expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(true)
   expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="AI-placeholder"]').exists()).toBe(false)
-  expect(wrapper.get('[data-testid="ai-ready"]').text()).toContain(COPY.ai.badge)
-  expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(COPY.ai.badge)
+  expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
   expect(wrapper.findAll('[data-block]')).toHaveLength(7)
   expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
   expect(wrapper.get('[data-block="synthesis"] .section-copy').text()).toBe(
@@ -362,7 +361,8 @@ describe('ResultView · 逐局 AI 解读', () => {
       aiCache: cache,
     })
     expect(second.enhance).not.toHaveBeenCalled()
-    expect(refreshed.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(true)
+    expect(refreshed.wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
+    expect(refreshed.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
     expect(refreshed.wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
   })
 
@@ -388,7 +388,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     expectLocalFacts(wrapper, session)
     controlled.latest().resolve(createEnhancementResponse(controlled.latest().request))
     await flushView()
-    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(COPY.ai.badge)
+    expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
       version: 3,
       status: 'ready',
@@ -446,7 +446,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     controlled.latest().resolve(createEnhancementResponse(controlled.latest().request))
     await flushView()
     expect(wrapper.find('[data-testid="ai-retry"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="result-source-badge"]').text()).toBe(COPY.ai.badge)
+    expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
     expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
     expect(cache.value?.status).toBe('ready')
   })
@@ -489,7 +489,7 @@ describe('ResultView · 逐局 AI 解读', () => {
 
     call.resolve(createEnhancementResponse(call.request))
     await flushView()
-    expect(mounted.wrapper.get('[data-testid="result-source-badge"]').text()).toBe(COPY.ai.badge)
+    expect(mounted.wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
 
     mounted.readingStore.clearActiveSession = vi.fn(() => {
       mounted.readingStore.$patch({ session: null })
@@ -497,7 +497,6 @@ describe('ResultView · 逐局 AI 解读', () => {
     await mounted.wrapper.get('[data-testid="result-clear"]').trigger('click')
     await flushView()
     expect(mounted.readingStore.currentSession).toBeNull()
-    expect(mounted.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
     expect(mounted.wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
   })
 
@@ -519,7 +518,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     expect(mounted.readingStore.currentSession).toBeNull()
     call.resolve(createEnhancementResponse(call.request))
     await flushView()
-    expect(mounted.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
+    expect(mounted.wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
   })
 
   it('服务端安全阻断隐藏所有正常解读、本地牌面与重试入口', async () => {
@@ -575,7 +574,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     controlled.latest().resolve(createEnhancementResponse(controlled.latest().request))
     await flushView()
     expect(mounted.wrapper.get('[data-testid="result-question"]').text()).toBe(secondSession.question.text)
-    expect(mounted.wrapper.get('[data-testid="result-source-badge"]').text()).toBe(COPY.ai.badge)
+    expect(mounted.wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
     expect(mounted.wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
   })
 

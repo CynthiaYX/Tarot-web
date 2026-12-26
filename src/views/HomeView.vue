@@ -11,6 +11,7 @@ import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
+import puckWhispersUrl from '@/assets/puck-whispers.svg'
 import {
   normalizeEnhancementConfig,
   readEnhancementConfigFromEnv,
@@ -41,12 +42,11 @@ const appName = import.meta.env.VITE_APP_NAME || COPY.common.appName
 const navigationMessage = ref<string | null>(null)
 const busy = ref(false)
 const ctaEngaged = ref(false)
-// 只在句内第一处停顿分组，仍使用同一份文案；窄屏不会把「下一步」或「未来的」拆开。
+// 问句与邀请各占一行；每行再按停顿分组，让窄屏只在短语之间换行。
 const introPhrases =
-  COPY.home.intro.match(/[^。]+。?/g)?.flatMap((sentence) => {
-    const pause = sentence.search(/[，、]/)
-    return pause < 0 ? [sentence] : [sentence.slice(0, pause + 1), sentence.slice(pause + 1)]
-  }) ?? [COPY.home.intro]
+  COPY.home.intro.match(/[^。？！]+[。？！]?/g)?.map((sentence) =>
+    sentence.match(/[^，、；：]+[，、；：]?/g) ?? [sentence],
+  ) ?? [[COPY.home.intro]]
 
 const hasActiveSession = computed(() => readingStore.hasActiveSession)
 const questionText = computed(() => readingStore.currentSession?.question.text ?? '')
@@ -134,7 +134,19 @@ async function onStartNew(): Promise<void> {
       }"
     >
       <div class="home-view__copy home-view__copy--lead">
-        <p class="home-view__eyebrow">{{ COPY.home.eyebrow }}</p>
+        <div class="home-view__eyebrow-row">
+          <p class="home-view__eyebrow">{{ COPY.home.eyebrow }}</p>
+          <img
+            class="home-view__puck"
+            :src="puckWhispersUrl"
+            width="240"
+            height="188"
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+            data-testid="home-puck"
+          >
+        </div>
         <h1 class="home-view__title">{{ appName }}</h1>
         <p class="home-view__subtitle">{{ COPY.home.subtitle }}</p>
       </div>
@@ -148,10 +160,16 @@ async function onStartNew(): Promise<void> {
       <div class="home-view__copy home-view__copy--body">
         <p class="home-view__intro">
           <span
-            v-for="(phrase, index) in introPhrases"
-            :key="index"
-            class="home-view__intro-phrase"
-          >{{ phrase }}</span>
+            v-for="(sentence, sentenceIndex) in introPhrases"
+            :key="sentenceIndex"
+            class="home-view__intro-sentence"
+          >
+            <span
+              v-for="(phrase, phraseIndex) in sentence"
+              :key="phraseIndex"
+              class="home-view__intro-phrase"
+            >{{ phrase }}</span>
+          </span>
         </p>
 
         <RecoveryNotice
@@ -236,17 +254,27 @@ async function onStartNew(): Promise<void> {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 3.25rem 0 1.5rem;
+  padding: 1.5rem 0 1.5rem;
 }
 
 .home-view__copy {
   display: contents;
 }
 
+.home-view__eyebrow-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
 .home-view__eyebrow {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
   margin: 0;
   color: var(--color-accent);
   font-size: var(--font-size-xs);
@@ -261,6 +289,15 @@ async function onStartNew(): Promise<void> {
     background: linear-gradient(90deg, rgba(216, 179, 106, 0.12), rgba(237, 203, 141, 0.9));
     content: '';
   }
+}
+
+.home-view__puck {
+  flex: none;
+  width: clamp(4.25rem, 19vw, 7.5rem);
+  height: auto;
+  margin-bottom: -0.15rem;
+  pointer-events: none;
+  user-select: none;
 }
 
 .home-view__title {
@@ -293,6 +330,10 @@ async function onStartNew(): Promise<void> {
 
 .home-view__intro-phrase {
   display: inline-block;
+}
+
+.home-view__intro-sentence {
+  display: block;
 }
 
 .home-view__oracle {
@@ -517,12 +558,12 @@ async function onStartNew(): Promise<void> {
   }
 
   .home-view__eyebrow {
-    font-size: var(--font-size-label);
-    letter-spacing: 0.22em;
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.16em;
+  }
 
-    &::before {
-      width: 1.9rem;
-    }
+  .home-view__puck {
+    width: 7rem;
   }
 
   .home-view__title {
@@ -559,6 +600,21 @@ async function onStartNew(): Promise<void> {
   .home-view__button--ghost {
     align-self: stretch;
     width: 100%;
+  }
+}
+
+@media (min-width: 1200px) and (orientation: landscape) {
+  .home-view__eyebrow {
+    font-size: var(--font-size-label);
+    letter-spacing: 0.22em;
+
+    &::before {
+      width: 1.9rem;
+    }
+  }
+
+  .home-view__puck {
+    width: clamp(7.5rem, 10vw, 9.5rem);
   }
 }
 
@@ -601,6 +657,10 @@ async function onStartNew(): Promise<void> {
     &::before {
       width: 2.3rem;
     }
+  }
+
+  .home-view__puck {
+    width: clamp(9rem, 10vw, 10.5rem);
   }
 
   .home-view__title {

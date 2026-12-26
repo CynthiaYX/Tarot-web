@@ -13,7 +13,7 @@ export { TAROT_CONTENT_NOTICE, TAROT_DISCLAIMER }
  */
 export const COPY = {
   common: {
-    appName: '塔罗自我探索',
+    appName: '皮球的塔罗悄悄话',
     confirm: '确定',
     cancel: '取消',
     closeToast: '关闭提示',
@@ -24,10 +24,9 @@ export const COPY = {
     result: '正在打开解读…',
 },
 home: {
-    eyebrow: 'SELF-EXPLORATION',
-    subtitle: '塔罗辅助下的自我探索与行动启发',
-    intro:
-      '把注意力带回自己的感受、事实、边界和下一步。牌面是一种整理线索的方式，不是对未来的确定答案。',
+    eyebrow: 'PI TAROT · LITTLE WHISPERS',
+    subtitle: '嘘，皮球把耳朵凑过来了。',
+    intro: '有什么心事，想说给皮球听？写下你的问题，翻开塔罗牌，找找藏在画里的小小暗示。',
     sessionTitle: '当前有一场活动牌局',
     continue: '继续上次',
     viewResult: '查看上次结果',
@@ -155,7 +154,7 @@ home: {
     },
   },
   ai: {
-    aiNoticeIntro: '同意后，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 ',
+    aiNoticeIntro: '保持勾选时，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 ',
     consentLabel: '本局启用 AI 自动解读',
     privacyDetailsLabel: '隐私详情',
     aiRetentionLabel: '数据留存说明',
@@ -169,7 +168,6 @@ home: {
     turnstilePrivacyPolicy: '查看 Cloudflare Turnstile 隐私附录（新窗口打开）',
     aiStorageNote:
       'AI 解读随这局牌保存在当前浏览器，刷新页面可复用；新开或清除牌局时一并删除。',
-    aiReadyNote: '本次解读由 AI 生成；牌面事实与固定牌义来自本地内容。',
     skippedNote: '本局未启用 AI 自动解读，未发送给 AI 服务。当前仅展示本地牌面与固定牌义。',
     disabledNote: 'AI 自动解读当前未启用，当前仅展示本地牌面与固定牌义。',
     legacyDisclosureNote: '本局未确认 AI 自动解读授权，未向 AI 发送内容，仅展示本地牌面与固定牌义。',
@@ -199,7 +197,6 @@ home: {
     cancelRequest: '取消本次请求',
     baseLabel: '固定牌义',
     enhancedLabel: 'AI 解读',
-    badge: 'AI 解读',
     toggleLabel: '切换解读版本',
     retry: '重试 AI 解读',
     retryHint: '手动重试会发起一次新的请求，可能产生新的费用。',

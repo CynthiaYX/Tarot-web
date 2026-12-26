@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 188" fill="none">
+  <defs>
+    <radialGradient id="aura" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.35" stop-color="#b592dd" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#b592dd" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coat" cx="0.42" cy="0.24" r="0.8">
+      <stop offset="0" stop-color="#a6b6ca"/>
+      <stop offset="0.52" stop-color="#7e91aa"/>
+      <stop offset="1" stop-color="#506581"/>
+    </radialGradient>
+    <radialGradient id="coatShade" cx="0.42" cy="0.3" r="0.72">
+      <stop offset="0" stop-color="#71869f"/>
+      <stop offset="1" stop-color="#40536e"/>
+    </radialGradient>
+    <radialGradient id="goldFur">
+      <stop offset="0" stop-color="#f0d39e" stop-opacity="0.95"/>
+      <stop offset="0.56" stop-color="#d8b786" stop-opacity="0.66"/>
+      <stop offset="1" stop-color="#bda782" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="muzzle" cx="0.5" cy="0.35" r="0.76">
+      <stop offset="0" stop-color="#f7e6c9"/>
+      <stop offset="0.72" stop-color="#e1c89f"/>
+      <stop offset="1" stop-color="#c6a97e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="eye" cx="0.42" cy="0.66" r="0.64">
+      <stop offset="0" stop-color="#ffe7a0"/>
+      <stop offset="0.56" stop-color="#e8ad56"/>
+      <stop offset="0.88" stop-color="#ba7337"/>
+      <stop offset="1" stop-color="#75462f"/>
+    </radialGradient>
+    <radialGradient id="ear" cx="0.5" cy="0.75" r="0.78">
+      <stop offset="0" stop-color="#e9c3a3"/>
+      <stop offset="0.72" stop-color="#bd918b"/>
+      <stop offset="1" stop-color="#667790"/>
+    </radialGradient>
+    <linearGradient id="tail" x1="135" y1="108" x2="210" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4a5f7b"/>
+      <stop offset="0.48" stop-color="#7f94ad"/>
+      <stop offset="0.8" stop-color="#a7b5c6"/>
+      <stop offset="1" stop-color="#e0bf8b"/>
+    </linearGradient>
+    <linearGradient id="card" x1="139" y1="101" x2="177" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3d2a5d"/>
+      <stop offset="0.5" stop-color="#281941"/>
+      <stop offset="1" stop-color="#180f2b"/>
+    </linearGradient>
+    <radialGradient id="starGlow">
+      <stop offset="0" stop-color="#ffe7a2" stop-opacity="0.65"/>
+      <stop offset="0.55" stop-color="#e6b96f" stop-opacity="0.19"/>
+      <stop offset="1" stop-color="#e6b96f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="star" x1="149" y1="122" x2="172" y2="163" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff7d6"/>
+      <stop offset="0.45" stop-color="#f6d68b"/>
+      <stop offset="1" stop-color="#cf9c52"/>
+    </linearGradient>
+    <linearGradient id="paw" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#95a7bd"/>
+      <stop offset="1" stop-color="#617692"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="shadow" x="-30%" y="-30%" width="170%" height="170%">
+      <feDropShadow dx="1" dy="3" stdDeviation="2.5" flood-color="#0a0614" flood-opacity="0.54"/>
+    </filter>
+  </defs>
+
+  <!-- A little stardust; the page supplies the night sky. -->
+  <g opacity="0.8">
+    <path d="M29 38C29 43 30 44 35 44C30 44 29 45 29 50C29 45 28 44 23 44C28 44 29 43 29 38Z" fill="#eed59c"/>
+    <path d="M217 28C217 32 218 33 222 33C218 33 217 34 217 38C217 34 216 33 212 33C216 33 217 32 217 28Z" fill="#eed59c"/>
+    <path d="M225 62L227 67L232 69L227 71L225 76L223 71L218 69L223 67L225 62Z" fill="#d8b36a" opacity="0.78"/>
+    <circle cx="42" cy="22" r="1.5" fill="#f5dfb0" opacity="0.72"/>
+    <circle cx="18" cy="75" r="1.3" fill="#d8b36a" opacity="0.62"/>
+    <circle cx="203" cy="17" r="1.1" fill="#d8d3ed" opacity="0.8"/>
+    <circle cx="230" cy="47" r="1.2" fill="#d8d3ed" opacity="0.55"/>
+  </g>
+  <ellipse cx="120" cy="116" rx="113" ry="67" fill="url(#aura)"/>
+
+  <!-- The curl of the tail stays behind the card. -->
+  <g stroke-linecap="round">
+    <path d="M142 118C165 130 193 128 209 111C222 97 220 76 208 66C198 58 183 63 183 76C183 86 191 91 198 86" stroke="url(#tail)" stroke-width="19"/>
+    <g stroke="#405570" stroke-width="5" opacity="0.76">
+      <path d="M165 122L162 131"/>
+      <path d="M183 124L180 132"/>
+      <path d="M199 118L194 124"/>
+      <path d="M210 105L204 101"/>
+      <path d="M214 90L207 90"/>
+      <path d="M209 73L203 77"/>
+    </g>
+    <path d="M199 86C190 88 183 81 183 73" stroke="#d5b27b" stroke-width="13" opacity="0.74"/>
+  </g>
+
+  <!-- A soft, low loaf of a body. -->
+  <g filter="url(#soft)" opacity="0.6">
+    <ellipse cx="118" cy="158" rx="66" ry="11" fill="#110a20"/>
+  </g>
+  <path d="M57 122C58 100 79 89 108 89C140 89 163 103 166 127C168 145 154 155 131 157C101 160 65 154 57 139C54 134 54 128 57 122Z" fill="url(#coatShade)"/>
+  <path d="M74 116C77 104 91 98 105 101C118 104 121 118 119 134C116 147 98 152 83 145C73 140 70 130 74 116Z" fill="url(#goldFur)"/>
+  <path d="M64 128C70 125 75 125 81 127M142 132C149 128 155 128 160 132" stroke="#364a65" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- Head: tilted towards the whisper, ears standing to listen. -->
+  <g transform="rotate(-12 100 75)" filter="url(#shadow)">
+    <path d="M58 68C48 57 43 39 48 26C50 21 55 20 60 24L87 43Z" fill="#70849e" stroke="#425671" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M114 43L140 23C145 19 150 21 151 27C153 42 147 57 139 68Z" fill="#8194ad" stroke="#425671" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M55 59C51 49 48 38 50 32L74 46Z" fill="url(#ear)"/>
+    <path d="M125 46L144 30C145 43 141 53 136 59Z" fill="url(#ear)"/>
+    <g stroke="#f7e1c0" stroke-width="1.7" stroke-linecap="round" opacity="0.86">
+      <path d="M52 43L56 52M57 41L60 49"/>
+      <path d="M138 39L135 48M143 40L140 48"/>
+    </g>
+
+    <path d="M98 34C117 30 137 40 146 57C157 75 153 96 133 106C115 116 81 116 63 106C44 96 40 75 50 57C59 40 78 34 98 34Z" fill="url(#coat)" stroke="#405570" stroke-width="2"/>
+
+    <!-- Warm golden cheeks under cool blue tabby markings. -->
+    <ellipse cx="69" cy="88" rx="27" ry="22" fill="url(#goldFur)"/>
+    <ellipse cx="132" cy="88" rx="26" ry="22" fill="url(#goldFur)"/>
+    <ellipse cx="99" cy="93" rx="31" ry="20" fill="url(#muzzle)"/>
+
+    <g stroke="#3d516d" stroke-linecap="round" fill="none">
+      <path d="M98 40C97 46 97 52 98 58" stroke-width="5" opacity="0.72"/>
+      <path d="M82 43C84 49 87 54 91 57" stroke-width="4.4" opacity="0.68"/>
+      <path d="M114 42C111 49 108 54 105 57" stroke-width="4.4" opacity="0.68"/>
+      <path d="M66 46C68 50 70 52 73 54" stroke-width="3.4" opacity="0.49"/>
+      <path d="M128 45C126 49 124 52 122 54" stroke-width="3.4" opacity="0.49"/>
+      <path d="M51 76C56 78 61 78 66 76" stroke-width="3.3" opacity="0.67"/>
+      <path d="M54 85C59 85 64 83 68 81" stroke-width="3" opacity="0.64"/>
+      <path d="M143 74C138 77 133 78 128 77" stroke-width="3.3" opacity="0.67"/>
+      <path d="M140 83C135 84 131 82 127 81" stroke-width="3" opacity="0.64"/>
+    </g>
+
+    <!-- Round copper eyes, dark pupils and two bright catchlights. -->
+    <g>
+      <ellipse cx="77" cy="77" rx="12.4" ry="13" fill="#34283e"/>
+      <ellipse cx="121" cy="77" rx="12.4" ry="13" fill="#34283e"/>
+      <ellipse cx="77" cy="77" rx="10.5" ry="11.3" fill="url(#eye)"/>
+      <ellipse cx="121" cy="77" rx="10.5" ry="11.3" fill="url(#eye)"/>
+      <ellipse cx="77.5" cy="77.5" rx="6.3" ry="8.3" fill="#21182d"/>
+      <ellipse cx="120.5" cy="77.5" rx="6.3" ry="8.3" fill="#21182d"/>
+      <circle cx="73.8" cy="73" r="2.8" fill="#fff9e9"/>
+      <circle cx="117" cy="73" r="2.8" fill="#fff9e9"/>
+      <circle cx="81" cy="82" r="1.25" fill="#ffe6ac" opacity="0.78"/>
+      <circle cx="124.2" cy="82" r="1.25" fill="#ffe6ac" opacity="0.78"/>
+    </g>
+
+    <!-- Tiny rose nose and a curious little smile. -->
+    <path d="M94 87C97 85 101 85 104 87C104 90 102 92 99 93C96 92 94 90 94 87Z" fill="#cc8e94" stroke="#946371" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M99 93L99 98M99 98C97 102 91 101 89 97M99 98C101 102 107 101 109 97" stroke="#765360" stroke-width="1.7" stroke-linecap="round"/>
+    <g fill="#a78979" opacity="0.66">
+      <circle cx="86" cy="93" r="1"/><circle cx="82" cy="96" r="0.9"/>
+      <circle cx="112" cy="93" r="1"/><circle cx="116" cy="96" r="0.9"/>
+    </g>
+    <g stroke="#fff2dc" stroke-width="1.15" stroke-linecap="round" opacity="0.72">
+      <path d="M78 92C64 86 53 85 43 86"/>
+      <path d="M77 96C64 94 52 96 42 100"/>
+      <path d="M120 92C134 86 145 85 155 86"/>
+      <path d="M121 96C134 94 146 96 156 100"/>
+    </g>
+  </g>
+
+  <!-- One star-kissed card, with two short paws resting on its edge. -->
+  <g transform="rotate(-9 161 143)" filter="url(#shadow)">
+    <rect x="133" y="101" width="56" height="82" rx="6" fill="url(#card)" stroke="#d7b170" stroke-width="1.8"/>
+    <rect x="138" y="106" width="46" height="72" rx="3" stroke="#b89664" stroke-width="0.9" opacity="0.74"/>
+    <path d="M142 108L144 110L142 112L140 110ZM178 108L180 110L178 112L176 110ZM142 172L144 174L142 176L140 174ZM178 172L180 174L178 176L176 174Z" fill="#e6c684" opacity="0.84"/>
+    <circle cx="161" cy="143" r="28" fill="url(#starGlow)"/>
+    <g filter="url(#glow)">
+      <path d="M161 120C163 134 169 138 184 140C169 142 163 146 161 161C159 146 153 142 138 140C153 138 159 134 161 120Z" fill="url(#star)"/>
+    </g>
+    <path d="M161 130C162 137 164 139 171 140C164 141 162 143 161 150C160 143 158 141 151 140C158 139 160 137 161 130Z" fill="#fff5cf" opacity="0.95"/>
+    <circle cx="161" cy="140" r="2.1" fill="#fffbea"/>
+    <g fill="#ebcb8f">
+      <circle cx="161" cy="115" r="1.35"/>
+      <circle cx="161" cy="166" r="1.1"/>
+      <circle cx="148" cy="122" r="1"/>
+      <circle cx="174" cy="158" r="1.1"/>
+      <path d="M174 116C174 118 175 118.5 177 118.5C175 118.5 174 119 174 121C174 119 173 118.5 171 118.5C173 118.5 174 118 174 116Z"/>
+      <path d="M146 159C146 161 147 161.5 149 161.5C147 161.5 146 162 146 164C146 162 145 161.5 143 161.5C145 161.5 146 161 146 159Z"/>
+    </g>
+  </g>
+  <g stroke-linecap="round">
+    <path d="M112 116C115 112 121 113 125 119" stroke="url(#paw)" stroke-width="19"/>
+    <path d="M140 116C143 111 149 112 153 118" stroke="url(#paw)" stroke-width="18"/>
+    <ellipse cx="126" cy="122" rx="15" ry="11" transform="rotate(12 126 122)" fill="url(#paw)" stroke="#526985" stroke-width="1.3"/>
+    <ellipse cx="153" cy="121" rx="14" ry="10.5" transform="rotate(-6 153 121)" fill="url(#paw)" stroke="#526985" stroke-width="1.3"/>
+    <path d="M122 130C122 127 122 125 124 123M134 132C134 129 134 127 133 125" stroke="#415773" stroke-width="1.6" opacity="0.72"/>
+    <path d="M148 129C148 127 148 125 149 123M158 128C158 126 158 124 157 122" stroke="#415773" stroke-width="1.6" opacity="0.72"/>
+  </g>
+</svg>

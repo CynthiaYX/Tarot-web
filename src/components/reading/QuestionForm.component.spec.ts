@@ -21,6 +21,7 @@ describe('QuestionForm', () => {
       slots: {
         heading: '<h2>页面标题</h2>',
         guidance: '<p>提问说明</p>',
+        'ai-notice': '<p>AI 说明</p>',
         notices: '<p>当前牌局提醒</p>',
       },
     })
@@ -31,6 +32,7 @@ describe('QuestionForm', () => {
       '写下此刻想探索的问题',
       '可以从这些问题开始',
       '提问说明',
+      'AI 说明',
       '当前牌局提醒',
       '请先填写问题',
       '开始探索',

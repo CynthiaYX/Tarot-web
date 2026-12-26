@@ -49,18 +49,6 @@ const mode = computed(() => {
   </aside>
 
   <aside
-    v-else-if="mode === 'ready'"
-    class="ai-status ai-status--ready"
-    data-testid="ai-ready"
-  >
-    <span
-      class="ai-status__badge"
-      data-testid="ai-ready-badge"
-    >{{ COPY.ai.badge }}</span>
-    <p class="ai-status__copy">{{ COPY.ai.aiReadyNote }}</p>
-  </aside>
-
-  <aside
     v-else-if="mode === 'unavailable'"
     class="ai-status ai-status--notice"
     data-testid="ai-error"
@@ -132,16 +120,6 @@ const mode = computed(() => {
 .ai-status__title {
   color: var(--color-text);
   font-size: var(--font-size-base);
-  font-weight: 600;
-}
-
-.ai-status__badge {
-  justify-self: start;
-  padding: 0.125rem 0.625rem;
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-pill);
-  color: var(--color-accent);
-  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 

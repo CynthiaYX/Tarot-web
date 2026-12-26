@@ -15,7 +15,7 @@ describe('application store', () => {
   it('exposes the initialized application state', () => {
     const store = useAppStore()
 
-    expect(store.applicationName).toBe('塔罗自我探索')
+    expect(store.applicationName).toBe('皮球的塔罗悄悄话')
     expect(store.runtimeStatus).toBe('ready')
     expect(store.architectureSummary).toContain('Vue 3')
     expect(store.architectureSummary).not.toContain('uni-app')

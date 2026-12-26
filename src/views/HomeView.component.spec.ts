@@ -43,6 +43,27 @@ function session(
 }
 
 describe('HomeView', () => {
+  it('用皮球的开场介绍站点，并让问句与邀请各占一行', async () => {
+    const { wrapper } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: { reading: { session: null, recoveryStatus: 'empty' } },
+    })
+
+    expect(wrapper.get('h1').text()).toBe(COPY.common.appName)
+    expect(wrapper.get('.home-view__subtitle').text()).toBe(COPY.home.subtitle)
+    expect(wrapper.findAll('.home-view__intro-sentence')).toHaveLength(2)
+    expect(wrapper.findAll('.home-view__intro-phrase').map((phrase) => phrase.text())).toEqual([
+      '有什么心事，',
+      '想说给皮球听？',
+      '写下你的问题，',
+      '翻开塔罗牌，',
+      '找找藏在画里的小小暗示。',
+    ])
+    const puck = wrapper.get('[data-testid="home-puck"]')
+    expect(puck.attributes('alt')).toBe('')
+    expect(puck.attributes('aria-hidden')).toBe('true')
+  })
+
   it('没有活动牌局时只显示开始按钮', async () => {
     const { wrapper } = await mountWebComponent(HomeView, {
       initialRoute: '/',
