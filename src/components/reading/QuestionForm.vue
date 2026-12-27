@@ -490,7 +490,7 @@ function submit(): void {
 
   .question-form__fields {
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(18rem, 0.9fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: clamp(2.5rem, 4vw, 4rem);
     row-gap: 1.25rem;
     align-items: start;
@@ -527,6 +527,35 @@ function submit(): void {
     grid-column: 2;
     grid-row: 2;
     align-self: start;
+  }
+
+  // 收起时两栏共用弹性中行；展开后恢复两行，避免隐私长文把提交按钮推到底部。
+  .question-form__fields:has(.question-form__ai details:not([open])) {
+    grid-template-rows: auto 1fr auto;
+
+    .question-form__input-column {
+      grid-row: 1 / 3;
+      align-self: stretch;
+    }
+
+    .question-form__input {
+      display: flex;
+      flex-direction: column;
+      flex-grow: 1;
+    }
+
+    .question-input {
+      flex-grow: 1;
+    }
+
+    .question-form__actions {
+      grid-row: 3;
+    }
+
+    .question-form__ai {
+      grid-row: 2 / 4;
+      align-self: end;
+    }
   }
 
   .question-form__examples {

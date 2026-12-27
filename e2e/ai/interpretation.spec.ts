@@ -311,13 +311,24 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
   test('桌面提问页：默认勾选的 AI 说明位于右下，展开隐私详情后不遮挡提交区', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 720 })
     await withServer({ name: 'question-layout-desktop', mode: 'fake', delayMs: 0 }, async (server) => {
       await page.goto(`${server.origin}/question`)
       await expect(page.getByTestId('question-input')).toBeVisible()
       await expect(page.getByTestId('ai-consent')).toBeChecked()
 
       const disclosure = page.getByTestId('ai-disclosure-notice')
+      for (const [width, height] of [[1848, 1112], [1024, 768], [1280, 720]] as const) {
+        await page.setViewportSize({ width, height })
+        const category = await visibleBox(page, '.question-form__category')
+        const examples = await visibleBox(page, '.question-form__examples')
+        const button = await visibleBox(page, '[data-testid="question-submit"]')
+        const card = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
+        expect(Math.abs(category.width - examples.width)).toBeLessThanOrEqual(2)
+        expect(Math.abs(category.y - examples.y)).toBeLessThanOrEqual(2)
+        expect(Math.abs(button.y + button.height - card.y - card.height)).toBeLessThanOrEqual(2)
+        expect(button.y + button.height).toBeLessThanOrEqual(height)
+      }
+
       await disclosure.getByText(COPY.ai.privacyDetailsLabel).click()
       await expect(disclosure.getByTestId('ai-provider-name')).toBeVisible()
 

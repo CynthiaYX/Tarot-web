@@ -4,6 +4,8 @@ import path from 'node:path'
 import { ACTIVE_SESSION_STORAGE_KEY } from '../src/adapters/storage/active-session'
 import {
   createCompletedSession,
+  createReadySession,
+  createRevealingSession,
   createSelectingSession,
 } from '../src/test/component/fixtures'
 
@@ -83,6 +85,14 @@ async function boxOf(locator: Locator): Promise<Box> {
   const box = await locator.boundingBox()
   expect(box, '目标元素应具有可见布局框').not.toBeNull()
   return box!
+}
+
+async function expectReadingEdges(page: Page, lastItem: string) {
+  const heading = await boxOf(page.locator('.content__controls .page-heading'))
+  const bottom = await boxOf(page.locator(`.content__controls > ${lastItem}`))
+  const deck = await boxOf(page.getByTestId('tarot-deck'))
+  expect(Math.abs(heading.y - deck.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(bottom.y + bottom.height - deck.y - deck.height)).toBeLessThanOrEqual(2)
 }
 
 function fontSize(locator: Locator): Promise<number> {
@@ -250,6 +260,7 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
     // 标题与整张表单共用中轴；左侧填写、右侧从示例开始，两栏顶端对齐。
     expect(Math.abs((title.x + title.width / 2) - (form.x + form.width / 2))).toBeLessThanOrEqual(2)
     expect(Math.abs(category.y - examples.y)).toBeLessThanOrEqual(2)
+    expect(Math.abs(category.width - examples.width)).toBeLessThanOrEqual(2)
     expect(examples.x).toBeGreaterThan(input.x + input.width)
     expect(guidance.x).toBeGreaterThanOrEqual(examples.x - 1)
     expect(guidance.y).toBeGreaterThanOrEqual(examples.y + examples.height - 1)
@@ -270,6 +281,7 @@ async function expectDesktopLayout(page: Page, slug: (typeof PAGES)[number]['slu
     expect(content.width).toBeGreaterThan(900)
     const panel = await boxOf(page.locator('.control-panel'))
     const stage = await boxOf(page.locator('.reading-stage'))
+    await expectReadingEdges(page, '.control-panel')
     // 左栏问题卡与操作独立于右侧星盘舞台，保留 28–44px 的清晰呼吸间距。
     const columnGap = stage.x - (panel.x + panel.width)
     expect(columnGap).toBeGreaterThanOrEqual(27)
@@ -378,6 +390,51 @@ function schemaOrder(page: Page): Promise<(string | null)[]> {
     nodes.map((node) => node.getAttribute('data-block')),
   )
 }
+
+for (const viewport of [
+  { width: 1024, height: 768 },
+  { width: 1366, height: 720 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`Reading ${viewport.width} · 准备到选牌与牌桌上下对齐`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await seedSession(page, createReadySession())
+    await page.goto('/reading')
+    await expect(page.getByTestId('start-shuffle')).toBeVisible()
+    await expectReadingEdges(page, '.text-button')
+    await page.getByTestId('start-shuffle').click()
+    const deck = page.getByTestId('tarot-deck')
+    await expect(deck).toHaveClass(/phase-shuffling/)
+    await expectReadingEdges(page, '.question-card')
+    await expect(deck).toHaveClass(/phase-cutting/)
+    await expectReadingEdges(page, '.control-panel')
+    await page.getByTestId('cut-confirm').click()
+    await expect(deck).toHaveClass(/phase-spreading/)
+    await expectReadingEdges(page, '.control-panel')
+    await expect(deck).toHaveClass(/phase-selecting/)
+    await expectReadingEdges(page, '.control-panel')
+  })
+
+  test(`Reading ${viewport.width} · 翻牌提示与牌桌下沿对齐`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await seedSession(page, createRevealingSession())
+    await page.goto('/reading')
+    await expect(page.locator('.reveal-panel')).toBeVisible()
+    await expectReadingEdges(page, '.reveal-panel')
+  })
+}
+
+test('Reading · 矮屏展开长问题后操作区与牌桌仍对齐', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 680 })
+  await seedSession(page, createReadySession('我可以从哪些方面重新整理近期的工作方向？'.repeat(9)))
+  await page.goto('/reading')
+  await page.getByTestId('toggle-question').click()
+  await expectReadingEdges(page, '.text-button')
+  const question = await boxOf(page.locator('.question-card'))
+  const panel = await boxOf(page.locator('.control-panel'))
+  expect(panel.y).toBeGreaterThan(question.y + question.height)
+  await expectNoHorizontalOverflow(page)
+})
 
 for (const viewport of VIEWPORTS) {
   test.describe(`步骤 8 · ${viewport.name}`, () => {

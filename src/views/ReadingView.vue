@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
   }
 }
 
-// 桌面横屏：问题与当前步骤收成一条窄栏，牌桌占据其余宽度，两者作为一组垂直居中。
+// 桌面横屏：两栏整体居中，左栏的标题和操作分别对齐牌桌上下沿。
 @media (min-width: 1024px) and (orientation: landscape) {
   .page {
     display: flex;
@@ -751,7 +751,7 @@ onBeforeUnmount(() => {
   .content {
     display: grid;
     grid-template-columns: clamp(17.5rem, 21vw, 21.25rem) minmax(0, 1fr);
-    align-items: center;
+    align-items: stretch;
     column-gap: clamp(1.75rem, 2.6vw, 2.75rem);
     row-gap: 0;
     width: 100%;
@@ -769,17 +769,23 @@ onBeforeUnmount(() => {
   }
 
   .content__controls {
-    justify-content: center;
     gap: 0.9rem;
   }
 
+  // 洗牌、落位时没有操作区，由问题卡承接底部；返回按钮紧跟主操作。
+  .control-panel,
+  .content__controls:not(:has(> .control-panel)) > .question-card {
+    margin-top: auto;
+  }
+
   .content__stage {
-    justify-content: center;
     gap: 0;
   }
 
   .reading-stage {
-    align-self: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 0 auto;
   }
 
   .page-heading {
