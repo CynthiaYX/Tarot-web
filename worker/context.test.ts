@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { buildModelContext } from './context'
 import {
   TAROT_CARD_DEFINITIONS,
-  TAROT_READING_COPY,
   TAROT_THREAD_DEFINITIONS,
   THREE_CARD_SPREAD,
 } from '../src/content/tarot'
@@ -21,42 +20,25 @@ function build(request = makeValidRequest(), modelId = 'fake-test-model') {
 describe('buildModelContext — 白名单与方向隔离', () => {
   it('顶层、牌、牌义字段严格白名单，没有方向枚举、牌库或密钥字段', () => {
     const context = build()
-    expect(Object.keys(context).sort()).toEqual(
-      [
-        'cards',
-        'modelId',
-        'promptVersion',
-        'question',
-        'spread',
-        'versions',
-      ].sort(),
-    )
-    expect(context.promptVersion).toBe('reading-zh-v2')
-    expect(context.modelId).toBe('fake-test-model')
-    expect(context.versions).toEqual({
-      contentVersion: 'tarot-content-v0.3',
-      engineVersion: 'tarot-engine-v2',
-      spreadVersion: 'spread-v1',
-    })
+    expect(Object.keys(context)).toEqual(['question', 'cards'])
+    expect(context.question).toEqual({ text: makeValidRequest().question.text, topic: '事业' })
     expect(context.cards).toHaveLength(3)
-    expect(context.spread.positions).toHaveLength(3)
     for (const card of context.cards) {
       expect(Object.keys(card).sort()).toEqual(
         [
-          'cardId',
           'cardName',
           'instruction',
           'meaning',
-          'orientation',
           'orientationLabel',
           'positionId',
           'positionName',
         ].sort(),
       )
       expect(Object.keys(card.meaning).sort()).toEqual(
-        ['core', 'imbalance', 'practice', 'reflectionQuestion', 'threads'].sort(),
+        ['core', 'examples', 'imbalance', 'threads'],
       )
-      expect(['upright', 'reversed']).toContain(card.orientation)
+      expect(Object.keys(card.meaning.examples).sort()).toEqual(['practice', 'reflectionQuestion'])
+      expect(['正位', '逆位']).toContain(card.orientationLabel)
     }
     const serialized = JSON.stringify(context)
     for (const forbiddenKey of [
@@ -107,53 +89,44 @@ describe('buildModelContext — 白名单与方向隔离', () => {
     const shuffled = makeValidRequest({ cards: [...base.cards].reverse() })
     const context = build(shuffled)
     expect(context.cards.map((card) => card.positionId)).toEqual(['situation', 'obstacle', 'advice'])
-    expect(context.cards.map((card) => card.cardId)).toEqual([
-      'major-00-the-fool',
-      'major-02-the-high-priestess',
-      'major-03-the-empress',
-    ])
+    expect(context.cards.map((card) => card.cardName)).toEqual(['愚者', '女祭司', '皇后'])
     expect(context.cards.map((card) => card.orientationLabel)).toEqual(['正位', '正位', '逆位'])
     expect(context.cards.map((card) => card.instruction)).toEqual(
       THREE_CARD_SPREAD.positions.map((position) => position.instruction),
     )
   })
 
-  it('不同主题选择对应主题牌义与主题标题', () => {
-    const request = makeValidRequest({
-      question: { category: 'relationship', text: '我该怎样和伴侣谈一谈最近的疏远？' },
-    })
+  it.each([
+    ['general', '综合'], ['career', '事业'], ['decision', '选择'],
+    ['relationship', '关系'], ['personal-growth', '成长'],
+  ] as const)('主题 %s 采用真实中文名称和相应牌义，独立标出实践与反思举例', (category, topic) => {
+    const request = makeValidRequest({ question: { category, text: '我该怎么开口？' } })
     const context = build(request)
-    expect(context.question.category).toBe('relationship')
-    expect(context.question.topicTitle).toBe(TAROT_READING_COPY.topics.relationship.title)
+    expect(context.question).toEqual({ text: request.question.text, topic })
     for (const card of context.cards) {
-      const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === card.cardId)
-      const meaning = resolveMeaningBlock(definition!, 'relationship', card.orientation)
-      expect(card.meaning.core).toBe(meaning!.core)
-      expect(card.meaning.imbalance).toBe(meaning!.imbalance)
-      expect(card.meaning.practice).toBe(meaning!.practice)
-      expect(card.meaning.reflectionQuestion).toBe(meaning!.reflectionQuestion)
+      const fact = request.cards.find((entry) => entry.positionId === card.positionId)!
+      const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === fact.cardId)!
+      const meaning = resolveMeaningBlock(definition, category, fact.orientation)!
+      expect(card.cardName).toBe(definition.name)
+      expect(card.meaning.core).toBe(meaning.core)
+      expect(card.meaning.imbalance).toBe(meaning.imbalance)
+      expect(card.meaning.examples).toEqual({
+        practice: meaning.practice,
+        reflectionQuestion: meaning.reflectionQuestion,
+      })
+      expect(card.meaning.threads).toEqual(
+        meaning.threads.map((id) => TAROT_THREAD_DEFINITIONS.find((thread) => thread.id === id)!.label),
+      )
     }
   })
 
-  it('只保留每张牌当前方向的固定线索引用，不生成共享线索或规则基准', () => {
-    const request = makeValidRequest()
-    const context = build(request)
-    expect(context).not.toHaveProperty('baseline')
-    expect(context).not.toHaveProperty('sharedThreads')
-    const serialized = JSON.stringify(context)
-    for (const forbidden of ['"baseline"', '"sharedThreads"', '"participants"', '"resonance"']) {
-      expect(serialized).not.toContain(forbidden)
-    }
-    for (const card of context.cards) {
-      const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === card.cardId)!
-      const meaning = resolveMeaningBlock(definition, request.question.category, card.orientation)!
-      expect(card.meaning.threads).toEqual(
-        meaning.threads.map((threadId) => ({
-          id: threadId,
-          label: TAROT_THREAD_DEFINITIONS.find((thread) => thread.id === threadId)!.label,
-        })),
-      )
-    }
+  it('同牌同主题只改一个条件时原样保留差异，不把推断写入牌义', () => {
+    const text = '我要和主管谈反馈，只能发消息，怎么开口？'
+    const revised = text.replace('只能发消息', '只能当面说')
+    const first = build(makeValidRequest({ question: { category: 'career', text } }))
+    const second = build(makeValidRequest({ question: { category: 'career', text: revised } }))
+    expect(first.question.text).toBe(text)
+    expect(second).toEqual({ ...first, question: { text: revised, topic: '事业' } })
   })
 
   it('问题全文保留（含较长文本与需要规范化的空白）', () => {

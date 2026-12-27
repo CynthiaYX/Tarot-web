@@ -109,6 +109,24 @@ describe('assembleAiReading：完整 AI 解读装配', () => {
     ).not.toThrow()
   })
 
+  it.each([
+    ['我们最近的生活节奏不太一致，该怎样重新协商共同的相处时间？', '你们作息不一样，要是每次都由一个人定时间，另一个人就只剩下答应或推掉。趁这周的安排还没定，问问彼此哪天有空，先约一次就好。'],
+    ['当我想为关系承担更多责任时，怎样判断这是关心而不是控制？', '关心和控制的区别，有时就在对方说“不用”之后。你可以先问一句“这件事你想让我帮到哪儿？”，再给对方一点时间回答。'],
+  ])('同牌双问的自然综合无需点名牌位，装配不改写：%s', (text, synthesis) => {
+    const request = {
+      ...REQUEST,
+      question: { category: 'relationship', text },
+      cards: [
+        { positionId: 'situation', cardId: 'minor-cups-two', orientation: 'reversed' },
+        { positionId: 'obstacle', cardId: 'major-04-the-emperor', orientation: 'reversed' },
+        { positionId: 'advice', cardId: 'minor-wands-eight', orientation: 'upright' },
+      ],
+    }
+    expect(assembleAiReading({ request, response: response({ synthesis }) })).toMatchObject({
+      ok: true, value: { synthesis },
+    })
+  })
+
   it('重复装配逐字段相等，同一输入不被修改', () => {
     const input = { request: REQUEST, response: response() }
     const before = JSON.stringify(input)
@@ -208,6 +226,7 @@ describe('assembleAiReading：完整 AI 解读装配', () => {
       { patch: { ...PATCH, source: 'ai' }, meta: (response() as { meta: unknown }).meta },
       response({}, { modelId: '' }),
       response({}, { promptVersion: 'reading-zh-v1' }),
+      response({}, { promptVersion: 'reading-zh-v2' }),
       response({}, { contentVersion: 'old' }),
       response({}, { engineVersion: 'old' }),
       response({}, { spreadVersion: 'old' }),

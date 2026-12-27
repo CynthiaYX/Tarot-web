@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import QuestionForm from './QuestionForm.vue'
 import type { QuestionCategory, QuestionSafetyAssessment } from '@/domain/tarot'
+import { QUESTION_CATEGORY_OPTIONS, validateQuestionDraft } from '@/features/reading/question-form'
 
 const futureAssessment: QuestionSafetyAssessment = {
   category: 'future-prediction',
@@ -84,6 +85,16 @@ describe('QuestionForm', () => {
     expect(wrapper.text()).toContain('8/200')
   })
 
+  it.each(QUESTION_CATEGORY_OPTIONS)('labels the $value example but only fills its valid question', async ({ value, label, example }) => {
+    const wrapper = mount(QuestionForm, { props: { category: value, text: '' } })
+    const button = wrapper.get(`[data-testid="question-example-${value}"]`)
+    expect(button.text()).toContain(label)
+    await button.trigger('click')
+    expect(wrapper.emitted('update:text')).toEqual([[example]])
+    expect(wrapper.emitted('update:category')).toBeUndefined()
+    expect(validateQuestionDraft(value, example).ok).toBe(true)
+  })
+
   it('renders a clickable suggestion, examples and the disabled state', async () => {
     const wrapper = mount(QuestionForm, {
       props: {
@@ -98,13 +109,14 @@ describe('QuestionForm', () => {
       '可以改为：我可以观察哪些因素？',
     )
     await wrapper.get('[data-testid="question-suggestion"]').trigger('click')
+    expect(wrapper.emitted('update:category')).toBeUndefined()
     await wrapper.get('[data-testid="question-example-career"]').trigger('click')
 
     expect(wrapper.emitted('update:text')).toEqual([
       ['我可以观察哪些因素？'],
-      ['我可以从哪些方面重新整理近期的工作方向？'],
+      ['手上两个项目都在赶进度，我怎么跟主管商量先做哪个？'],
     ])
-    expect(wrapper.emitted('update:category')).toBeUndefined()
+    expect(wrapper.emitted('update:category')).toEqual([['career']])
 
     const disabled = mount(QuestionForm, {
       props: { category: 'general', text: '', disabled: true },

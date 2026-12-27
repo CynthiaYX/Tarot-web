@@ -10,6 +10,7 @@ import {
   type SyncStoragePort,
 } from '@/adapters/storage/active-session'
 import { buildEnhancementRequest } from './enhancement-request'
+import type { EnhancementRequest } from '@/domain/tarot/enhancement'
 import { READING_PROMPT_VERSION } from '@/shared/tarot/enhancement-contract'
 
 export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v3' as const
@@ -93,13 +94,8 @@ function fingerprint(text: string): string {
     .padStart(14, '0')
 }
 
-function basisFor(session: ReadingSession): string | null {
-  const built = buildEnhancementRequest(session)
-  if (!built.ok) return null
-  return `facts-v3-${fingerprint(stableSerialize({
-    request: built.request,
-    promptVersion: READING_PROMPT_VERSION,
-  }))}`
+function basisFor(request: EnhancementRequest, promptVersion: string = READING_PROMPT_VERSION): string {
+  return `facts-v3-${fingerprint(stableSerialize({ request, promptVersion }))}`
 }
 
 function validateValue(
@@ -110,7 +106,11 @@ function validateValue(
   if (!built.ok) return null
   if (entry.version !== AI_READING_CACHE_VERSION) return null
   if (entry.sessionId !== session.sessionId) return null
-  if (entry.basisKey !== basisFor(session)) return null
+  // 升级提示词后只继承同局、同事实的安全阻断，绝不沿用旧解读或自动重发。
+  if (entry.basisKey !== basisFor(built.request) &&
+      !(entry.status === 'blocked' && entry.basisKey === basisFor(built.request, 'reading-zh-v2'))) {
+    return null
+  }
 
   if (entry.status === 'pending' && hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status'])) {
     return { status: 'pending' }
@@ -177,8 +177,9 @@ export class LocalAiReadingCacheRepository implements AiReadingCacheRepository {
   }
 
   save(session: ReadingSession, value: AiReadingCacheValue): void {
-    const basisKey = basisFor(session)
-    if (basisKey === null) throw new Error('当前牌局不能缓存 AI 解读')
+    const built = buildEnhancementRequest(session)
+    if (!built.ok) throw new Error('当前牌局不能缓存 AI 解读')
+    const basisKey = basisFor(built.request)
     const entry: AiReadingCacheEntry = {
       version: AI_READING_CACHE_VERSION,
       sessionId: session.sessionId,

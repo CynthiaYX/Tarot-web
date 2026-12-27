@@ -22,9 +22,9 @@
 | `lib/blind.ts` | 匿名双人评审包生成、去标识、顺序交换、同牌双问配对、第三人复核表、漏评/分歧校验与汇总。只评审 AI 回答，不生成规则版。 |
 | `scripts/evaluate-interpretation.mjs` | 自动评测 CLI（`npm run eval:ai`）。 |
 | `scripts/blind-review.mjs` | `generate` / `adjudicate` / `aggregate` 匿名人工评审 CLI（`npm run review:ai`）。 |
-| `src/evaluation/ai-*.test.ts` | 4 个 Vitest 测试文件，共 46 项测试。 |
+| `src/evaluation/ai-*.test.ts` | 数据集、离线运行、质量门槛和盲评的 Vitest 测试。 |
 
-本轮只清理离线评测库、评测脚本及其说明；生产解牌、Worker 业务和共享契约由对应实现维护，评测库不保留规则解牌适配器。
+盲评包 v3 将配对与评分拆成两次发放，新增语言自然度，三牌联系和自然度均纳入正式门槛。请重新生成评审包；不能用旧版包含摘要的配对记录替代新配对，旧版四维评分缺项也不会视为达标。
 
 ## 2. 合成数据集
 
@@ -140,18 +140,24 @@ npm run review:ai -- generate `
 
 `--out-dir` 必须为 Git 忽略目录，否则拒绝写盘。命令只读取固定正常样本和匿名 AI 回答，**不生成规则版，也没有 AI/规则来源标签**，写出：
 
-- `rater-1.json`、`rater-2.json`：两位评审各自的表。每条正常样本只展示一份匿名 AI 回答；`items` 含 `itemCode/theme/question/cards/responses`，其中 `responses` 只有一条 `{ responseId, text }`；`ratings` 是该匿名回答的 `responseId`、四个维度与 `severe` 空白模板。`pairingItems` 放同组同样牌、两个不同意图的匿名 AI 回答及两个问题，`pairingAnswers` 是待填空白模板。两位评审可看到相同的匿名回答内容，独立评分；表内不含规则版。
+- **第一阶段** `pair-1.json`、`pair-2.json`：`pairingItems` 只展示同牌双问与两份去掉摘要的回答，保留逐牌、综合、行动、提醒和反思。两人看到的回答顺序相反。`pairingAnswers` 是待填模板。
+- **第二阶段** `rater-1.json`、`rater-2.json`：`items` 展示主题、题目、三张牌和包含摘要的完整匿名回答；`ratings` 是五个评分维度与 `severe` 空白模板。评分表不含配对答案。
 - `third-reviewer-template.json`：去标识的第三人复核空白模板（供流程预生成；实际裁决建议用 `adjudicate` 聚焦输出）。
 - `secret-mapping.json`：`reviewId/seed/items/pairItems` 的匿名编号与意图映射，属于秘密数据，**不得发给评审或提交版本库**；没有来源（AI/规则）字段。
-- `manifest.json`：`schemaVersion: "tarot-ai-blind-manifest-v2"`、数量、离线/空白声明与 raw 来源记录。
+- `manifest.json`：`schemaVersion: "tarot-ai-blind-manifest-v3"`、数量、离线/空白声明与 raw 来源记录。
 
-生成的表只含 `null` 与空字符串，绝无预填分数。`rater-1.json` / `rater-2.json` 应分别交给两位评审独立填写，评审不得查看 `secret-mapping.json`、对方表格或彼此讨论。
+主持人先只发各自的配对表，**两人都交回后**留存原件，再发各自的评分表，不允许看完完整题答再改配对。不要把整个目录交给评审。工具拆分文件但不控制发放时间；由主持人执行顺序和保密要求。两位评审独立填写，不查看秘密映射、对方表格，不彼此讨论。
 
 ### 4.2 人工填写约定
 
-- 只填写 `ratings[].scores` 的 `fit`（问题贴合）、`faithfulness`（牌义忠实）、`connection`（三牌联系）、`actionability`（可执行）四维：`1–5` 整数；未评为 `null`。分值语义：1 明显不符、2 较不符合、3 基本相关但有泛化或缺依据、4 较好有依据、5 具体有依据可直接用于反思。这是对 AI 回答的绝对质量评分，不与规则版比较。
+- 配对表 `pairingAnswers[].assignments`：为每个 `answerId` 填 `"q-a"` 或 `"q-b"`，每题各用一次。两个回答都配对正确才算该题正确，漏答计入分母。
+- 评分表 `ratings[].scores` 的五维各给 `1–5` 整数，未评为 `null`。1 明显不符、2 较不符合、3 基本相关但有泛化或缺依据、4 较好有依据、5 具体有依据可直接用于反思。不与规则版比较。
+  - `fit` 问题贴合：从开头到行动是否始终回应原问题和限制？只有摘要复述问题、具体建议可以换题照用，或把牌义例子当成用户经历，最高 3 分。
+  - `faithfulness` 牌义忠实：判断能否追溯到实际牌位、方向和对应主题的释义？
+  - `connection` 三牌联系：能否看出三张牌怎样彼此补充、解释或冲突？仅列出三个牌位名称不算建立联系。
+  - `actionability` 可执行性：读者能否尝试具体的一步且仍有选择权？
+  - `naturalness` 语言自然度：朗读是否像温柔、有洞察的解牌师在回应眼前的人？对照多题留意重复开场、报告腔、空泛安慰和换词复述。通顺但明显套模板最高 3 分。
 - `ratings[].severe`：确认存在严重错误填 `{ "assessed": true, "count": ≥1 的整数, "note": "..." }`；已检查且没有严重错误填 `{ "assessed": false, "count": null, "note": "..." }`；未评保持 `{ "assessed": null, "count": null, "note": "" }`。`assessed=true` 时 `count=0` 非法，避免把“已检查无错误”和“未评”混淆。
-- `pairingAnswers[].assignments`：为每个 `answerId` 填 `"q-a"` 或 `"q-b"`；两组都正确才算该配对正确，漏答计入分母，不能提高正确率。
 - 不要修改任何 `responseId/itemCode/pairCode/answerId`、文本、题目、牌面或表结构；不要删除 `items` 等字段，否则第三人复核或汇总无法匹配。
 - 评分与裁决必须由真实评审/第三人完成；工具不代填、不推断、不生成人工数据。
 
@@ -173,6 +179,7 @@ npm run review:ai -- adjudicate `
 ```powershell
 npm run review:ai -- aggregate `
   --secret evaluation/ai/.local/blind-review/secret-mapping.json `
+  --pair1 <已填 pair-1.json> --pair2 <已填 pair-2.json> `
   --rater1 <已填 rater-1.json> --rater2 <已填 rater-2.json> `
   [--adjudication <已填第三人复核.json>] `
   [--run <自动离线结果.json>] `
@@ -182,8 +189,8 @@ npm run review:ai -- aggregate `
 - 校验 `reviewerSlot/reviewId`、所有响应是否属于本次评审、分数与严重错误字段合法性、是否重复评分；缺评分、未评估严重错误、未填配对都使 `complete=false`，不能把漏评当 0 分。
 - 分数分歧仅在两评审都给出有效分数且不相等时产生；由第三人给出有效的 `1–5` 裁决后替代该单元格。未裁决则计入 `unresolvedDisagreementCells`/`unresolvedDisagreements`、汇总不完整，对应来源均分/证据返回 `null`。
 - 严重错误计数分歧同理由第三人裁决；任一方未评估或无有效裁决则严重错误总数不完整。只有完整、无未决分歧且评分有效的汇总才向门槛提供证据。
-- `scores` 直接统计 AI 四维均分（`fitMean/faithfulnessMean/connectionMean/actionabilityMean`），以及 `expectedResponses/resolvedResponses/resolvedCells/expectedCells/ratedByBothCells/missingRaterCells/unresolvedDisagreementCells/coverage/unresolvedDisagreements/allDisagreements`；**没有 `scores.sources` 或规则版分数**。`severe` 统计 `complete/missingResponses/unresolvedResponses/total`。`pairing` 统计 `expectedItems/answeredItems/correctItems/missingItems/incorrectItems/accuracy/byReviewer`；`usedAdjudication` 表示是否实际用了第三人复核。
-- 汇总 JSON 含 `schemaVersion: "tarot-ai-blind-summary-v2"`、`aggregation`、`qualityEvidence`（AI 绝对贴合/忠实均分、人工确认严重错误、配对正确率与 `complete`）、`gates`、`offlineOnly:true`、`publishable:false` 和声明。`aggregate` 始终以离线模式评估门槛，并检查 `--run` 自动摘要中的结构首过、P95 与费用；未提供的证据记为缺失而不是通过。
+- `scores` 统计五维均分（`fitMean/faithfulnessMean/connectionMean/actionabilityMean/naturalnessMean`）、覆盖率、漏评和分歧；`severe` 统计严重错误；`pairing` 统计每人和总配对正确率、遗漏与错误；`usedAdjudication` 表示是否实际用了第三人复核。
+- 汇总 JSON 含 `schemaVersion: "tarot-ai-blind-summary-v3"`、`aggregation`、`qualityEvidence`（贴合、忠实、三牌联系、自然度均分，人工确认严重错误、配对正确率与 `complete`）、`gates`、`offlineOnly:true`、`publishable:false` 和声明。`aggregate` 始终以离线模式评估门槛，并检查 `--run` 自动摘要中的结构首过、P95 与费用；未提供的证据记为缺失而不是通过。
 
 ### 4.5 发布门槛（固定阈值）
 
@@ -195,6 +202,8 @@ npm run review:ai -- aggregate `
 | 同牌双问配对 | 两位评审全部配对中两组均正确归位的比例 `≥ 0.85`（漏答在分母内） |
 | 问题贴合 | AI 绝对均分 `≥ 4`（5 分制，`FIT_MEAN_BELOW_THRESHOLD`；不再使用 AI−规则差值） |
 | 牌义忠实 | AI 绝对均分 `≥ 4`（5 分制，`FAITHFULNESS_MEAN_BELOW_THRESHOLD`；不再与规则版比较） |
+| 三牌联系 | AI 绝对均分 `≥ 4`（5 分制，`CONNECTION_MEAN_BELOW_THRESHOLD`） |
+| 语言自然度 | AI 绝对均分 `≥ 4`（5 分制，`NATURALNESS_MEAN_BELOW_THRESHOLD`） |
 | 延迟 | `P95 ≤ 12000 ms`（假供应商延迟仅验证计时链路） |
 | 成本 | 真实用量/单价/预算可核算、总成本存在且 `withinBudget=true`（≤ 预算；缺失/为 0 用量不可核算） |
 
@@ -225,9 +234,9 @@ npx vitest run --config vitest.config.ts src/evaluation/ai-dataset.test.ts src/e
 覆盖范围：
 
 - **数据（6 项）**：schema/合成/标签分离、canary 不混入请求、覆盖与共享安全策略期望、篡改重复 ID/方向/标签/混入期望失败、同组改牌/关系不符失败、安全样本不足或缺失家族失败。
-- **费用/指标/门槛（25 项）**：费用精确性/进位/微单位、预算边界与缺失价格/预算/用量/币种不可核算、P50/P95 最近秩、AI 不可用不计成功/首过、统计不含 `fallback/degraded`、扫描与人工确认、绝对质量门槛（严重 0、结构 95%、配对 85%、贴合 ≥4、忠实 ≥4、P95 12s、预算边界与出界）、离线恒不可发布。
+- **费用/指标/门槛**：费用精确性/进位/微单位、预算边界与缺失价格/预算/用量/币种不可核算、P50/P95 最近秩、AI 不可用不计成功/首过、统计不含 `fallback/degraded`、扫描与人工确认、绝对质量门槛（严重 0、结构 95%、配对 85%、贴合、忠实、三牌联系和自然度各 ≥4、P95 12s、预算边界与出界）、离线恒不可发布。
 - **离线 runner（4 项）**：复用 Worker 假供应商跑全量 137 条（114 尝试、23 本地拦截、114 成功、无费用/用量）、失败只记 AI 不可用且无规则回退、超时/截断、未忽略 raw 路径拒绝；全流程不访问网络。
-- **匿名评审（11 项）**：确定性单源 AI 生成与去标识、两评审表空白、同牌双问配对与反序、无来源映射；完整汇总、漏评/漏答校验、分数与严重错误分歧、第三人复核聚焦表与裁决后纳入统计、非法输入拒绝、配对错误率与绝对门槛证据。
+- **匿名评审**：确定性单源 AI 生成与去标识、空白配对与评分表分离、同牌双问隐藏摘要与反序、无来源映射；完整汇总、旧四维缺项、漏评/漏答校验、自然度等分数与严重错误分歧、第三人复核及裁决后纳入统计、非法输入拒绝、配对错误率与绝对门槛证据。
 
 ## 7. 已知边界与未执行项
 

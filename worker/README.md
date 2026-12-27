@@ -32,13 +32,13 @@ Content-Type: application/json
    - 问题安全阻断 → `422 QUESTION_BLOCKED` + `category`
    - 其他输入非法 → `400 INVALID_INPUT`
 8. `buildModelContext` 只构造白名单上下文：完整规范化问题、主题、三张牌位说明、
-   各牌在当前主题与方向下的固定牌义（`core/imbalance/practice/reflectionQuestion/threads`）、
-   服务端选择的模型与提示词版本。**不生成规则基准或跨牌结论**，不包含反方向牌义、
+   各牌在当前主题与方向下的固定牌义（`core/imbalance/threads` 及 `examples` 内的实践与反思）。
+   版本仅供服务端核验与追踪。**不生成规则基准或跨牌结论**，不包含反方向牌义、
    其它主题牌义、整副牌库或任何密钥。三张牌如何综合完全交给模型。
 10. 限流守卫 `RateLimitGuard.check` → 拒绝 `429 RATE_LIMITED`（可带 `Retry-After`）。
 11. 预算守卫 `BudgetGuard.reserve` → 拒绝 `429 BUDGET_EXCEEDED`。
 12. 供应商调用（15 秒 `AbortController` 超时，非流式）。系统提示词
-    `READING_ZH_V2_SYSTEM_PROMPT` 是固定常量；用户问题只出现在独立 `user` 消息的 JSON
+    `READING_ZH_V3_SYSTEM_PROMPT` 是固定常量；用户问题只出现在独立 `user` 消息的 JSON
     数据中，绝不拼进系统指令。即使模型被注入，也走共享校验。
 13. `JSON.parse` → `validateModelOutput` → 组装完整 AI 正文载荷 `patch/meta`（字段名暂时兼容） →
     `validateEnhancementResponse`（同时校验版本与 `modelId/promptVersion`）。任何失败
@@ -54,7 +54,7 @@ Content-Type: application/json
 ```json
 {
   "patch": { "summary": "...", "interpretations": { "...": "..." }, "synthesis": "...", "action": "...", "caution": "...", "reflections": { "...": "..." } },
-  "meta": { "modelId": "...", "promptVersion": "reading-zh-v2", "contentVersion": "tarot-content-v0.3", "engineVersion": "tarot-engine-v2", "spreadVersion": "spread-v1" }
+  "meta": { "modelId": "...", "promptVersion": "reading-zh-v3", "contentVersion": "tarot-content-v0.3", "engineVersion": "tarot-engine-v2", "spreadVersion": "spread-v1" }
 }
 ```
 
@@ -124,8 +124,8 @@ Content-Type: application/json
 
 ## 提示词版本
 
-`worker/prompts/reading-zh-v2.ts` 的 `READING_ZH_V2_SYSTEM_PROMPT` 是
-独立系统提示词（`READING_PROMPT_VERSION = "reading-zh-v2"`）。它定义角色、原则、
+`worker/prompts/reading-zh-v3.ts` 的 `READING_ZH_V3_SYSTEM_PROMPT` 是
+独立系统提示词（`READING_PROMPT_VERSION = "reading-zh-v3"`）。它定义角色、原则、
 问题数据边界、三牌位与输出 JSON 契约，允许模型基于固定牌义自主综合三张牌，不包含
 预设综合结论、具体问题或规则基准。上下文由
 `worker/context.ts` 单独构造。
@@ -136,7 +136,7 @@ Content-Type: application/json
 
 - `POST AI_MODEL_ENDPOINT`，`Authorization: Bearer $MODEL_API_KEY`，`redirect: "manual"`
 - body：`model`、`messages: [{role:"system", content:系统常量}, {role:"user", content:白名单JSON}]`、
-  `response_format: {type:"json_schema", json_schema:{name:"tarot_reading_zh_v2", strict:true, schema: MODEL_OUTPUT_JSON_SCHEMA}}`、
+  `response_format: {type:"json_schema", json_schema:{name:"tarot_reading_zh_v3", strict:true, schema: MODEL_OUTPUT_JSON_SCHEMA}}`、
   `temperature: 0.3`、`max_tokens: 1600`、`stream: false`；无 `tools`/`functions`
 - `AbortSignal` 由 Worker 的 15 秒计时器驱动；非 2xx/重定向/协议错误 → `UPSTREAM_ERROR`；
   `finish_reason === "length"` → `INVALID_OUTPUT`
@@ -153,9 +153,8 @@ Content-Type: application/json
   零上游调用。
 - 使用 OpenAI 风格 `messages`（固定系统提示词 + 独立 user 白名单 JSON），但输出格式为
   `response_format: {type:"json_object"}`，并显式 `thinking:{type:"disabled"}`、非流式、
-  无工具、`max_tokens=1600`。由于 JSON Output 要求提示词含 json 与示例，适配器在原系统
-  提示词后追加固定的 `DEEPSEEK_JSON_MODE_GUIDANCE`（含现有 ok/blocked 契约示例），
-  不含任何用户数据；核心 `reading-zh-v2` 提示词不变，输出仍由共享契约严格校验。
+  无工具、`max_tokens=1600`。系统消息包含唯一一组 ok/blocked 示例；适配器不再追加示例。
+  正常示例先输出同级文本，再输出逐牌和反思对象。显示顺序不依赖 JSON 键顺序。
 - 只解析 `choices[0].message.content` 与 usage；`finish_reason=length` 视为
   `INVALID_OUTPUT`。不修补代码围栏、空白或额外字段；任何非法输出整份拒绝且不重试。
 - 非 2xx 不读取正文，先取消响应流；只映射为原 `UPSTREAM_ERROR`，并在本机聚合日志附

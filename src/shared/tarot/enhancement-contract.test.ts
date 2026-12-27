@@ -177,25 +177,38 @@ describe('模型输出和响应校验', () => {
         '现状显示你愿意通过实践了解方向，但若只凭热情或模糊感受推进，反馈需求容易说不清；阻碍在于把猜测和等待当成准备，可能让沟通延后；建议则要求先厘清边界与优先事项，再用具体问题换取可核对的反馈。三者相互影响：小范围实践提供谈反馈的素材，澄清猜测减少沟通偏差，明确边界让反馈更聚焦。',
     })
     expect(validateModelOutput(output, CAREER_REQUEST)).toMatchObject({ ok: true })
-    expect(
-      validateModelOutput(
-        okOutput({ synthesis: '现状、阻碍与建议分别给出线索。三者之间存在联系。' }),
-        CAREER_REQUEST,
-      ),
-    ).toMatchObject({ ok: true })
-    expect(
-      validateModelOutput(
-        okOutput({ synthesis: '现状已经说明。三者相互影响，阻碍与建议仍需观察。' }),
-        CAREER_REQUEST,
-      ),
-    ).toMatchObject({ ok: true })
   })
 
   it.each([
+    ['明确关联却无内容', '现状、阻碍与建议分别给出线索。三者之间存在联系。'],
+    ['仅占位', '现状已经说明。三者相互影响，阻碍与建议仍需观察。'],
+    ['不带标签的空话', '三者有关。'],
+    ['否定形式占位', '三个牌位互不相关。'],
+    ['仅否认联系', '这三张牌之间没有联系。'],
+    ['仅标签', '现状、阻碍与建议。'],
+    ['仅符号', '……'],
     ['回指句完全没有关系词', '现状、阻碍与建议都已说明。三者都需要留意。'],
     ['回指句只有因果连接词', '现状、阻碍与建议都已说明。三者因此很重要。'],
-  ])('仍拒绝没有说明三牌关系的综合解读：%s', (_name, synthesis) => {
+  ])('拒绝只有标签或占位文字的综合解读：%s', (_name, synthesis) => {
     expect(validateModelOutput(okOutput({ synthesis }), CAREER_REQUEST).ok).toBe(false)
+  })
+
+  it.each([
+    ['major-08-strength', '力量', '能把这句“不方便”说出口，本身就需要一点力量。'],
+    ['major-06-the-lovers', '恋人', '你想和恋人多待一会儿，又不想让见面变成打卡。'],
+    ['major-06-the-lovers', '恋人', '你也可以建议恋人先休息，晚饭后再聊。'],
+    ['major-21-the-world', '世界', '你也可以给自己的小世界留一点时间。'],
+  ])('逐牌和反思允许日常用词但不重复牌名：%s', (cardId, name, prose) => {
+    const request = { ...CAREER_REQUEST, cards: [{ ...CAREER_REQUEST.cards[0]!, cardId }, ...CAREER_REQUEST.cards.slice(1)] }
+    for (const field of ['interpretations', 'reflections'] as const) {
+      const withText = (text: string) => okOutput({ [field]: { ...patch()[field], situation: text } })
+      expect(validateModelOutput(withText(prose), request).ok).toBe(true)
+      for (const reference of [`${name}这张牌值得关注。`, `抽到了${name}。`, `这张牌是${name}。`, `${name}牌提醒你什么？`]) {
+        expect(validateModelOutput(withText(reference), request).ok).toBe(false)
+        expect(validateModelOutput(withText(reference), CAREER_REQUEST).ok).toBe(false)
+      }
+    }
+    expect(validateModelOutput(okOutput({ synthesis: `阻碍位是${name}，可以换种方式表达期待。` }), request).ok).toBe(false)
   })
 
   it('按 Unicode 码点计算长度并拒绝空白充数和截断', () => {

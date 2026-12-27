@@ -217,6 +217,8 @@ async function main() {
     pairCoverage: null,
     aiFitMean: null,
     aiFaithfulnessMean: null,
+    aiConnectionMean: null,
+    aiNaturalnessMean: null,
     p95Ms: summary.latency.p95Ms,
     cost: summary.cost,
   })

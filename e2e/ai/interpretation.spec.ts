@@ -376,7 +376,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   })
 
-  test('解读页布局：移除两处来源提示，桌面标题与摘要并排顶部对齐，手机纵排且无溢出', async ({
+  test('解读页布局：移除两处来源提示，桌面标题自适应并与摘要并排居中，手机纵排且无溢出', async ({
     page,
   }) => {
     await withServer({ name: 'result-layout', mode: 'fake', delayMs: 0 }, async (server) => {
@@ -395,16 +395,18 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
         const heading = await visibleBox(page, '.result-heading')
         const title = await visibleBox(page, '.result-title')
         const summary = await visibleBox(page, '.result-summary')
-        const columnWidth = title.width + summary.width
 
         if (desktop) {
           expect(Math.abs(heading.y - (question.y + question.height) - 16)).toBeLessThanOrEqual(1)
-          expect(Math.abs(title.y - summary.y)).toBeLessThanOrEqual(1)
-          expect(title.width / columnWidth).toBeGreaterThan(0.38)
-          expect(title.width / columnWidth).toBeLessThan(0.42)
-          expect(summary.width / columnWidth).toBeGreaterThan(0.58)
-          expect(summary.width / columnWidth).toBeLessThan(0.62)
-          expect(summary.x).toBeGreaterThanOrEqual(title.x + title.width + 23)
+          expect(Math.abs(title.y + title.height / 2 - summary.y - summary.height / 2)).toBeLessThanOrEqual(1)
+          const gap = width >= 1280 ? 40 : 24
+          expect(Math.abs(summary.x - title.x - title.width - gap)).toBeLessThanOrEqual(1)
+          expect(Math.abs(summary.x + summary.width - (heading.x + heading.width - 4))).toBeLessThanOrEqual(1)
+          expect(await page.locator('.result-title').evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            return Math.abs(el.getBoundingClientRect().width - range.getBoundingClientRect().width)
+          })).toBeLessThanOrEqual(1)
         } else {
           expect(summary.y).toBeGreaterThanOrEqual(title.y + title.height + 7)
           expect(summary.y).toBeLessThanOrEqual(title.y + title.height + 9)

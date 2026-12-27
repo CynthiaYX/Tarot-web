@@ -6,8 +6,8 @@ import type {
 } from './types'
 
 /**
- * 离线假供应商的默认合法解读。它必须能通过共享 validateModelOutput 对任意
- * 三牌请求的严格校验：句句不同、不重复牌名/方向、综合句包含三个牌位与因果联系。
+ * 固定合成回复仅用于离线验证结构、校验与展示流程，不随问题和牌组变化。
+ * 不用它评估问题贴合、语言自然度、牌义忠实度或模型实际表现。
  */
 export const FAKE_OK_CONTENT = JSON.stringify({
   status: 'ok',

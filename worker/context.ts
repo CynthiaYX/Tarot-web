@@ -1,7 +1,5 @@
 import type { EnhancementRequest, EnhancementPosition } from '../src/domain/tarot/enhancement'
-import type {
-  MeaningBlock,
-} from '../src/domain/tarot/types'
+import { COPY } from '../src/content/copy'
 import { resolveMeaningBlock } from '../src/domain/tarot/meaning'
 import {
   TAROT_CARD_DEFINITIONS,
@@ -10,61 +8,31 @@ import {
   meaningThreadLabel,
 } from '../src/content/tarot'
 
-export interface ModelThreadRef {
-  readonly id: string
-  readonly label: string
-}
-
 export interface ModelMeaning {
   readonly core: string
   readonly imbalance: string
-  readonly practice: string
-  readonly reflectionQuestion: string
-  readonly threads: readonly ModelThreadRef[]
+  readonly threads: readonly string[]
+  readonly examples: {
+    readonly practice: string
+    readonly reflectionQuestion: string
+  }
 }
 
 export interface ModelCardContext {
   readonly positionId: string
   readonly positionName: string
   readonly instruction: string
-  readonly cardId: string
   readonly cardName: string
-  readonly orientation: 'upright' | 'reversed'
   readonly orientationLabel: string
   readonly meaning: ModelMeaning
 }
 
 export interface ModelContext {
-  readonly promptVersion: string
-  readonly modelId: string
-  readonly versions: {
-    readonly contentVersion: string
-    readonly engineVersion: string
-    readonly spreadVersion: string
-  }
   readonly question: {
-    readonly category: string
-    readonly topicTitle: string
     readonly text: string
-  }
-  readonly spread: {
-    readonly id: string
-    readonly name: string
-    readonly version: string
-    readonly positions: readonly {
-      readonly id: string
-      readonly name: string
-      readonly instruction: string
-    }[]
+    readonly topic: string
   }
   readonly cards: readonly ModelCardContext[]
-}
-
-interface PositionedMeaning {
-  readonly fact: EnhancementRequest['cards'][number]
-  readonly position: (typeof THREE_CARD_SPREAD.positions)[number]
-  readonly card: (typeof TAROT_CARD_DEFINITIONS)[number]
-  readonly meaning: MeaningBlock
 }
 
 export interface ModelContextInput {
@@ -80,65 +48,39 @@ export interface ModelContextInput {
  * - 问题放在 question.text；调用方把它序列化为独立 user 数据消息，绝不拼进系统提示词。
  */
 export function buildModelContext(input: ModelContextInput): ModelContext {
-  const { request, modelId, promptVersion } = input
+  // 模型与版本归服务端追踪，不重复写进模型要读的问题和牌义里。
+  const { request } = input
   const category = request.question.category
+  const topic = COPY.question.categories.find((option) => option.value === category)?.label
+  if (!topic) throw new Error('MODEL_CONTEXT_INVALID')
 
-  const positioned: PositionedMeaning[] = THREE_CARD_SPREAD.positions.map((position) => {
+  const cards = THREE_CARD_SPREAD.positions.map((position) => {
     const fact = request.cards.find((entry) => entry.positionId === position.id)
     if (!fact) throw new Error('MODEL_CONTEXT_INVALID')
     const card = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === fact.cardId)
     if (!card) throw new Error('MODEL_CONTEXT_INVALID')
     const meaning = resolveMeaningBlock(card, category, fact.orientation)
     if (!meaning) throw new Error('MODEL_CONTEXT_INVALID')
-    return { fact, position, card, meaning }
+    return {
+      positionId: position.id,
+      positionName: position.name,
+      instruction: position.instruction,
+      cardName: card.name,
+      orientationLabel: TAROT_READING_COPY.orientation[fact.orientation],
+      meaning: {
+        core: meaning.core,
+        imbalance: meaning.imbalance,
+        threads: meaning.threads.map(meaningThreadLabel),
+        // 实践与反思中的具体情境只是编辑举例，并非用户经历。
+        examples: {
+          practice: meaning.practice,
+          reflectionQuestion: meaning.reflectionQuestion,
+        },
+      },
+    }
   })
 
-  const cards: ModelCardContext[] = positioned.map(({ fact, position, card, meaning }) => ({
-    positionId: position.id,
-    positionName: position.name,
-    instruction: position.instruction,
-    cardId: card.id,
-    cardName: card.name,
-    orientation: fact.orientation,
-    orientationLabel: TAROT_READING_COPY.orientation[fact.orientation],
-    meaning: {
-      core: meaning.core,
-      imbalance: meaning.imbalance,
-      practice: meaning.practice,
-      reflectionQuestion: meaning.reflectionQuestion,
-      threads: meaning.threads.map((threadId) => ({
-        id: threadId,
-        label: meaningThreadLabel(threadId),
-      })),
-    },
-  }))
-
-  const topicCopy = TAROT_READING_COPY.topics[category]
-  return {
-    promptVersion,
-    modelId,
-    versions: {
-      contentVersion: request.contentVersion,
-      engineVersion: request.engineVersion,
-      spreadVersion: request.spreadVersion,
-    },
-    question: {
-      category,
-      topicTitle: topicCopy.title,
-      text: request.question.text,
-    },
-    spread: {
-      id: THREE_CARD_SPREAD.id,
-      name: THREE_CARD_SPREAD.name,
-      version: THREE_CARD_SPREAD.version,
-      positions: THREE_CARD_SPREAD.positions.map((position) => ({
-        id: position.id,
-        name: position.name,
-        instruction: position.instruction,
-      })),
-    },
-    cards,
-  }
+  return { question: { text: request.question.text, topic }, cards }
 }
 
 export type { EnhancementPosition }

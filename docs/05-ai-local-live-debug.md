@@ -44,7 +44,7 @@ npm run dev:ai:live
 - 仅 `APP_ENV=test` + `AI_PROVIDER=deepseek` 可构造该适配器，生产配置仍默认关闭。端点硬编码固定为 DeepSeek 官方，`AI_MODEL_ENDPOINT` 不参与且不能改向代理；模型只允许上面两个官方值。本入口只适合本人本机调试，不是公网部署方案。
 - 本地启动器仅为这次 `test` Worker 启用既有的限流与预算守卫字段；它不代表已在 DeepSeek 控制台设置真实硬性支出上限，也不是费用承诺。上线前仍需单独处理真实预算保护与正式 UI 声明。
 - Key 不进入 Vite 构建环境或 Wrangler 命令行参数；只写入临时、独立的环境文件供本机 Wrangler 读取。子进程环境不含模型 Key/Cloudflare 凭据，命令输出会脱敏；产物先做原文字节扫描和既有审计。
-- 请求复用固定 `reading-zh-v2` 提示词并加固定 JSON Output 兼容说明；上下文只含规范化问题、主题、三张牌位/牌名/方向与当前主题方向下的固定牌义元数据（`core/imbalance/practice/reflectionQuestion/threads`），不生成规则基准或跨牌结论。用户问题只在独立 user 数据消息中。使用 `response_format:{type:"json_object"}`、`thinking:{type:"disabled"}`、无工具。模型输出仍必须原样通过严格 JSON/安全/事实/长度检查；代码围栏、额外字段、截断、空内容等整份拒绝，不修补，也不回退到本地规则。
+- 请求复用固定 `reading-zh-v3` 提示词和其中的 JSON 示例；独立 user 数据只含规范化问题、主题、三张牌位/牌名/方向与当前主题方向下的固定牌义（`core/imbalance/threads`，实践与反思在 `examples` 内），不生成规则基准或跨牌结论。使用 `response_format:{type:"json_object"}`、`thinking:{type:"disabled"}`、无工具。模型输出仍必须原样通过严格 JSON/安全/事实/长度检查；代码围栏、额外字段、截断、空内容等整份拒绝，不修补，也不回退到本地规则。
 - 浏览器失败文案不细分供应商状态；本机终端聚合日志才带 `upstreamStatus` 与 `upstreamReason`，不带上游响应正文、问题、回答或 Key：
 
 | 本机日志 | 可检查什么 |

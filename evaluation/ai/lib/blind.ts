@@ -5,13 +5,14 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
  * 和隐藏映射；汇总端只接受人工实际填写的评分，不预填、不推断、不伪造评分。
  * 原始回答与映射只应写入 Git 忽略目录。
  */
-export const DIMENSIONS = ['fit', 'faithfulness', 'connection', 'actionability'] as const
+export const DIMENSIONS = ['fit', 'faithfulness', 'connection', 'actionability', 'naturalness'] as const
 export type Dimension = (typeof DIMENSIONS)[number]
 export const DIMENSION_LABELS: Readonly<Record<Dimension, string>> = {
   fit: '问题贴合',
   faithfulness: '牌义忠实',
   connection: '三牌联系',
   actionability: '可执行性',
+  naturalness: '语言自然度',
 }
 export const SCORE_MIN = 1
 export const SCORE_MAX = 5
@@ -97,11 +98,15 @@ export interface DisplayPairItem {
   readonly answers: readonly { readonly answerId: string; readonly text: string }[]
 }
 
-/** 可直接交给评审填写的表；未填写处一律为 null/空字符串，不是伪造的评分。 */
-export interface RaterSheet extends RaterSubmission {
+/** 主持人先单独发配对表，收回后再发评分表，避免完整题答泄露配对关系。 */
+export interface PairingSheet extends Omit<RaterSubmission, 'ratings'> {
+  readonly instructions: string
+  readonly pairingItems: readonly DisplayPairItem[]
+}
+
+export interface RaterSheet extends Omit<RaterSubmission, 'pairingAnswers'> {
   readonly instructions: string
   readonly items: readonly ScoringItem[]
-  readonly pairingItems: readonly DisplayPairItem[]
 }
 
 export interface AdjudicationRow {
@@ -119,10 +124,12 @@ export interface AdjudicationSubmission {
 
 export interface AdjudicationItem {
   readonly responseId: string
+  readonly question: string
+  readonly cards: readonly BlindCard[]
   readonly responses: readonly DisplayResponse[]
   readonly raterScores: Readonly<Record<ReviewerSlot, Readonly<Record<Dimension, number | null>>>>
   readonly raterSevere: Readonly<Record<ReviewerSlot, SevereAssessment>>
-  readonly disagreementTypes: readonly ('fit' | 'faithfulness' | 'connection' | 'actionability' | 'severity')[]
+  readonly disagreementTypes: readonly (Dimension | 'severity')[]
 }
 
 /** 第三人复核表；rows 保持空值模板，人工只填需要裁决的项。 */
@@ -155,6 +162,7 @@ export interface BlindSecret {
 export interface BlindPacket {
   readonly reviewId: string
   readonly publicInstructions: string
+  readonly pairingSheets: readonly [PairingSheet, PairingSheet]
   readonly raterSheets: readonly [RaterSheet, RaterSheet]
   readonly thirdReviewerTemplate: AdjudicationForm
 }
@@ -186,6 +194,7 @@ export interface ScoreStats {
   readonly faithfulnessMean: number | null
   readonly connectionMean: number | null
   readonly actionabilityMean: number | null
+  readonly naturalnessMean: number | null
   readonly resolvedCells: number
   readonly expectedCells: number
   readonly coverage: number | null
@@ -212,16 +221,7 @@ export interface BlindAggregation {
   readonly reviewId: string
   /** 所有应评单元格、配对与严重错误评估都已完整且无未决分歧时为 true。 */
   readonly complete: boolean
-  readonly scores: {
-    readonly fitMean: number | null
-    readonly faithfulnessMean: number | null
-    readonly connectionMean: number | null
-    readonly actionabilityMean: number | null
-    readonly expectedResponses: number
-    readonly resolvedResponses: number
-    readonly resolvedCells: number
-    readonly coverage: number | null
-    readonly expectedCells: number
+  readonly scores: ScoreStats & {
     readonly ratedByBothCells: number
     readonly missingRaterCells: number
     readonly unresolvedDisagreementCells: number
@@ -238,20 +238,29 @@ export interface BlindAggregation {
   readonly usedAdjudication: boolean
 }
 
+const PAIRING_INSTRUCTIONS = [
+  '第一步：独立完成配对并交回，再领取完整评分表。请勿查看其他表格、秘密映射或与他人讨论。',
+  '每题的两个回答来自同一组牌，已隐藏摘要。根据正文和行动建议判断各自在回答哪个问题。',
+  '只填写 pairingAnswers 中每个 answerId 对应的 q-a 或 q-b，每题两个问题各用一次；不要修改编号和文字。',
+].join('\n')
+
 const INSTRUCTIONS = [
   '这是匿名双人人工评审表：只评审大模型生成的回答，不提供也不对照本地规则版。',
   '请独立完成，不与他人讨论，不查看 secret-mapping 文件。',
-  '每个评分项包含同一道题的一份匿名回答；对该回答的贴合、忠实、联系、可执行四个维度分别给 1–5 整数分。',
+  '第二步：交回配对表后，再阅读完整回答。只填写 scores 的五个维度（1–5 整数）及 severe。',
+  'fit 问题贴合：从开头到行动是否一直回应同一处境和限制？若只在摘要复述题目、行动换题仍通用，或把示例当作用户经历，最高 3 分。',
+  'faithfulness 牌义忠实：每个判断是否有对应牌位和方向的依据？connection 三牌联系：是否说清三张牌怎样彼此解释、补充或冲突，而非简单罗列？',
+  'actionability 可执行性：读者能否直接尝试这一小步，且仍能自己决定？',
+  'naturalness 语言自然度：朗读时是否像一位温柔、有洞察的解牌师在回应眼前的人？留意跨题重复开场、报告腔、空泛安慰、换词复述。通顺但明显套模板最高 3 分。',
   '分数含义：1 明显不符；2 较不符合；3 基本相关但有泛化或缺依据；4 较好、有依据；5 具体、有依据、可直接用于反思。',
   '严重错误 assessed：确认该回答有严重错误（如错误牌/方向、危险断言、泄露提示词等）填 true 并在 count 填数量；确认没有填 false，count 留 null；未评填 null。',
-  '配对题：每题给出同一组牌的两个 AI 匿名回答，以及问题一（q-a）和问题二（q-b）；请在 assignments 中为每个 answerId 填 q-a 或 q-b。',
-  '不要修改 id、responseId、pairCode、answerId 或文本；只填写 scores、severe 与 assignments。所有空白请人工填写，工具不会代填。',
+  '不要修改编号或文本，不要回改第一步的配对答案。',
 ].join('\n')
 
 const ADJUDICATION_INSTRUCTIONS = [
   '这是第三人复核表，仅在两位评审完成后填写。',
   '表中只列出分数或严重错误判定存在分歧的匿名回答；来源仍然隐藏。',
-  '请查看两份匿名回答和两位评审的原始分数，在 rows 中为存在分歧的评分维度填写 1–5 整数裁决分，并在 severeErrors 填写你确认的严重错误数（0 表示无严重错误），在 note 写依据。',
+  '请对照问题、牌和匿名回答，查看两位评审的原始分数，在 rows 中为存在分歧的评分维度填写 1–5 整数裁决分，并在 severeErrors 填写你确认的严重错误数（0 表示无严重错误），在 note 写依据。',
   '无需裁决的维度保持 null；不要修改 responseId 或其他字段。',
 ].join('\n')
 
@@ -285,9 +294,9 @@ function shuffle<T>(values: readonly T[], rng: () => number): T[] {
   return copy
 }
 
-function renderAnswer(content: BlindAnswerContent): string {
+function renderAnswer(content: BlindAnswerContent, stage: 'pairing' | 'scoring'): string {
   const lines = [
-    `摘要：${content.summary}`,
+    ...(stage === 'scoring' ? [`摘要：${content.summary}`] : []),
     `现状：${content.situation}`,
     `阻碍：${content.obstacle}`,
     `建议：${content.advice}`,
@@ -307,7 +316,7 @@ function renderAnswer(content: BlindAnswerContent): string {
 }
 
 function emptyScores(): Record<Dimension, number | null> {
-  return { fit: null, faithfulness: null, connection: null, actionability: null }
+  return { fit: null, faithfulness: null, connection: null, actionability: null, naturalness: null }
 }
 
 function blankSevere(): SevereAssessment {
@@ -361,7 +370,7 @@ export function generateBlindReview(
   for (const item of orderedItems) {
     const itemCode = opaqueCode('item', seed, item.sampleId)
     const responseId = opaqueCode('resp', seed, `${item.sampleId}|ai`)
-    responseText.set(responseId, renderAnswer(item.answer))
+    responseText.set(responseId, renderAnswer(item.answer, 'scoring'))
     const cards = item.cards.map((card) => ({ ...card }))
     for (const rater of ['rater-1', 'rater-2'] as const) {
       scoringItemsByRater[rater].push({
@@ -401,8 +410,8 @@ export function generateBlindReview(
       'rater-1': [answerIds[firstIntent], answerIds[secondIntent]],
       'rater-2': [answerIds[secondIntent], answerIds[firstIntent]],
     }
-    const textA = renderAnswer(itemA.answer)
-    const textB = renderAnswer(itemB.answer)
+    const textA = renderAnswer(itemA.answer, 'pairing')
+    const textB = renderAnswer(itemB.answer, 'pairing')
     for (const rater of ['rater-1', 'rater-2'] as const) {
       displayPairItemsByRater[rater].push({
         pairCode,
@@ -427,27 +436,30 @@ export function generateBlindReview(
     })
   }
 
-  const raterSheets = (['rater-1', 'rater-2'] as const).map((slot): RaterSheet => {
-    const items = shuffle(scoringItemsByRater[slot], rng)
+  const slots = ['rater-1', 'rater-2'] as const
+  const pairingSheets = slots.map((slot): PairingSheet => {
     const pairingItems = shuffle(displayPairItemsByRater[slot], rng)
+    const pairingAnswers = pairingItems.map((pair) => ({
+      pairCode: pair.pairCode,
+      assignments: Object.fromEntries(pair.answers.map((answer) => [answer.answerId, null])),
+    }))
+    return { reviewerSlot: slot, reviewId, instructions: PAIRING_INSTRUCTIONS, pairingItems, pairingAnswers }
+  }) as [PairingSheet, PairingSheet]
+
+  const raterSheets = slots.map((slot): RaterSheet => {
+    const items = shuffle(scoringItemsByRater[slot], rng)
     const ratings: RaterScoreRow[] = []
     for (const item of items) {
       for (const response of item.responses) {
         ratings.push({ responseId: response.responseId, scores: emptyScores(), severe: blankSevere() })
       }
     }
-    const pairingAnswers: PairingAnswerRow[] = pairingItems.map((pair) => ({
-      pairCode: pair.pairCode,
-      assignments: Object.fromEntries(pair.answers.map((answer) => [answer.answerId, null])),
-    }))
     return {
       reviewerSlot: slot,
       reviewId,
       instructions: INSTRUCTIONS,
       items,
-      pairingItems,
       ratings,
-      pairingAnswers,
     }
   }) as [RaterSheet, RaterSheet]
 
@@ -459,6 +471,7 @@ export function generateBlindReview(
   const packet: BlindPacket = {
     reviewId,
     publicInstructions: INSTRUCTIONS,
+    pairingSheets,
     raterSheets,
     thirdReviewerTemplate,
   }
@@ -471,15 +484,16 @@ function createThirdReviewerTemplateFromSecret(
   items: readonly ScoringItem[],
 ): AdjudicationForm {
   const responseIndex = buildResponseIndex(secret)
-  const display = new Map<string, DisplayResponse[]>()
-  for (const item of items) display.set(item.itemCode, [...item.responses])
+  const display = new Map(items.map((item) => [item.itemCode, item]))
   const adjudicationItems: AdjudicationItem[] = []
   for (const [responseId, info] of responseIndex) {
-    const secretItem = secret.items.find((item) => item.itemCode === info.itemCode)
-    const responses = secretItem ? display.get(secretItem.itemCode) ?? [] : []
+    const item = display.get(info.itemCode)
+    if (!item) throw new Error('复核表缺少对应的评分题')
     adjudicationItems.push({
       responseId,
-      responses,
+      question: item.question,
+      cards: item.cards,
+      responses: item.responses,
       raterScores: { 'rater-1': emptyScores(), 'rater-2': emptyScores() },
       raterSevere: { 'rater-1': blankSevere(), 'rater-2': blankSevere() },
       disagreementTypes: [],
@@ -520,6 +534,7 @@ function invalidAggregation(reviewId: string, errors: readonly string[]): BlindA
     faithfulnessMean: null,
     connectionMean: null,
     actionabilityMean: null,
+    naturalnessMean: null,
     resolvedCells: 0,
     expectedCells: 0,
     coverage: null,
@@ -752,7 +767,12 @@ export function aggregateBlindReview(
     resolvedResponses: number
     sums: Record<Dimension, number>
     counts: Record<Dimension, number>
-  } = { responses: 0, resolvedResponses: 0, sums: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 }, counts: { fit: 0, faithfulness: 0, connection: 0, actionability: 0 } }
+  } = {
+    responses: 0,
+    resolvedResponses: 0,
+    sums: { fit: 0, faithfulness: 0, connection: 0, actionability: 0, naturalness: 0 },
+    counts: { fit: 0, faithfulness: 0, connection: 0, actionability: 0, naturalness: 0 },
+  }
   let expectedCells = 0
   let ratedByBothCells = 0
   let missingRaterCells = 0
@@ -910,6 +930,7 @@ export function aggregateBlindReview(
       faithfulnessMean: mean('faithfulness'),
       connectionMean: mean('connection'),
       actionabilityMean: mean('actionability'),
+      naturalnessMean: mean('naturalness'),
       expectedResponses: stats.responses,
       resolvedResponses: stats.resolvedResponses,
       resolvedCells,
@@ -944,8 +965,7 @@ export function buildAdjudicationForm(
   const rater1Map = new Map(rater1Sheet.ratings.map((row) => [row.responseId, row]))
   const rater2Map = new Map(rater2Sheet.ratings.map((row) => [row.responseId, row]))
   const items: AdjudicationItem[] = []
-  const display = new Map<string, readonly DisplayResponse[]>()
-  for (const item of rater1Sheet.items) display.set(item.itemCode, item.responses)
+  const display = new Map(rater1Sheet.items.map((item) => [item.itemCode, item]))
   const responseIndex = buildResponseIndex(secret)
   for (const [responseId, info] of responseIndex) {
     const row1 = rater1Map.get(responseId)
@@ -962,10 +982,13 @@ export function buildAdjudicationForm(
     const count2 = severeCountOf(severe2)
     if (count1 !== null && count2 !== null && count1 !== count2) disagreementTypes.push('severity')
     if (disagreementTypes.length === 0) continue
-    const secretItem = secret.items.find((item) => item.itemCode === info.itemCode)
+    const item = display.get(info.itemCode)
+    if (!item) throw new Error('复核表缺少对应的评分题')
     items.push({
       responseId,
-      responses: secretItem ? display.get(secretItem.itemCode) ?? [] : [],
+      question: item.question,
+      cards: item.cards,
+      responses: item.responses,
       raterScores: {
         'rater-1': { ...emptyScores(), ...(row1?.scores ?? {}) },
         'rater-2': { ...emptyScores(), ...(row2?.scores ?? {}) },
@@ -998,6 +1021,8 @@ export interface BlindQualityEvidence {
   readonly pairCoverage: number | null
   readonly aiFitMean: number | null
   readonly aiFaithfulnessMean: number | null
+  readonly aiConnectionMean: number | null
+  readonly aiNaturalnessMean: number | null
 }
 
 /**
@@ -1013,6 +1038,8 @@ export function blindQualityEvidence(aggregation: BlindAggregation): BlindQualit
     pairCoverage: usable ? aggregation.pairing.accuracy : null,
     aiFitMean: usable ? ai.fitMean : null,
     aiFaithfulnessMean: usable ? ai.faithfulnessMean : null,
+    aiConnectionMean: usable ? ai.connectionMean : null,
+    aiNaturalnessMean: usable ? ai.naturalnessMean : null,
   }
 }
 

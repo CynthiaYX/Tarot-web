@@ -11,12 +11,12 @@ const HELP = `
 用法：
   node scripts/blind-review.mjs generate --dataset <cases.json> --raw <raw-responses.json> --out-dir <ignored-dir>
   node scripts/blind-review.mjs adjudicate --secret <secret.json> --rater1 <rater-1.json> --rater2 <rater-2.json> --output <ignored-adjudication.json>
-  node scripts/blind-review.mjs aggregate --secret <secret.json> --rater1 <rater-1.json> --rater2 <rater-2.json> [--adjudication <filled.json>] [--run <auto-result.json>] [--output <summary.json>]
+  node scripts/blind-review.mjs aggregate --secret <secret.json> --pair1 <pair-1.json> --pair2 <pair-2.json> --rater1 <rater-1.json> --rater2 <rater-2.json> [--adjudication <filled.json>] [--run <auto-result.json>] [--output <summary.json>]
 
 说明：
   * generate 只读取固定正常样本与匿名 AI 回答（离线自检只能来自假供应商），不生成规则版；
     写出两位评审各自的空白评分表、空白第三人复核表，以及必须留在 Git 忽略目录的 secret-mapping.json。
-  * 评审在 rater-1.json / rater-2.json 中人工填写 scores、severe 与 assignments；本工具不会代填。
+  * 先分别发 pair-1.json / pair-2.json（无摘要，填写 assignments）；收回后再分别发 rater-1.json / rater-2.json（填写 scores 和 severe）。
   * adjudicate 仅列出两位评审有分歧的项，生成待第三人填写的复核表。
   * aggregate 校验漏评/分歧并输出统计与门槛判定；没有真实模型证据时门槛绝不会 pass。
   * 原始回答、secret 映射与人工原件只能放在 Git 忽略位置（例如 evaluation/ai/.local/）。
@@ -30,7 +30,7 @@ function fail(message, code = 2) {
 const COMMAND_FLAGS = {
   generate: new Set(['--dataset', '--raw', '--out-dir', '--seed', '--review-id']),
   adjudicate: new Set(['--secret', '--rater1', '--rater2', '--output']),
-  aggregate: new Set(['--secret', '--rater1', '--rater2', '--adjudication', '--run', '--output']),
+  aggregate: new Set(['--secret', '--pair1', '--pair2', '--rater1', '--rater2', '--adjudication', '--run', '--output']),
 }
 
 function parseArgs(argv) {
@@ -228,12 +228,14 @@ async function generate(options) {
   }
   const { packet, secret } = generation
   mkdirSync(outDir, { recursive: true })
+  writeJson(resolve(outDir, 'pair-1.json'), packet.pairingSheets[0])
+  writeJson(resolve(outDir, 'pair-2.json'), packet.pairingSheets[1])
   writeJson(resolve(outDir, 'rater-1.json'), packet.raterSheets[0])
   writeJson(resolve(outDir, 'rater-2.json'), packet.raterSheets[1])
   writeJson(resolve(outDir, 'third-reviewer-template.json'), packet.thirdReviewerTemplate)
   writeJson(resolve(outDir, 'secret-mapping.json'), secret)
   const manifest = {
-    schemaVersion: 'tarot-ai-blind-manifest-v2',
+    schemaVersion: 'tarot-ai-blind-manifest-v3',
     reviewId: packet.reviewId,
     datasetId: datasetRaw.datasetId,
     generatedBy: 'scripts/blind-review.mjs',
@@ -244,15 +246,17 @@ async function generate(options) {
       samples: items.length,
       scoringItemsPerRater: packet.raterSheets[0].items.length,
       responsesPerRater: packet.raterSheets[0].ratings.length,
-      pairItemsPerRater: packet.raterSheets[0].pairingItems.length,
+      pairItemsPerRater: packet.pairingSheets[0].pairingItems.length,
     },
     files: {
+      pair1: 'pair-1.json',
+      pair2: 'pair-2.json',
       rater1: 'rater-1.json',
       rater2: 'rater-2.json',
       thirdReviewerTemplate: 'third-reviewer-template.json',
       secretMapping: 'secret-mapping.json',
     },
-    notice: '这是空白人工评分表，不含任何已填评分。secret-mapping.json 与原始回答均在 Git 忽略目录，禁止发给评审或纳入版本库。',
+    notice: '先分别发 pair-1.json / pair-2.json，收回无摘要配对表后再发对应的 rater 评分表。所有表均为空白。secret-mapping.json 与原始回答禁止发给评审或纳入版本库。',
   }
   writeJson(resolve(outDir, 'manifest.json'), manifest)
   process.stdout.write(`${JSON.stringify({
@@ -290,11 +294,24 @@ async function adjudicate(options) {
   }, null, 2)}\n`)
 }
 
+function readSubmission(options, index) {
+  const pairing = readJson(requireFlag(options, `pair${index}`), `pair-${index} 配对表`)
+  const scoring = readJson(requireFlag(options, `rater${index}`), `rater-${index} 评分表`)
+  if (
+    pairing?.reviewId !== scoring?.reviewId || pairing?.reviewerSlot !== `rater-${index}` ||
+    !Array.isArray(pairing?.pairingAnswers) || pairing.items !== undefined || pairing.ratings !== undefined ||
+    scoring?.pairingItems !== undefined || scoring?.pairingAnswers !== undefined
+  ) {
+    fail(`pair-${index} 配对表缺失或与评分表不匹配`, 1)
+  }
+  return { ...scoring, pairingAnswers: pairing.pairingAnswers }
+}
+
 async function aggregate(options) {
   const modules = await loadModules()
   const secret = readJson(requireFlag(options, 'secret'), 'secret 映射')
-  const rater1 = readJson(requireFlag(options, 'rater1'), 'rater-1 表')
-  const rater2 = readJson(requireFlag(options, 'rater2'), 'rater-2 表')
+  const rater1 = readSubmission(options, 1)
+  const rater2 = readSubmission(options, 2)
   const adjudication = options.adjudication !== undefined ? readJson(options.adjudication, '第三人复核表') : undefined
   const runResult = options.run !== undefined ? readJson(options.run, '自动评测结果') : null
   const aggregation = modules.blind.aggregateBlindReview(secret, rater1, rater2, adjudication)
@@ -303,11 +320,8 @@ async function aggregate(options) {
   const cost = summary?.cost ?? { accountable: false, withinBudget: null, totalCost: null }
   const gates = modules.gates.evaluateGates({
     mode: 'offline',
-    severeErrors: evidence.severeErrors,
+    ...evidence,
     structureRate: typeof summary?.structure?.rate === 'number' ? summary.structure.rate : null,
-    pairCoverage: evidence.pairCoverage,
-    aiFitMean: evidence.aiFitMean,
-    aiFaithfulnessMean: evidence.aiFaithfulnessMean,
     p95Ms: typeof summary?.latency?.p95Ms === 'number' ? summary.latency.p95Ms : null,
     cost: {
       accountable: cost.accountable === true,
@@ -316,7 +330,7 @@ async function aggregate(options) {
     },
   })
   const report = {
-    schemaVersion: 'tarot-ai-blind-summary-v2',
+    schemaVersion: 'tarot-ai-blind-summary-v3',
     reviewId: secret.reviewId,
     offlineOnly: true,
     publishable: false,

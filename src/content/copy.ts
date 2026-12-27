@@ -44,7 +44,7 @@ home: {
       '一个清楚、属于自己的问题，会让接下来的牌面更像一面整理思路的镜子。',
     categoryPrompt: '你想从哪个方向开始？',
     questionLabel: '写下此刻想探索的问题',
-    questionPlaceholder: '例如：我可以怎样整理最近的选择？',
+    questionPlaceholder: '最近发生了什么？你卡在哪儿了？用自己的话写几句就好。',
     examplePrompt: '可以从这些问题开始',
     suggestionPrefix: '可以改为：',
     submit: '开始探索',
@@ -54,27 +54,27 @@ home: {
       {
         value: 'relationship',
         label: '关系',
-        example: '我想更清楚地理解这段关系中的感受和边界。',
+        example: '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？',
       },
       {
         value: 'career',
         label: '事业',
-        example: '我可以从哪些方面重新整理近期的工作方向？',
+        example: '手上两个项目都在赶进度，我怎么跟主管商量先做哪个？',
       },
       {
         value: 'personal-growth',
         label: '成长',
-        example: '我最近反复遇到的模式，提醒我观察什么？',
+        example: '每次聊完天，我都会反复想自己有没有说错话。怎么才能放松点？',
       },
       {
         value: 'decision',
         label: '选择',
-        example: '面对这个选择，我可以怎样梳理自己的优先级？',
+        example: '我想搬得离公司近些，又舍不得现在的街坊。怎么想清楚再决定？',
       },
       {
         value: 'general',
         label: '综合',
-        example: '此刻我最值得留意的内在需求和下一步是什么？',
+        example: '好不容易空出一个周末，我却闲不下来。我在着急什么？',
       },
     ],
     errors: {

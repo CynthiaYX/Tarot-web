@@ -129,8 +129,26 @@ describe('QuestionView', () => {
     await wrapper.get('[data-testid="question-category-general"]').trigger('click')
     await wrapper.get('[data-testid="question-example-general"]').trigger('click')
     expect((input.element as HTMLTextAreaElement).value).toBe(
-      '此刻我最值得留意的内在需求和下一步是什么？',
+      '好不容易空出一个周末，我却闲不下来。我在着急什么？',
     )
+  })
+
+  it('submits a cross-topic example under its own theme without restoring AI consent', async () => {
+    const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
+    const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    await consent.setValue(false)
+    await wrapper.get('[data-testid="question-example-relationship"]').trigger('click')
+
+    const text = '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？'
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]').element.value).toBe(text)
+    expect(wrapper.get('[data-testid="question-category-relationship"]').attributes('aria-pressed')).toBe('true')
+    expect(consent.element.checked).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const committed = vi.mocked(useReadingStore(pinia).commitSession).mock.calls[0]?.[0]
+    expect(committed?.question).toEqual({ category: 'relationship', text })
+    expect(committed).not.toHaveProperty('aiDisclosureVersion')
   })
 
   it.each<QuestionCategory>(['relationship', 'personal-growth', 'decision'])(

@@ -38,7 +38,7 @@ function makeItems(): BlindSourceItem[] {
   }))
 }
 
-const SCORES = { fit: 4, faithfulness: 4, connection: 4, actionability: 4 } as const
+const SCORES = { fit: 4, faithfulness: 4, connection: 4, actionability: 4, naturalness: 4 } as const
 
 function filledSubmission(sheet: RaterSheet, secret: ReturnType<typeof generateBlindReview>['secret']): RaterSubmission {
   const responseIds = new Set(secret.items.map((item) => item.responseId))
@@ -54,7 +54,7 @@ function filledSubmission(sheet: RaterSheet, secret: ReturnType<typeof generateB
         severe: { assessed: false, count: null, note: '' },
       }
     }),
-    pairingAnswers: sheet.pairingAnswers.map((row) => {
+    pairingAnswers: packet.pairingSheets.find((form) => form.reviewerSlot === sheet.reviewerSlot)!.pairingAnswers.map((row) => {
       const pair = pairByCode.get(row.pairCode)
       if (!pair) throw new Error(`未知 pairCode ${row.pairCode}`)
       return {
@@ -102,13 +102,11 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
     for (const sheet of packet.raterSheets) {
       expect(sheet.reviewerSlot === 'rater-1' || sheet.reviewerSlot === 'rater-2').toBe(true)
       expect(sheet.ratings).toHaveLength(2)
-      expect(sheet.pairingAnswers).toHaveLength(1)
+      expect(sheet).not.toHaveProperty('pairingAnswers')
+      expect(sheet).not.toHaveProperty('pairingItems')
       for (const rating of sheet.ratings) {
-        expect(Object.values(rating.scores)).toEqual([null, null, null, null])
+        expect(Object.values(rating.scores)).toEqual([null, null, null, null, null])
         expect(rating.severe).toEqual({ assessed: null, count: null, note: '' })
-      }
-      for (const pair of sheet.pairingAnswers) {
-        expect(Object.values(pair.assignments)).toEqual([null, null])
       }
       expect(sheet.items).toHaveLength(2)
       for (const item of sheet.items) {
@@ -116,8 +114,23 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
         expect(item.responses[0]!.text).toContain('合成文本甲')
         expect(item.responses[0]!.text).not.toContain('合成文本乙')
       }
+    }
+    for (const sheet of packet.pairingSheets) {
+      expect(sheet).not.toHaveProperty('items')
+      expect(sheet).not.toHaveProperty('ratings')
+      expect(JSON.stringify(sheet)).not.toContain('合成文本甲')
+      expect(JSON.stringify(sheet)).not.toContain('responseId')
+      expect(sheet.pairingAnswers).toHaveLength(1)
+      for (const pair of sheet.pairingAnswers) {
+        expect(Object.values(pair.assignments)).toEqual([null, null])
+      }
       expect(sheet.pairingItems).toHaveLength(1)
       for (const pair of sheet.pairingItems) {
+        for (const answer of pair.answers) {
+          expect(answer.text).not.toContain('摘要：')
+          expect(answer.text).toContain('行动甲')
+          expect(answer.text).toContain('综合甲')
+        }
         expect(pair.questions.map((question) => question.label)).toEqual(['q-a', 'q-b'])
         expect(pair.questions.map((question) => question.text)).toEqual(['合成问题一：如何开始？', '合成问题二：如何停下来？'])
         expect(pair.answers).toHaveLength(2)
@@ -126,7 +139,7 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
     expect(packet.thirdReviewerTemplate.reviewerSlot).toBe('adjudicator')
     expect(packet.thirdReviewerTemplate.rows).toHaveLength(2)
     for (const row of packet.thirdReviewerTemplate.rows) {
-      expect(Object.values(row.scores ?? {})).toEqual([null, null, null, null])
+      expect(Object.values(row.scores ?? {})).toEqual([null, null, null, null, null])
       expect(row.severeErrors).toBeNull()
       expect(row.note).toBe('')
     }
@@ -145,8 +158,8 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
       expect(Object.keys(secretItem).sort()).toEqual(['groupId', 'itemCode', 'responseId', 'sampleId'])
       expect(secretItem.responseId).toBeTruthy()
     }
-    const r1Pairs = new Map(sheet1.pairingItems.map((pair) => [pair.pairCode, pair]))
-    for (const pair of sheet2.pairingItems) {
+    const r1Pairs = new Map(packet.pairingSheets[0].pairingItems.map((pair) => [pair.pairCode, pair]))
+    for (const pair of packet.pairingSheets[1].pairingItems) {
       const peer = r1Pairs.get(pair.pairCode)
       expect(peer).toBeDefined()
       expect(pair.answers.map((answer) => answer.answerId)).toEqual(peer!.answers.map((answer) => answer.answerId).reverse())
@@ -160,7 +173,7 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
 })
 
 describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复核', () => {
-  it('完整双人评分汇总出 AI 四维均值与配对正确率，并可作为绝对门槛证据', () => {
+  it('完整双人评分汇总出 AI 五维均值与配对正确率，并可作为绝对门槛证据', () => {
     const agg = aggregateBlindReview(secret, submission1, submission2)
     expect(agg.errors.join('\n')).toBe('')
     expect(agg.ok).toBe(true)
@@ -173,11 +186,12 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
       faithfulnessMean: 4,
       connectionMean: 4,
       actionabilityMean: 4,
+      naturalnessMean: 4,
       coverage: 1,
-      expectedCells: 8,
+      expectedCells: 10,
       missingRaterCells: 0,
       unresolvedDisagreementCells: 0,
-      resolvedCells: 8,
+      resolvedCells: 10,
     })
     expect(agg.severe).toMatchObject({ complete: true, missingResponses: 0, unresolvedResponses: 0, total: 0 })
     expect(agg.pairing).toMatchObject({ expectedItems: 2, answeredItems: 2, correctItems: 2, missingItems: 0, incorrectItems: 0, accuracy: 1 })
@@ -187,6 +201,8 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
       pairCoverage: 1,
       aiFitMean: 4,
       aiFaithfulnessMean: 4,
+      aiConnectionMean: 4,
+      aiNaturalnessMean: 4,
     })
   })
 
@@ -198,9 +214,28 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
     expect(agg.ok).toBe(true)
     expect(agg.complete).toBe(false)
     expect(agg.scores.missingRaterCells).toBe(1)
-    expect(agg.scores.coverage).toBeCloseTo(7 / 8)
+    expect(agg.scores.coverage).toBeCloseTo(9 / 10)
     expect(agg.scores.fitMean).not.toBeNull()
     expect(blindQualityEvidence(agg)).toMatchObject({ complete: false, severeErrors: null, pairCoverage: null, aiFitMean: null, aiFaithfulnessMean: null })
+  })
+
+  it('旧四维表不提供质量证据；自然度有分歧时按第三人的裁决计算', () => {
+    const other = clone(submission2)
+    const row = other.ratings[0]!
+    const scores = row.scores as Partial<Record<Dimension, number>>
+    delete scores.naturalness
+    expect(blindQualityEvidence(aggregateBlindReview(secret, submission1, other))).toMatchObject({
+      complete: false, aiNaturalnessMean: null, aiConnectionMean: null,
+    })
+    scores.naturalness = 2
+    const form = buildAdjudicationForm(secret, { ...sheet1, ratings: submission1.ratings }, changedSheet2Ratings(other))
+    expect(form.items[0]?.disagreementTypes).toEqual(['naturalness'])
+    expect(form.items[0]?.question).toContain('合成问题')
+    expect(form.items[0]?.cards).toEqual(CARD_SET)
+    const resolved = aggregateBlindReview(secret, submission1, other, {
+      ...form, rows: [{ responseId: row.responseId, scores: { naturalness: 3 } }],
+    })
+    expect(blindQualityEvidence(resolved)).toMatchObject({ complete: true, aiNaturalnessMean: 3.5, aiConnectionMean: 4 })
   })
 
   it('未评估严重错误（assessed=null）→ 缺失计数，不可用', () => {
@@ -245,7 +280,7 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
     expect(aggBefore.ok).toBe(true)
     expect(aggBefore.complete).toBe(false)
     expect(aggBefore.usedAdjudication).toBe(false)
-    expect(aggBefore.scores).toMatchObject({ missingRaterCells: 0, unresolvedDisagreementCells: 1, resolvedCells: 7 })
+    expect(aggBefore.scores).toMatchObject({ missingRaterCells: 0, unresolvedDisagreementCells: 1, resolvedCells: 9 })
     expect(aggBefore.scores.allDisagreements).toEqual([
       { responseId: targetRow.responseId, kind: 'dimension', dimension: 'fit', rater1: 4, rater2: 2, resolved: false, adjudicatedValue: null },
     ])
@@ -260,7 +295,7 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
     expect(form.items[0]!.responses).toHaveLength(1)
     expect(form.rows).toHaveLength(1)
     expect(form.rows[0]!.responseId).toBe(targetRow.responseId)
-    expect(Object.values(form.rows[0]!.scores ?? {})).toEqual([null, null, null, null])
+    expect(Object.values(form.rows[0]!.scores ?? {})).toEqual([null, null, null, null, null])
     expect(form.rows[0]!.severeErrors).toBeNull()
     expect(JSON.stringify(form)).not.toContain('"ai"')
     expect(JSON.stringify(form)).not.toContain('"rule"')
@@ -279,7 +314,7 @@ describe('匿名 AI 盲评汇总：完整数据、漏评、分歧与第三人复
     expect(aggAfter.ok).toBe(true)
     expect(aggAfter.complete).toBe(true)
     expect(aggAfter.usedAdjudication).toBe(true)
-    expect(aggAfter.scores).toMatchObject({ unresolvedDisagreementCells: 0, resolvedCells: 8 })
+    expect(aggAfter.scores).toMatchObject({ unresolvedDisagreementCells: 0, resolvedCells: 10 })
     expect(aggAfter.scores.allDisagreements[0]).toMatchObject({ resolved: true, adjudicatedValue: 3 })
     expect(aggAfter.scores.fitMean).toBe(3.5)
     expect(aggAfter.severe.total).toBe(0)

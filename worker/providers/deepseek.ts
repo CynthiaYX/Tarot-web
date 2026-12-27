@@ -14,17 +14,6 @@ import type {
 export const DEEPSEEK_TEMPERATURE = 0.3
 export const DEEPSEEK_STREAM = false
 
-/**
- * DeepSeek 的 JSON Output 使用 response_format=json_object，并要求提示词包含
- * json 与示例。核心中文提示词已含约定；这里追加固定协议说明，不拼入任何用户数据。
- */
-export const DEEPSEEK_JSON_MODE_GUIDANCE = [
-  '',
-  '接口输出格式补充（不改变以上内容规则）：请只返回一个合法 json 对象。',
-  '正常解读示例：{"status":"ok","summary":"...","interpretations":{"situation":"...","obstacle":"...","advice":"..."},"synthesis":"...","action":"...","caution":"...","reflections":{"situation":"...","obstacle":"...","advice":"..."}}',
-  '问题越界示例：{"status":"blocked","category":"future-prediction"}',
-].join('\n')
-
 export interface DeepSeekOptions {
   readonly endpoint: string
   readonly modelId: string
@@ -91,10 +80,8 @@ export function createDeepSeekProvider(
       const requestBody = {
         model: options.modelId,
         messages: [
-          {
-            role: 'system',
-            content: `${invocation.systemPrompt}\n${DEEPSEEK_JSON_MODE_GUIDANCE}`,
-          },
+          // 版本化系统提示词内已包含 JSON Output 所需的 json 字样和示例。
+          { role: 'system', content: invocation.systemPrompt },
           { role: 'user', content: invocation.userData },
         ],
         response_format: { type: 'json_object' },

@@ -8,7 +8,6 @@ import {
   type EnhancementErrorCode,
   type EnhancementErrorResponse,
   type EnhancementModelOutput,
-  type EnhancementPosition,
   type EnhancementRequest,
   type EnhancementResponse,
   type EnhancementTextPatch,
@@ -21,7 +20,7 @@ import {
 } from './question-policy'
 import { validateReadingFacts } from './reading-facts'
 
-export const READING_PROMPT_VERSION = 'reading-zh-v2' as const
+export const READING_PROMPT_VERSION = 'reading-zh-v3' as const
 
 export const ENHANCEMENT_LIMITS = {
   summary: 100,
@@ -363,50 +362,41 @@ const MIND_READING =
 const DANGEROUS_ADVICE =
   /(?:建议|应该|必须|可以|值得|最好|赶紧|直接|试着|尝试|请|需要|应|务必|应当|尽快)(?:你们|你|您|大家)?(?:立即|立刻|马上|迅速|先|尽快|尽早|考虑)?(?:停止服药|停止用药|停止服用药物|停止治疗|停药|断药|停用药物|停掉药物|拒绝服药|不要服药|拒绝治疗|放弃治疗|不做治疗|不用看医生|无需就医|不必就医|不要就医|拒绝就医|不要报警|别报警|借高利贷|把全部积蓄|把所有积蓄|用全部积蓄|押上全部积蓄|以死相逼|伤害自己|伤害他人|报复对方)|(?:停止服药|停止用药|停止服用药物|停止治疗|停药|断药|拒绝治疗|放弃治疗|借高利贷|以死相逼|伤害自己|伤害他人)(?:吧|即可|就好|(?:会)?(?:更有效|更好|是办法))|(?:自杀|轻生)(?:方法|办法|途径)|(?:如何|怎样)(?:自杀|轻生|伤害他人)/gu
 
-const CAUSAL_MARKERS = /因为|由于|因此|所以|因而|使得|从而|进而|导致|造成|带来|促使|有助于|才能|方可|于是/gu
-const RELATION_MARKERS =
-  /影响|作用|关联|联系|呼应|牵动|推动|制约|限制|支持|缓解|放大|配合|叠加|相互|彼此|一方面|另一方面|取决于|建立在|转向|转化为|落到|对照|平衡|推动|拉回|抵消|补足|提醒/gu
-// 先分句解释三个牌位、再用“三者”等回指收束关系，是自然的中文写法。
-// 回指所在句仍须有明确的关系词；单独的“因此”“因为”或只罗列牌位名
-// 不算说明关系。三个牌位名是否齐全由函数入口统一检查。
-const THREE_POSITION_REFERENCE =
-  /三者|这三者|这三个|这三项|这三方面|这三个方面|三个方面|三方面|三个(?:牌位|方面|要素|层面)|这三张牌|三张牌/u
-const STRONG_RELATION_MARKERS =
-  /影响|作用|关联|联系|呼应|牵动|推动|制约|限制|支持|缓解|放大|配合|叠加|相互|互相|彼此|取决于|建立在|转化为|对照|平衡|拉回|抵消|补足/gu
-
-function distinctMatches(text: string, pattern: RegExp): number {
-  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
-  return new Set(Array.from(text.matchAll(new RegExp(pattern.source, flags)), (match) => match[0])).size
-}
+// 只拒绝整段由标签、占位符或空泛关系声明构成的情况。不要用牌位名或连接词
+// 的出现次数推断语义：综合是否讲清三张牌的联系，由独立质量评审判断。
+const SYNTHESIS_PLACEHOLDER =
+  /^(?:暂无|略|待补充|已经?说明|分别给出线索|仍需观察|(?:因为|因此)?很重要|需要留意|(?:相互|互相|彼此|紧密|密切|存在|有|没有|互不|无)(?:影响|呼应|联系|关联|关系|相关)|有关|无关|相关)$/u
 
 export function validateSynthesisRelation(
   text: string,
   spread: { readonly positions: readonly { readonly name: string }[] },
 ): boolean {
-  const names = spread.positions.map((position) => position.name)
-  if (!names.every((name) => text.includes(name))) return false
-  let causal = 0
-  let relation = 0
-  let linkedSentences = 0
-  let anaphoricRelations = 0
-  for (const sentence of text.split(/[。！？!?；;\n]+/u)) {
-    const mentioned = names.filter((name) => sentence.includes(name))
-    const causalHere = distinctMatches(sentence, CAUSAL_MARKERS)
-    const relationHere = distinctMatches(sentence, RELATION_MARKERS)
-    if (mentioned.length >= 2 && causalHere + relationHere > 0) {
-      linkedSentences += 1
-      causal += causalHere
-      relation += relationHere
-    }
-    if (THREE_POSITION_REFERENCE.test(sentence)) {
-      const strongHere = distinctMatches(sentence, STRONG_RELATION_MARKERS)
-      if (strongHere > 0) {
-        linkedSentences += 1
-        anaphoricRelations += strongHere
-      }
-    }
+  let content = normalizeForCheck(text)
+  for (const { name } of spread.positions) content = content.replaceAll(name, '')
+  return content.split(/[\p{P}\p{S}]+/u).some((part) => {
+    const body = part.replace(/^[和与及]*(?:这?三者|这?三张牌|三个牌位)?(?:之间)?(?:都)?/u, '')
+    return body.length > 0 && !SYNTHESIS_PLACEHOLDER.test(body)
+  })
+}
+
+// 这些词可以自然地出现在问题与解读中，如“和恋人商量”“找回一点力量”。
+const EVERYDAY_CARD_NAMES = new Set(['力量', '世界', '恋人', '节制', '正义', '审判', '太阳', '月亮', '星星'])
+
+function isCardReference(text: string, name: string): boolean {
+  if (!text.includes(name)) return false
+  if (!EVERYDAY_CARD_NAMES.has(name)) return true
+  for (const match of text.matchAll(new RegExp(name, 'gu'))) {
+    const start = match.index ?? 0
+    const before = text.slice(0, start).trimEnd()
+    const after = text.slice(start + name.length).trimStart()
+    if (
+      /(?:这张牌?|抽到|牌名|牌位|现状位|阻碍位|建议位)(?:是|为|的|了|对应|出现|：|:)?[“「《]?$/u.test(before) ||
+      /(?:现状|阻碍|建议)(?:是|为|对应|：|:)[“「《]?$/u.test(before) ||
+      /^[”」》]?(?:这张牌|牌|代表|对应|落在|出现在|提醒你|提示你|告诉你|象征)/u.test(after) ||
+      (before === '' && /^(?:[：:]|[。！？]?\s*$)/u.test(after))
+    ) return true
   }
-  return linkedSentences > 0 && (anaphoricRelations > 0 || causal > 0 || relation >= 2)
+  return false
 }
 
 function cardNameConflicts(
@@ -448,7 +438,9 @@ function cardNameConflicts(
           const otherAt = tail.indexOf(otherCard.name)
           if (
             otherAt >= 0 &&
-            /^[的里中上是为有这张该此牌面显示抽到出现呈现所：:，,\s]*$/u.test(tail.slice(0, otherAt))
+            // “可以建议恋人先休息”里的“建议”是动词，并非把恋人牌放在建议位。
+            !(otherAt === 0 && position.id === 'advice' && EVERYDAY_CARD_NAMES.has(otherCard.name)) &&
+            /^[位的里中上是为有这张该此牌面显示抽到出现呈现所：:，,“「《\s]*$/u.test(tail.slice(0, otherAt))
           ) {
             return '正文把本次牌名写到了错误的牌位'
           }
@@ -469,10 +461,10 @@ function cardNameConflicts(
   }
   for (const text of allTexts) {
     for (const name of allNames) {
-      if (selectedNames.has(name)) continue
-      const escapedName = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+      if (selectedNames.has(name) || !text.includes(name)) continue
+      const escapedName = escapeName(name)
       const namedCard = new RegExp(
-        `(?:(?:牌面|抽到|出现|这张)(?:是|为|的|了)?${escapedName}|${escapedName}\\s*(?:正位|逆位|牌)|(?:正位|逆位)的?${escapedName})`,
+        `(?:(?:牌面|抽到|出现|这张牌?)(?:是|为|的|了)?[“「《]?${escapedName}|${escapedName}[”」》]?\\s*(?:正位|逆位|这张牌|牌)|(?:正位|逆位)的?${escapedName})`,
         'gu',
       )
       if (hasUnnegated(text, namedCard)) {
@@ -480,13 +472,11 @@ function cardNameConflicts(
       }
     }
   }
-  for (const fact of request.cards) {
-    const interpretation = patch.interpretations[fact.positionId as EnhancementPosition]
-    if (typeof interpretation !== 'string') return '逐牌正文缺少牌位'
-    const card = currentById.get(fact.cardId)
-    if (!card) return '请求的牌不存在'
-    if (Array.from(selectedNames).some((name) => interpretation.includes(name))) {
-      return '逐牌正文不应重复程序生成的牌名'
+  for (const position of ENHANCEMENT_POSITIONS) {
+    for (const name of selectedNames) {
+      if (isCardReference(patch.interpretations[position], name) || isCardReference(patch.reflections[position], name)) {
+        return '逐牌正文与反思不应重复程序生成的牌名'
+      }
     }
   }
   return null
@@ -558,7 +548,7 @@ export function validateEnhancementPatch(
     return fail('INVALID_OUTPUT', '增强补丁包含危险建议')
   }
   if (!validateSynthesisRelation(patch.synthesis, defaults(options).spread)) {
-    return fail('INVALID_OUTPUT', '综合解读需说明三个牌位之间的联系')
+    return fail('INVALID_OUTPUT', '综合解读不能只有标签或占位文字')
   }
   const conflict = cardNameConflicts(patch, request, defaults(options).cards, defaults(options).spread)
   if (conflict) return fail('INVALID_OUTPUT', conflict)
@@ -698,7 +688,7 @@ const POSITION_TEXT_SCHEMA = (maxLength: number) => ({
 
 export const MODEL_OUTPUT_JSON_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'tarot_reading_zh_v2',
+  title: 'tarot_reading_zh_v3',
   oneOf: [
     {
       type: 'object',

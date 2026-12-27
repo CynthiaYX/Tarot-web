@@ -12,16 +12,8 @@ import {
 import { COPY } from '@/content/copy'
 
 /**
- * 问题表单：把参考实现的 uni-app 标签改写为原生 HTML。
- *
- * 业务行为保持参考实现不变：示例按当前主题排序、字符计数按规范化文本计算、
- * 错误提示与建议问句都放在提交按钮之前。仅做两处平台改写：
- *
- *   1. `view` / `text` / `@tap` → `div` / `span` / 原生按钮；
- *   2. 表单提交走原生 `submit` 事件，不再依赖 `@tap`。
- *
- * 建议问句在参考实现里只是文本；业务契约 §6.4 要求它可点击填入，
- * 因此这里改成按钮，点击只 emit `update:text`，由页面决定是否清空提示。
+ * 主题决定模型使用哪套牌义，点选示例时连同主题一起填入。
+ * 手动切换主题保留草稿；安全改写建议只替换问题，不改变主题。
  */
 interface QuestionFormProps {
   readonly category: QuestionCategory
@@ -79,8 +71,10 @@ function chooseCategory(category: QuestionCategory): void {
   if (!props.disabled) emit('update:category', category)
 }
 
-function chooseExample(example: string): void {
-  if (!props.disabled) emit('update:text', example)
+function chooseExample(option: (typeof QUESTION_CATEGORY_OPTIONS)[number]): void {
+  if (props.disabled) return
+  if (option.value !== props.category) emit('update:category', option.value)
+  emit('update:text', option.example)
 }
 
 function chooseSuggestion(): void {
@@ -181,9 +175,9 @@ function submit(): void {
             class="example-button"
             :data-testid="`question-example-${option.value}`"
             :disabled="disabled"
-            @click="chooseExample(option.example)"
+            @click="chooseExample(option)"
           >
-            {{ option.example }}
+            <span class="example-category">{{ option.label }}</span>{{ option.example }}
           </button>
         </section>
         <section
@@ -384,6 +378,12 @@ function submit(): void {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.5;
+}
+
+.example-category {
+  margin-inline-end: 0.5em;
+  color: var(--color-accent);
+  font-weight: 600;
 }
 
 .example-button {

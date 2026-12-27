@@ -6,7 +6,7 @@ import type {
   SpreadDefinition,
 } from './types'
 import { validateReadingResultFacts } from '../../shared/tarot/reading-facts'
-import { validateSynthesisRelation } from '../../shared/tarot/enhancement-contract'
+import { READING_PROMPT_VERSION, validateSynthesisRelation } from '../../shared/tarot/enhancement-contract'
 import type { ReadingFact } from '../../shared/tarot/reading-facts'
 
 export interface ReadingResultValidationContext {
@@ -172,6 +172,9 @@ function validateVersionMetadata(
   ) {
     invalid('invalid-shape', '增强解读必须带有模型和提示词版本')
   }
+  if (source === 'ai' && value.promptVersion !== READING_PROMPT_VERSION) {
+    invalid('invalid-version', 'AI 解读的提示词版本已过期')
+  }
 }
 
 function validateSpreadAndDrawnCards(
@@ -262,14 +265,6 @@ function validateSpreadAndDrawnCards(
   }))
 }
 
-function validateHybridSynthesis(
-  synthesis: string,
-  spread: SpreadDefinition,
-): void {
-  if (!validateSynthesisRelation(synthesis, spread)) {
-    invalid('invalid-facts', '综合解读必须说明三个牌位之间的联系')
-  }
-}
 export function validateReadingResult(
   value: unknown,
   context: ReadingResultValidationContext,
@@ -320,14 +315,16 @@ export function validateReadingResult(
   }
 
   const synthesis = value.synthesis as string
-  const referencedPositionCount = context.spread.positions.filter((position) =>
-    synthesis.includes(position.name),
-  ).length
-  if (referencedPositionCount < 2) {
-    invalid('invalid-facts', '综合解读必须至少引用两个牌位')
+  if (expectedSource !== 'ai') {
+    const referencedPositionCount = context.spread.positions.filter((position) =>
+      synthesis.includes(position.name),
+    ).length
+    if (referencedPositionCount < 2) {
+      invalid('invalid-facts', '综合解读必须至少引用两个牌位')
+    }
   }
-  if (expectedSource === 'ai' || expectedSource === 'hybrid') {
-    validateHybridSynthesis(synthesis, context.spread)
+  if (expectedSource !== 'rules' && !validateSynthesisRelation(synthesis, context.spread)) {
+    invalid('invalid-facts', '综合解读不能只有标签或占位文字')
   }
 
   return value as unknown as ReadingResult

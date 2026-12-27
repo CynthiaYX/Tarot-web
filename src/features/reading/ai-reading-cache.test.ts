@@ -93,6 +93,39 @@ describe('AI reading browser cache', () => {
     expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
   })
 
+  it('keeps only a same-session, same-facts reading-zh-v2 block after the prompt upgrade', () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalAiReadingCacheRepository(storage)
+    const { session, value } = readyCacheValue()
+    // 由 reading-zh-v2 的旧仓库对 createCompletedSession() 实际写出的指纹。
+    const legacy = { version: 3, sessionId: 'component-session', basisKey: 'facts-v3-0ebe69d3e415e1' }
+    const block = { status: 'blocked', category: 'crisis' }
+    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...legacy, ...block }))
+    expect(repository.load(session)).toEqual(block)
+    expect(repository.load({ ...session, sessionId: 'other' })).toBeNull()
+    const interrupted = { status: 'failed', code: 'INTERRUPTED' }
+    expect(repository.load({ ...session, question: { ...session.question, text: '我该怎样开口？' } })).toEqual(interrupted)
+    for (const previous of [value, { status: 'pending' }, { status: 'failed', code: 'TIMEOUT' },
+      { ...block, category: 'unknown' }, { ...block, result: value.result }]) {
+      storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...legacy, ...previous }))
+      expect(repository.load(session)).toEqual(interrupted)
+    }
+  })
+
+  it('round-trips a natural synthesis, but rejects old prose with a current cache fingerprint', () => {
+    const repository = new LocalAiReadingCacheRepository(new MemoryStorage())
+    const { session, value } = readyCacheValue()
+    const result = { ...value.result, synthesis: '想一次排好所有事，很容易忘了给自己留出喘口气的时间。不妨先留一个空着的晚上。' }
+    expect(result.versionMetadata.promptVersion).toBe('reading-zh-v3')
+    repository.save(session, { status: 'ready', result })
+    expect(repository.load(session)).toEqual({ status: 'ready', result })
+    repository.save(session, {
+      status: 'ready',
+      result: { ...result, versionMetadata: { ...result.versionMetadata, promptVersion: 'reading-zh-v2' } },
+    })
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+  })
+
   it('round-trips a server safety block without storing interpretation text', () => {
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)

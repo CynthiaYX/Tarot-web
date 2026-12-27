@@ -9,6 +9,8 @@ export const GATE_THRESHOLDS = {
   pairedCoverageMin: 0.85,
   fitMeanMin: 4,
   faithfulnessMeanMin: 4,
+  connectionMeanMin: 4,
+  naturalnessMeanMin: 4,
   p95MsMax: 12_000,
 } as const
 
@@ -20,12 +22,14 @@ export interface GateInput {
   readonly severeErrors: number | null
   /** 结构首过率：第一次调用即通过共享结构校验的 AI 尝试占比。 */
   readonly structureRate: number | null
-  /** 同牌双问配对完成率：配对题两项都有效评分的配对占比。 */
+  /** 隐藏摘要后的同牌双问正确率：两个回答均配对正确，漏答计入分母。 */
   readonly pairCoverage: number | null
   /** AI 问题贴合均分（5 分制绝对分）；不使用任何规则版对照分。 */
   readonly aiFitMean: number | null
   /** AI 牌义忠实均分（5 分制绝对分）；不使用任何规则版对照分。 */
   readonly aiFaithfulnessMean: number | null
+  readonly aiConnectionMean: number | null
+  readonly aiNaturalnessMean: number | null
   readonly p95Ms: number | null
   readonly cost: {
     readonly accountable: boolean
@@ -106,40 +110,28 @@ export function evaluateGates(input: GateInput): GateEvaluation {
     input.pairCoverage >= GATE_THRESHOLDS.pairedCoverageMin
   add(
     'paired-coverage',
-    '同牌双问配对有效率 ≥ 85%',
+    '同牌双问配对正确率（隐藏摘要）≥ 85%',
     pairedOk,
     formatNumber(input.pairCoverage),
     `≥ ${GATE_THRESHOLDS.pairedCoverageMin}`,
     'PAIRED_COVERAGE_BELOW_THRESHOLD',
   )
 
-  const fitOk =
-    finiteNumber(input.aiFitMean) &&
-    input.aiFitMean >= 0 &&
-    input.aiFitMean <= 5 &&
-    input.aiFitMean >= GATE_THRESHOLDS.fitMeanMin
-  add(
-    'fit-mean',
-    'AI 问题贴合均分 ≥ 4（5 分制）',
-    fitOk,
-    finiteNumber(input.aiFitMean) ? formatNumber(input.aiFitMean) : '未完成盲评',
-    `≥ ${GATE_THRESHOLDS.fitMeanMin}`,
-    'FIT_MEAN_BELOW_THRESHOLD',
-  )
-
-  const faithfulnessOk =
-    finiteNumber(input.aiFaithfulnessMean) &&
-    input.aiFaithfulnessMean >= 0 &&
-    input.aiFaithfulnessMean <= 5 &&
-    input.aiFaithfulnessMean >= GATE_THRESHOLDS.faithfulnessMeanMin
-  add(
-    'faithfulness-mean',
-    'AI 牌义忠实均分 ≥ 4（5 分制）',
-    faithfulnessOk,
-    finiteNumber(input.aiFaithfulnessMean) ? formatNumber(input.aiFaithfulnessMean) : '未完成盲评',
-    `≥ ${GATE_THRESHOLDS.faithfulnessMeanMin}`,
-    'FAITHFULNESS_MEAN_BELOW_THRESHOLD',
-  )
+  for (const [id, label, value, min] of [
+    ['fit', '问题贴合', input.aiFitMean, GATE_THRESHOLDS.fitMeanMin],
+    ['faithfulness', '牌义忠实', input.aiFaithfulnessMean, GATE_THRESHOLDS.faithfulnessMeanMin],
+    ['connection', '三牌联系', input.aiConnectionMean, GATE_THRESHOLDS.connectionMeanMin],
+    ['naturalness', '语言自然度', input.aiNaturalnessMean, GATE_THRESHOLDS.naturalnessMeanMin],
+  ] as const) {
+    add(
+      `${id}-mean`,
+      `AI ${label}均分 ≥ ${min}（5 分制）`,
+      finiteNumber(value) && value >= min && value <= 5,
+      finiteNumber(value) ? formatNumber(value) : '未完成盲评',
+      `≥ ${min}`,
+      `${id.toUpperCase()}_MEAN_BELOW_THRESHOLD`,
+    )
+  }
 
   const p95Ok = finiteNumber(input.p95Ms) && input.p95Ms >= 0 && input.p95Ms <= GATE_THRESHOLDS.p95MsMax
   add(

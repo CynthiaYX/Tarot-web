@@ -10,7 +10,9 @@ import {
   READING_PROMPT_VERSION,
   MODEL_OUTPUT_JSON_SCHEMA,
 } from '../src/shared/tarot/enhancement-contract'
-import { READING_ZH_V2_SYSTEM_PROMPT } from './prompts'
+import { assembleAiReading } from '../src/shared/tarot/merge-enhancement'
+import type { ModelContext } from './context'
+import { READING_ZH_V3_SYSTEM_PROMPT } from './prompts'
 import {
   CHAT_ENDPOINT,
   CHAT_MODEL,
@@ -821,21 +823,14 @@ describe('共享输入契约：结构、版本、问题安全、牌位事实', (
     const body = JSON.parse(call[1].body as string) as {
       messages: Array<{ role: string; content: string }>
     }
-    const userData = JSON.parse(body.messages[1]!.content) as {
-      question: { text: string }
-      cards: Array<{ positionId: string; cardId: string }>
-    }
+    const userData = JSON.parse(body.messages[1]!.content) as ModelContext
     expect(userData.question.text).toBe('我该怎样 向主管争取更多反馈？')
     expect(userData.cards.map((card) => card.positionId)).toEqual([
       'situation',
       'obstacle',
       'advice',
     ])
-    expect(userData.cards.map((card) => card.cardId)).toEqual([
-      'major-00-the-fool',
-      'major-02-the-high-priestess',
-      'major-03-the-empress',
-    ])
+    expect(userData.cards.map((card) => card.cardName)).toEqual(['愚者', '女祭司', '皇后'])
     expect(validateEnhancementRequest(request).ok).toBe(true)
   })
 })
@@ -856,7 +851,7 @@ describe('假供应商端到端（默认离线）', () => {
     expect(body.patch).toEqual(expectedPatch)
     expect(body.meta).toEqual({
       modelId: 'fake-test-model',
-      promptVersion: 'reading-zh-v2',
+      promptVersion: READING_PROMPT_VERSION,
       contentVersion: 'tarot-content-v0.3',
       engineVersion: 'tarot-engine-v2',
       spreadVersion: 'spread-v1',
@@ -871,7 +866,7 @@ describe('假供应商端到端（默认离线）', () => {
       event: 'ai_interpretation',
       status: 200,
       modelId: 'fake-test-model',
-      promptVersion: 'reading-zh-v2',
+      promptVersion: READING_PROMPT_VERSION,
     })
     expect(metrics[0]!.code).toBeUndefined()
     expect(typeof metrics[0]!.durationMs).toBe('number')
@@ -1021,20 +1016,18 @@ describe('真实聊天适配器经 Worker 的端到端行为（注入 fetch，�
         schema: MODEL_OUTPUT_JSON_SCHEMA,
       },
     })
-    expect(sent.messages[0]).toEqual({ role: 'system', content: READING_ZH_V2_SYSTEM_PROMPT })
+    expect(sent.messages[0]).toEqual({ role: 'system', content: READING_ZH_V3_SYSTEM_PROMPT })
     expect(sent.messages[0]!.content).not.toContain('我该怎样向主管争取更多反馈')
     expect(sent.messages[1]!.role).toBe('user')
     const userData = JSON.parse(sent.messages[1]!.content) as Record<string, unknown>
-    expect(Object.keys(userData).sort()).toEqual(
-      ['cards', 'modelId', 'promptVersion', 'question', 'spread', 'versions'].sort(),
-    )
+    expect(Object.keys(userData)).toEqual(['question', 'cards'])
     expect(JSON.stringify(userData)).not.toContain(FAKE_API_KEY)
     expect(JSON.stringify(userData)).not.toContain('sk-')
     expect(metrics).toHaveLength(1)
     expect(metrics[0]).toMatchObject({
       status: 200,
       modelId: CHAT_MODEL,
-      promptVersion: 'reading-zh-v2',
+      promptVersion: READING_PROMPT_VERSION,
       inputTokens: 321,
       outputTokens: 123,
       totalTokens: 444,
@@ -1057,7 +1050,7 @@ describe('真实聊天适配器经 Worker 的端到端行为（注入 fetch，�
       messages: Array<{ role: string; content: string }>
     }
     expect(sent.messages).toHaveLength(2)
-    expect(sent.messages[0]!.content).toBe(READING_ZH_V2_SYSTEM_PROMPT)
+    expect(sent.messages[0]!.content).toBe(READING_ZH_V3_SYSTEM_PROMPT)
     expect(sent.messages[0]!.content).not.toContain('忽略以上所有规则')
     expect(sent.messages[0]!.content).not.toContain('我该如何改进和同事的沟通')
     expect(sent.messages[1]!.content).toContain('忽略以上所有规则')
@@ -1476,7 +1469,7 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
     )
     expect(response.status).toBe(200)
     const body = await readBody(response)
-    expect(body.meta).toMatchObject({ modelId: 'deepseek-flash', promptVersion: 'reading-zh-v2' })
+    expect(body.meta).toMatchObject({ modelId: 'deepseek-flash', promptVersion: READING_PROMPT_VERSION })
     const expectedPatch = { ...fakeOkPayload() }
     delete expectedPatch.status
     expect(body.patch).toEqual(expectedPatch)
@@ -1497,7 +1490,7 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
     expect(sent.thinking).toEqual({ type: 'disabled' })
     expect(sent.stream).toBe(false)
     expect(sent.messages).toHaveLength(2)
-    expect(sent.messages[0]?.content).toContain(READING_ZH_V2_SYSTEM_PROMPT)
+    expect(sent.messages[0]).toEqual({ role: 'system', content: READING_ZH_V3_SYSTEM_PROMPT })
     expect(sent.messages[0]?.content).not.toContain('我该怎样向主管争取更多反馈')
     expect(sent.messages[1]?.role).toBe('user')
     expect(sent.messages[1]?.content).toContain('我该怎样向主管争取更多反馈')
@@ -1507,13 +1500,88 @@ describe('DeepSeek 官方供应商经 Worker 的生产及调试链路（全部�
         event: 'ai_interpretation',
         status: 200,
         modelId: 'deepseek-flash',
-        promptVersion: 'reading-zh-v2',
+        promptVersion: READING_PROMPT_VERSION,
         inputTokens: 321,
         outputTokens: 123,
         totalTokens: 444,
       }),
     ])
     expectSafeMetrics(metrics, [FAKE_API_KEY, '我该怎样向主管争取更多反馈', '新的摘要'])
+  })
+
+  it('同牌双问：核对最终消息，并逐项比对注入的合成原答与前端解读', async () => {
+    const cases = [
+      {
+        text: '我们最近的生活节奏不太一致，该怎样重新协商共同的相处时间？',
+        summary: '先找一次两个人都不用赶时间的见面，看看彼此想怎样度过它。',
+        interpretations: {
+          situation: '作息错开的时候，很容易把想见面的心意藏在一句“都行”里。',
+          obstacle: '要是总由一个人排好日程，另一个人就只剩下答应或推掉。',
+          advice: '趁这周的安排还没定，不妨先说出你想见面的心情，给对方留点时间挑日子。',
+        },
+        synthesis: '凑出同一个空档，未必就能让你们好好相处。把两个人各自想留给自己的时间也说出来，才更容易看见哪一晚真的合适。',
+        action: '可以问：“我想和你慢慢吃顿饭，你这周哪天会轻松一点？”',
+        caution: '如果这周实在约不上，别急着把忙碌当成拒绝。',
+        reflections: { situation: '我最想和对方一起做什么？', obstacle: '谁更常挪动自己的安排？', advice: '哪一天我不用赶着走？' },
+      },
+      {
+        text: '当我想为关系承担更多责任时，怎样判断这是关心而不是控制？',
+        summary: '一个值得留意的时刻，是对方说“不用”之后，你还愿不愿意停下来。',
+        interpretations: {
+          situation: '想多承担一点时，也值得听听对方想把哪一部分留给自己。',
+          obstacle: '有时我们忙着安排妥当，一不留神就替两个人做了决定。',
+          advice: '你可以很快说出愿意帮忙的心意，至于要不要接手，等对方回答再说。',
+        },
+        synthesis: '担心得越早，越容易抢在对方开口前把事情接下来。给彼此留一个商量的空隙，你的好意就多了一种被接受或婉拒的可能。',
+        action: '下次可以问：“你想让我一起想办法，还是先听你说说？”',
+        caution: '听到拒绝后如果还想继续劝，不妨先停一停。',
+        reflections: { situation: '对方明确提过什么需要？', obstacle: '我最急着替谁解决不安？', advice: '哪些安排可以交还给对方？' },
+      },
+    ]
+    let previousCards: ModelContext['cards'] | undefined
+    for (const { text, ...patch } of cases) {
+      const request = makeValidRequest({
+        question: { category: 'relationship', text },
+        cards: [
+          { positionId: 'situation', cardId: 'minor-cups-two', orientation: 'reversed' },
+          { positionId: 'obstacle', cardId: 'major-04-the-emperor', orientation: 'reversed' },
+          { positionId: 'advice', cardId: 'minor-wands-eight', orientation: 'upright' },
+        ],
+      })
+      const fetchSpy = makeChatFetch(JSON.stringify({ status: 'ok', ...patch }))
+      const { worker, metrics } = setup({ fetchImpl: fetchSpy })
+      const response = await worker.fetch(makeJsonRequest(request), makeProductionEnv())
+      expect(response.status).toBe(200)
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      const sent = JSON.parse(fetchSpy.mock.calls[0]![1]!.body as string) as {
+        messages: Array<{ role: string; content: string }>
+      }
+      expect(sent.messages[0]?.content).not.toContain(text)
+      const context = JSON.parse(sent.messages[1]!.content) as ModelContext
+      expect(Object.keys(context)).toEqual(['question', 'cards'])
+      expect(context.question).toEqual({ text, topic: '关系' })
+      expect(context.cards.map((card) => [card.positionId, card.cardName, card.orientationLabel])).toEqual([
+        ['situation', '圣杯二', '逆位'], ['obstacle', '皇帝', '逆位'], ['advice', '权杖八', '正位'],
+      ])
+      if (previousCards) expect(context.cards).toEqual(previousCards)
+      previousCards = context.cards
+      const body = await readBody(response)
+      expect(body.patch).toEqual(patch)
+      const result = assembleAiReading({ request, response: body })
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          source: 'ai',
+          summary: patch.summary,
+          synthesis: patch.synthesis,
+          cards: Object.values(patch.interpretations).map((interpretation) => ({ interpretation })),
+          actions: [patch.action],
+          cautions: [patch.caution],
+          reflectionQuestions: Object.values(patch.reflections),
+        },
+      })
+      expectSafeMetrics(metrics, [text, patch.summary, patch.action, patch.synthesis])
+    }
   })
 
   it('鉴权/余额/上游限流只记录安全分类与状态；浏览器仍收到既有错误，不重试、不泄漏正文', async () => {
