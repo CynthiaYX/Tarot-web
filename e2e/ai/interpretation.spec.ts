@@ -34,7 +34,7 @@ const QUESTION = '我该如何面对最近的工作压力？'
 const SECOND_QUESTION = '我可以怎样安排最近的工作节奏？'
 const LEGACY_CACHE_KEY = 'tarot.ai-reading-cache.v2'
 const LEGACY_SUMMARY = '旧版解读正文不应出现在页面或新缓存中'
-const BASIS_PATTERN = /^facts-v4-[0-9a-f]{14}$/
+const BASIS_PATTERN = /^facts-v5-[0-9a-f]{14}$/
 
 const patch = JSON.parse(FAKE_OK_CONTENT) as {
   summary: string
@@ -42,6 +42,7 @@ const patch = JSON.parse(FAKE_OK_CONTENT) as {
   synthesis: string
   action: string
   caution: string
+  progressSignal: string
   reflections: Record<'situation' | 'obstacle' | 'advice', string>
 }
 
@@ -60,7 +61,6 @@ interface LocalFactCard {
   position: string
   card: string
   orientation: string
-  label: string
   keywords: string[]
   meaning: string
 }
@@ -89,6 +89,7 @@ interface AiReadingSnapshot {
   synthesis: string
   actions: string[]
   cautions: string[]
+  progressSignal: string
   reflections: string[]
   blocks: string[]
 }
@@ -134,9 +135,8 @@ async function readLocalFacts(page: Page): Promise<LocalFactsSnapshot> {
     nodes.map((node) => ({
       positionId: node.getAttribute('data-testid')?.replace(/^result-card-/, '') ?? '',
       position: node.querySelector('.fact-position')?.textContent?.trim() ?? '',
-      card: node.querySelector('.card-asset-name')?.textContent?.trim() ?? '',
-      orientation: node.querySelector('.card-asset-orientation')?.textContent?.trim() ?? '',
-      label: node.querySelector('.fact-name')?.textContent?.trim() ?? '',
+      card: node.querySelector('.fact-name')?.textContent?.trim() ?? '',
+      orientation: node.querySelector('.fact-orientation')?.textContent?.trim() ?? '',
       keywords: Array.from(node.querySelectorAll('.fact-keywords li')).map(
         (keyword) => keyword.textContent?.trim() ?? '',
       ),
@@ -177,6 +177,7 @@ async function readAiReading(page: Page): Promise<AiReadingSnapshot> {
     synthesis: (await root.locator('[data-block="synthesis"] .section-copy').textContent())?.trim() ?? '',
     actions: await list('actions'),
     cautions: await list('cautions'),
+    progressSignal: (await root.locator('[data-block="progress"] .section-copy').textContent())?.trim() ?? '',
     reflections: await list('reflection'),
     blocks: await root.locator('[data-block]').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-block') ?? ''),
@@ -313,48 +314,58 @@ async function completeNewReading(
 }
 
 test.describe('经独立 Worker 的自动 AI 解读链路', () => {
-  test('桌面提问页：默认勾选的 AI 说明位于右下，展开隐私详情后不遮挡提交区', async ({
+  test('桌面提问页：默认勾选且示例默认展开，展开隐私详情后下推提交区且不遮挡', async ({
     page,
   }) => {
     await withServer({ name: 'question-layout-desktop', mode: 'fake', delayMs: 0 }, async (server) => {
       await page.goto(`${server.origin}/question`)
       await expect(page.getByTestId('question-input')).toBeVisible()
       await expect(page.getByTestId('ai-consent')).toBeChecked()
+      await expect(page.locator('.example-disclosure')).toHaveJSProperty('open', true)
 
       const disclosure = page.getByTestId('ai-disclosure-notice')
       for (const [width, height] of [[1848, 1112], [1024, 768], [1280, 720]] as const) {
         await page.setViewportSize({ width, height })
         const inputSection = await visibleBox(page, '.question-form__input')
         const examples = await visibleBox(page, '.question-form__examples')
+        const actions = await visibleBox(page, '.question-form__actions')
         const button = await visibleBox(page, '[data-testid="question-submit"]')
         const card = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
         expect(Math.abs(inputSection.width - examples.width)).toBeLessThanOrEqual(2)
         expect(Math.abs(inputSection.y - examples.y)).toBeLessThanOrEqual(2)
-        expect(Math.abs(button.y + button.height - card.y - card.height)).toBeLessThanOrEqual(2)
+        expect(examples.x).toBeGreaterThan(inputSection.x + inputSection.width)
+        expect(card.y + card.height).toBeLessThanOrEqual(actions.y + 1)
         expect(button.y + button.height).toBeLessThanOrEqual(height)
+        expect(await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        )).toBe(true)
       }
 
       await disclosure.getByText(COPY.ai.privacyDetailsLabel).click()
       await expect(disclosure.getByTestId('ai-provider-name')).toBeVisible()
 
       const form = await visibleBox(page, '.question-form')
+      const inputSection = await visibleBox(page, '.question-form__input')
       const guidance = await visibleBox(page, '.question-form__guidance')
       const actions = await visibleBox(page, '.question-form__actions')
       const notice = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
       const submit = await visibleBox(page, '[data-testid="question-submit"]')
 
-      expect(notice.x).toBeGreaterThan(form.x + form.width / 2)
-      expect(Math.abs(notice.x - guidance.x)).toBeLessThanOrEqual(2)
-      expect(notice.y).toBeGreaterThanOrEqual(guidance.y + guidance.height - 1)
-      expect(notice.y).toBeGreaterThanOrEqual(actions.y - 1)
-      expect(notice.x).toBeGreaterThanOrEqual(submit.x + submit.width)
+      expect(notice.x).toBeLessThan(form.x + form.width / 2)
+      expect(Math.abs(notice.x - inputSection.x)).toBeLessThanOrEqual(2)
+      expect(guidance.x).toBeGreaterThanOrEqual(form.x + form.width / 2)
+      expect(notice.x + notice.width).toBeLessThanOrEqual(guidance.x)
+      expect(notice.y + notice.height).toBeLessThanOrEqual(actions.y + 1)
+      expect(submit.y).toBeGreaterThanOrEqual(notice.y + notice.height - 1)
+      await page.getByTestId('question-submit').scrollIntoViewIfNeeded()
+      await expect(page.getByTestId('question-submit')).toBeVisible()
       expect(await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
       )).toBe(true)
     })
   })
 
-  test('手机提问页：AI 说明在引导后、提交前，取消勾选仍可提交且无横向溢出', async ({
+  test('手机提问页：默认勾选且示例默认展开，取消勾选并展开隐私详情后按单列顺序换行', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -362,6 +373,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await page.goto(`${server.origin}/question`)
       const checkbox = page.getByTestId('ai-consent')
       await expect(checkbox).toBeChecked()
+      await expect(page.locator('.example-disclosure')).toHaveJSProperty('open', true)
       await checkbox.uncheck()
       await expect(checkbox).not.toBeChecked()
 
@@ -369,12 +381,16 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await disclosure.getByText(COPY.ai.privacyDetailsLabel).click()
       await expect(disclosure.getByTestId('ai-provider-name')).toBeVisible()
 
+      const inputSection = await visibleBox(page, '.question-form__input')
+      const examples = await visibleBox(page, '.question-form__examples')
       const guidance = await visibleBox(page, '.question-form__guidance')
       const notice = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
       const submit = await visibleBox(page, '[data-testid="question-submit"]')
 
-      expect(notice.y).toBeGreaterThanOrEqual(guidance.y + guidance.height - 1)
+      expect(notice.y).toBeGreaterThanOrEqual(inputSection.y + inputSection.height - 1)
       expect(submit.y).toBeGreaterThanOrEqual(notice.y + notice.height - 1)
+      expect(examples.y).toBeGreaterThanOrEqual(submit.y + submit.height - 1)
+      expect(guidance.y).toBeGreaterThanOrEqual(examples.y + examples.height - 1)
       expect(await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
       )).toBe(true)
@@ -450,8 +466,6 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
         expect(card.position.length).toBeGreaterThan(0)
         expect(card.card.length).toBeGreaterThan(0)
         expect(['正位', '逆位']).toContain(card.orientation)
-        expect(card.label).toContain(card.card)
-        expect(card.label).toContain(card.orientation)
         expect(card.keywords.length).toBeGreaterThan(0)
         expect(card.meaning.length).toBeGreaterThan(0)
       }
@@ -518,7 +532,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(pendingRaw).not.toBeNull()
       expect(pendingRaw).not.toContain(QUESTION)
       const pending = await readCache(page)
-      expect(pending?.version).toBe(4)
+      expect(pending?.version).toBe(5)
       expect(pending?.sessionId).toBe(sessionId)
       expect(pending?.status).toBe('pending')
       expect(pending?.basisKey).toMatch(BASIS_PATTERN)
@@ -532,15 +546,17 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(enhanced.synthesis).toBe(patch.synthesis)
       expect(enhanced.actions).toEqual([patch.action])
       expect(enhanced.cautions).toEqual([patch.caution])
+      expect(enhanced.progressSignal).toBe(patch.progressSignal)
       expect(enhanced.reflections).toEqual(
         READING_POSITIONS.map((positionId) => patch.reflections[positionId]),
       )
       expect(enhanced.blocks).toEqual([
         'heading',
-        'cards',
         'synthesis',
+        'cards',
         'actions',
         'cautions',
+        'progress',
         'reflection',
         'controls',
       ])
@@ -561,7 +577,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(cacheRaw).toContain(patch.summary)
       expect(cacheRaw).not.toContain(QUESTION)
       const cache = await readCache(page)
-      expect(cache?.version).toBe(4)
+      expect(cache?.version).toBe(5)
       expect(cache?.sessionId).toBe(sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -738,7 +754,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   }
 
-  test('旧版 v2 缓存被忽略：v4 授权牌局自动请求一次并写入 v4 缓存，不展示旧规则正文', async ({
+  test('旧版 v2 缓存被忽略：v4 授权牌局自动请求一次并写入 v5 缓存，不展示旧规则正文', async ({
     page,
   }) => {
     await withServer({ name: 'legacy-cache', mode: 'fake', delayMs: 800 }, async (server) => {
@@ -770,7 +786,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(await page.locator('body').innerText()).not.toContain(LEGACY_SUMMARY)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(4)
+      expect(cache?.version).toBe(5)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -795,16 +811,16 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   })
 
-  test('当前 v4 缓存已失效：显示可重试的中断错误且零自动请求，手动重试后才发送并重写缓存', async ({
+  test('当前 v5 缓存已失效：显示可重试的中断错误且零自动请求，手动重试后才发送并重写缓存', async ({
     page,
   }) => {
     await withServer({ name: 'stale-v4-cache', mode: 'fake', delayMs: 0 }, async (server) => {
       const tracker = trackApiRequests(page)
       const session = authorizedSession('e2e-stale-v4-cache')
       const staleEntry = {
-        version: 4,
+        version: 5,
         sessionId: session.sessionId,
-        basisKey: 'facts-v4-stale',
+        basisKey: 'facts-v5-stale',
         status: 'ready',
         result: legacyResult('rules'),
       }
@@ -839,7 +855,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(enhanced.summary).toBe(patch.summary)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(4)
+      expect(cache?.version).toBe(5)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -883,7 +899,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(failedRaw).not.toContain(QUESTION)
       expect(failedRaw).not.toContain(patch.summary)
       const failed = await readCache(page)
-      expect(failed?.version).toBe(4)
+      expect(failed?.version).toBe(5)
       expect(failed?.sessionId).toBe(session.sessionId)
       expect(failed?.status).toBe('failed')
       expect(failed?.code).toBe('INVALID_OUTPUT')
@@ -984,7 +1000,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(upstreamInvocations(readMetrics(server.logPath))).toHaveLength(1)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(4)
+      expect(cache?.version).toBe(5)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('blocked')
       expect(cache?.category).toBe('future-prediction')
@@ -1018,7 +1034,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect.poll(() => tracker.requests.length).toBe(1)
       const pending = await readCache(page)
       expect(pending?.status).toBe('pending')
-      expect(pending?.version).toBe(4)
+      expect(pending?.version).toBe(5)
       expect(pending?.sessionId).toBe(session.sessionId)
       expect(pending?.basisKey).toMatch(BASIS_PATTERN)
 
@@ -1058,6 +1074,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect((await readCache(page))?.status).toBe('pending')
 
       await page.getByTestId('result-clear').click()
+      await page.getByTestId('confirm-dialog-confirm').click()
       await expect(page).toHaveURL(`${server.origin}/`)
       await expect.poll(() => readStoredSession(page)).toBeNull()
       await expect.poll(() => readCache(page)).toBeNull()
@@ -1126,7 +1143,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       )
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(4)
+      expect(cache?.version).toBe(5)
       expect(cache?.sessionId).toBe(secondSessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)

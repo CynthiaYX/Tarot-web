@@ -50,7 +50,7 @@ const aiConfig = computed<EnhancementEntryConfig | null>(() =>
     : normalizeEnhancementConfig(props.aiConfig),
 )
 
-const aiConsent = ref(false)
+const aiConsent = ref(Boolean(aiConfig.value))
 watch(aiConfig, () => { aiConsent.value = false })
 
 onBeforeRouteLeave(() => {

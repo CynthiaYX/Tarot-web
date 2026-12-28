@@ -20,7 +20,7 @@ import {
 } from './question-policy'
 import { validateReadingFacts } from './reading-facts'
 
-export const READING_PROMPT_VERSION = 'reading-zh-v4' as const
+export const READING_PROMPT_VERSION = 'reading-zh-v5' as const
 
 export const ENHANCEMENT_LIMITS = {
   summary: 100,
@@ -28,6 +28,7 @@ export const ENHANCEMENT_LIMITS = {
   synthesis: 260,
   action: 120,
   caution: 120,
+  progressSignal: 120,
   reflection: 80,
 } as const
 
@@ -71,6 +72,7 @@ const PATCH_KEYS = [
   'synthesis',
   'action',
   'caution',
+  'progressSignal',
   'reflections',
 ] as const
 const RESPONSE_KEYS = ['patch', 'meta'] as const
@@ -402,6 +404,7 @@ function cardNameConflicts(
     patch.synthesis,
     patch.action,
     patch.caution,
+    patch.progressSignal,
     ...ENHANCEMENT_POSITIONS.map((position) => patch.reflections[position]),
   ]
   // 所有展示字段都可能被拼进最终解读：不只在逐牌字段拦截方向词，
@@ -487,6 +490,7 @@ export function validateEnhancementPatch(
     ['synthesis', value.synthesis, 'synthesis'],
     ['action', value.action, 'action'],
     ['caution', value.caution, 'caution'],
+    ['progressSignal', value.progressSignal, 'progressSignal'],
   ]
   for (const [limit, raw, name] of fields) {
     const issue = validateText(raw, name, ENHANCEMENT_LIMITS[limit])
@@ -515,6 +519,7 @@ export function validateEnhancementPatch(
     patch.synthesis,
     patch.action,
     patch.caution,
+    patch.progressSignal,
     ...ENHANCEMENT_POSITIONS.map((position) => patch.reflections[position]),
   ]
   const sentences = texts.flatMap(splitSentences)
@@ -551,6 +556,7 @@ export function validateEnhancementPatch(
       synthesis: patch.synthesis,
       action: patch.action,
       caution: patch.caution,
+      progressSignal: patch.progressSignal,
       reflections: {
         situation: patch.reflections.situation,
         obstacle: patch.reflections.obstacle,
@@ -593,6 +599,7 @@ export function validateModelOutput(
     synthesis: value.synthesis,
     action: value.action,
     caution: value.caution,
+    progressSignal: value.progressSignal,
     reflections: value.reflections,
   }
   const patch = validateEnhancementPatch(patchValue, request, options)
@@ -675,7 +682,7 @@ const POSITION_TEXT_SCHEMA = (maxLength: number) => ({
 
 export const MODEL_OUTPUT_JSON_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'tarot_reading_zh_v4',
+  title: 'tarot_reading_zh_v5',
   oneOf: [
     {
       type: 'object',
@@ -717,6 +724,12 @@ export const MODEL_OUTPUT_JSON_SCHEMA = {
           type: 'string',
           minLength: 1,
           maxLength: ENHANCEMENT_LIMITS.caution,
+          ...TRIMMED_TEXT_SCHEMA,
+        },
+        progressSignal: {
+          type: 'string',
+          minLength: 1,
+          maxLength: ENHANCEMENT_LIMITS.progressSignal,
           ...TRIMMED_TEXT_SCHEMA,
         },
         reflections: POSITION_TEXT_SCHEMA(ENHANCEMENT_LIMITS.reflection),

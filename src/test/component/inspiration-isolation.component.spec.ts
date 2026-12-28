@@ -47,7 +47,7 @@ it('自由提问、五种筛选和新增学业筛选：同题同牌的请求、�
       const context = buildModelContext({ request, modelId: 'test', promptVersion: READING_PROMPT_VERSION })
       cache.save(session, { status: 'pending' })
       const { basisKey } = JSON.parse(localStorage.getItem(AI_READING_CACHE_KEY) ?? '{}')
-      expect(basisKey).toMatch(/^facts-v4-/)
+      expect(basisKey).toMatch(/^facts-v5-/)
       return { request, context, basisKey, facts: buildLocalReadingFacts(session) }
     } finally {
       wrapper.unmount()

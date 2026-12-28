@@ -8,7 +8,7 @@
 
 ### AI 解牌（模型自主综合，生产逐局选择，默认构建关闭）
 
-- 提问页默认勾选 AI 自动解读并允许本局取消；仅保持勾选的本局写入 `aiDisclosureVersion: 4`，完成翻牌进入结果页后自动发起同源 `POST /api/v1/interpretations`；取消勾选、无版本和版本 1/2/3 均不自动发送。解牌由模型基于问题、三牌事实与当前牌义的语义元数据自主综合；本地只展示牌面与固定牌义，无规则解牌、无自动回退。技术失败只显示固定 AI 不可用与手动重试，安全阻断只显示固定安全引导。成功结果写入含请求事实及提示词版本指纹的 `tarot.ai-reading-cache.v4`，同局同事实刷新复用；清局/离页中止前端等待，不保证撤销在途费用。
+- 提问页默认勾选 AI 自动解读并允许本局取消；仅保持勾选的本局写入 `aiDisclosureVersion: 4`，完成翻牌进入结果页后自动发起同源 `POST /api/v1/interpretations`；取消勾选、无版本和版本 1/2/3 均不自动发送。解牌由模型基于问题、三牌事实与当前牌义的语义元数据自主综合；本地只展示牌面与固定牌义，无规则解牌、无自动回退。技术失败只显示固定 AI 不可用与手动重试，安全阻断只显示固定安全引导。成功结果写入含请求事实及提示词版本指纹的 `tarot.ai-reading-cache.v5`，同局同事实刷新复用；清局/离页中止前端等待，不保证撤销在途费用。
 - Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
 - 本地预览：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；预览每次使用独立临时状态，避免旧限流桶影响验收。`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
 - 本人手动真实调试：`npm run dev:ai:live` 只在本机 `127.0.0.1` 启动，使用固定 DeepSeek 官方端点、默认 `deepseek-flash`、非思考非流式 JSON 输出。Key 和可选模型填入已忽略的 `.dev.vars.live.local`。勾选并完成翻牌后可能计费，不部署、不自动重试。
@@ -183,4 +183,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 隐私
 
-浏览器 `localStorage` 的 `tarot.active-session.v2` 保存牌局事实与问题；`tarot.ai-reading-cache.v4` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 4 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、三张牌的牌位/牌名/方向及实际方向下的固定牌义元数据（核心含义、可能表现、失衡方式、辨析与语义线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。
+浏览器 `localStorage` 的 `tarot.active-session.v2` 保存牌局事实与问题；`tarot.ai-reading-cache.v5` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 4 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、三张牌的牌位/牌名/方向及实际方向下的固定牌义元数据（核心含义、可能表现、失衡方式、辨析与语义线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。

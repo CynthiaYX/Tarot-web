@@ -64,6 +64,7 @@ const RESULT_KEYS = [
   'synthesis',
   'actions',
   'cautions',
+  'progressSignal',
   'reflectionQuestions',
   'disclaimer',
   'versionMetadata',
@@ -284,6 +285,7 @@ export function validateReadingResult(
     !Array.isArray(value.cards) ||
     value.cards.length !== 3 ||
     !isNonEmptyString(value.synthesis) ||
+    !isNonEmptyString(value.progressSignal) ||
     !isNonEmptyString(value.disclaimer) ||
     !isRecord(value.versionMetadata)
   ) {

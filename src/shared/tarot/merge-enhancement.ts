@@ -78,6 +78,7 @@ export function assembleAiReading(
       synthesis: patch.synthesis,
       actions: [patch.action],
       cautions: [patch.caution],
+      progressSignal: patch.progressSignal,
       reflectionQuestions: spread.positions.map(
         (position) => patch.reflections[position.id as EnhancementPosition],
       ),

@@ -120,6 +120,7 @@ home: {
     synthesisTitle: '综合解读',
     actionsTitle: '可以尝试',
     cautionsTitle: '不妨留意',
+    progressTitle: '如何知道有没有帮助',
     reflectionTitle: '留给自己的问题',
     disclaimerTitle: '说明',
     homeKeep: '回首页，保留本次',

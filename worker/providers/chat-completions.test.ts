@@ -94,7 +94,7 @@ describe('chat completions 适配器 — 请求契约', () => {
     expect(body.response_format).toEqual({
       type: 'json_schema',
       json_schema: {
-        name: 'tarot_reading_zh_v4',
+        name: 'tarot_reading_zh_v5',
         strict: true,
         schema: MODEL_OUTPUT_JSON_SCHEMA,
       },

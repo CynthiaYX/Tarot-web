@@ -43,9 +43,9 @@ function readyCacheValue() {
 }
 
 describe('AI reading browser cache', () => {
-  it('uses the v4 cache key/version and round-trips a validated AI-only result', () => {
-    expect(AI_READING_CACHE_KEY).toBe('tarot.ai-reading-cache.v4')
-    expect(AI_READING_CACHE_VERSION).toBe(4)
+  it('uses the v5 cache key/version and round-trips a validated AI-only result', () => {
+    expect(AI_READING_CACHE_KEY).toBe('tarot.ai-reading-cache.v5')
+    expect(AI_READING_CACHE_VERSION).toBe(5)
 
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
@@ -56,7 +56,7 @@ describe('AI reading browser cache', () => {
     repository.save(session, value)
 
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
-      version: 4,
+      version: 5,
       sessionId: session.sessionId,
       status: 'ready',
       result: { source: 'ai' },
@@ -70,7 +70,7 @@ describe('AI reading browser cache', () => {
     )
   })
 
-  it('ignores the legacy v2 key and invalidates entries with an old version', () => {
+  it('ignores legacy v2/v4 keys and invalidates entries with an old version', () => {
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
     const { session, value } = readyCacheValue()
@@ -82,6 +82,15 @@ describe('AI reading browser cache', () => {
       basisKey: 'rules-baseline',
       status: 'ready',
       result: { ...value.result, source: 'rules' },
+    }))
+    expect(repository.load(session)).toBeNull()
+
+    storage.values.set('tarot.ai-reading-cache.v4', JSON.stringify({
+      version: 4,
+      sessionId: session.sessionId,
+      basisKey: 'facts-v4-legacy',
+      status: 'ready',
+      result: { ...value.result, progressSignal: '' },
     }))
     expect(repository.load(session)).toBeNull()
 
@@ -124,12 +133,29 @@ describe('AI reading browser cache', () => {
     const repository = new LocalAiReadingCacheRepository(new MemoryStorage())
     const { session, value } = readyCacheValue()
     const result = { ...value.result, synthesis: '想一次排好所有事，很容易忘了给自己留出喘口气的时间。不妨先留一个空着的晚上。' }
-    expect(result.versionMetadata.promptVersion).toBe('reading-zh-v4')
+    expect(result.versionMetadata.promptVersion).toBe('reading-zh-v5')
     repository.save(session, { status: 'ready', result })
     expect(repository.load(session)).toEqual({ status: 'ready', result })
     repository.save(session, {
       status: 'ready',
       result: { ...result, versionMetadata: { ...result.versionMetadata, promptVersion: 'reading-zh-v2' } },
+    })
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+  })
+
+  it('invalidates a previous-prompt or missing-progress ready entry without sending it back', () => {
+    const repository = new LocalAiReadingCacheRepository(new MemoryStorage())
+    const { session, value } = readyCacheValue()
+    const oldV4 = {
+      ...value.result,
+      versionMetadata: { ...value.result.versionMetadata, promptVersion: 'reading-zh-v4' },
+    }
+    repository.save(session, { status: 'ready', result: oldV4 })
+    expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+
+    repository.save(session, {
+      status: 'ready',
+      result: { ...value.result, progressSignal: '' },
     })
     expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
   })
@@ -249,9 +275,11 @@ describe('AI reading browser cache', () => {
 
     repository.save(session, { status: 'blocked', category: 'crisis' })
     expect(repository.load(session)).toEqual({ status: 'blocked', category: 'crisis' })
+    storage.values.set('tarot.ai-reading-cache.v4', '{"version":4}')
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(true)
     repository.clear()
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(false)
+    expect(storage.values.has('tarot.ai-reading-cache.v4')).toBe(false)
   })
 
   it('refuses to cache a session that is not completed', () => {

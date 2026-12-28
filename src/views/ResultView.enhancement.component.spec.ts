@@ -136,10 +136,13 @@ function expectAiResult(
   expect(wrapper.find('[data-testid="AI-placeholder"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
-  expect(wrapper.findAll('[data-block]')).toHaveLength(7)
+  expect(wrapper.findAll('[data-block]')).toHaveLength(8)
   expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
   expect(wrapper.get('[data-block="synthesis"] .section-copy').text()).toBe(
     ENHANCEMENT_TEST_PATCH.synthesis,
+  )
+  expect(wrapper.get('[data-block="progress"] .section-copy').text()).toBe(
+    ENHANCEMENT_TEST_PATCH.progressSignal,
   )
   for (const drawn of session.drawnCards) {
     const definition = TAROT_CARD_DEFINITIONS.find((card) => card.id === drawn.cardId)!
@@ -420,12 +423,12 @@ describe('ResultView · 逐局 AI 解读', () => {
     await flushView()
     expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
-      version: 4,
+      version: 5,
       status: 'ready',
       result: { source: 'ai' },
     })
     const basisKey = (JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string) as { basisKey: string }).basisKey
-    expect(basisKey).toMatch(/^facts-v4-/)
+    expect(basisKey).toMatch(/^facts-v5-/)
   })
 
   it('当前版本缓存内容无效（如旧规则结果）时视为中断，不自动重发也不回退规则版', async () => {
@@ -434,7 +437,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({
       version: 4,
       sessionId: session.sessionId,
-      basisKey: 'facts-v4-stale',
+      basisKey: 'facts-v5-stale',
       status: 'ready',
       result: { source: 'rules', summary: '旧规则版正文' },
     }))

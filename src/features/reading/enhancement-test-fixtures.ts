@@ -22,6 +22,7 @@ export const ENHANCEMENT_TEST_PATCH: EnhancementTextPatch = {
     '现状里的犹豫与阻碍中的回避会放大彼此的猜测，因此建议把注意力放回下一步的小行动。',
   action: '本周约一次短谈，只问一个关于现有安排的问题。',
   caution: '留意自己是否把沉默当成已经拒绝。',
+  progressSignal: '如果对方愿意说出一个方便的时间，或你能把问题说得更具体，说明这次尝试正在起作用。',
   reflections: {
     situation: '哪一个小尝试成本最低？',
     obstacle: '还有哪些事实没有确认？',
@@ -68,6 +69,7 @@ export function createEnhancementResponse(
       synthesis: patch.synthesis,
       action: patch.action,
       caution: patch.caution,
+      progressSignal: patch.progressSignal,
       reflections: { ...patch.reflections },
     },
     meta: {

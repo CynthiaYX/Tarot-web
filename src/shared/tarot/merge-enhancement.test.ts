@@ -64,6 +64,7 @@ describe('assembleAiReading：完整 AI 解读装配', () => {
     expect(reading.synthesis).toBe(PATCH.synthesis)
     expect(reading.actions).toEqual([PATCH.action])
     expect(reading.cautions).toEqual([PATCH.caution])
+    expect(reading.progressSignal).toBe(PATCH.progressSignal)
     expect(reading.reflectionQuestions).toEqual([
       PATCH.reflections.situation,
       PATCH.reflections.obstacle,

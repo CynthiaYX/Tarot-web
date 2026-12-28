@@ -11,7 +11,7 @@ const filters = '[data-testid^="question-inspiration-"]'
 const options = '[data-testid^="question-example-"]'
 
 describe('QuestionForm', () => {
-  it('groups input, AI choice, error and submit before collapsed optional examples', () => {
+  it('groups input, AI choice, error and submit before expanded optional examples', () => {
     const wrapper = mount(QuestionForm, {
       props: { text: '', errorMessage: '请先填写问题' },
       slots: {
@@ -26,7 +26,22 @@ describe('QuestionForm', () => {
       expect(index, label).toBeGreaterThan(previous)
       previous = index
     }
-    expect(wrapper.get('.example-disclosure').attributes('open')).toBeUndefined()
+    expect(wrapper.get<HTMLDetailsElement>('.example-disclosure').element.open).toBe(true)
+  })
+
+  it('opens examples by default, keeps a manual collapse through input, and reopens natively', async () => {
+    const wrapper = mount(QuestionForm, { props: { text: '' } })
+    const details = wrapper.get<HTMLDetailsElement>('.example-disclosure')
+    const summary = details.get('summary')
+
+    expect(details.element.open).toBe(true)
+    await summary.trigger('click')
+    expect(details.element.open).toBe(false)
+    await wrapper.get(input).setValue('现在要观察什么？')
+    await wrapper.setProps({ text: '现在要观察什么？' })
+    expect(details.element.open).toBe(false)
+    await summary.trigger('click')
+    expect(details.element.open).toBe(true)
   })
 
   it.each(INSPIRATIONS)('filters $label locally, fills only text and toggles back', async (group) => {

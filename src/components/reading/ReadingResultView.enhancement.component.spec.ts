@@ -53,7 +53,7 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
     expect(wrapper.html()).not.toContain('<img src=x')
   })
 
-  it('完整 AI 文本不改变七区块顺序；固定牌位名、关键词与 AI 解读逐牌呈现', () => {
+  it('完整 AI 文本不改变八区块顺序；固定牌位名、关键词与 AI 解读逐牌呈现', () => {
     const fixed = createCompletedResult()
     const ai = aiResult()
     expect(ai.source).toBe('ai')
@@ -69,10 +69,11 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
         .map((element) => element.attributes('data-block')),
     ).toEqual([
       'heading',
-      'cards',
       'synthesis',
+      'cards',
       'actions',
       'cautions',
+      'progress',
       'reflection',
       'controls',
     ])
@@ -105,6 +106,9 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
     )
     expect(wrapper.get('[data-block="cautions"] .list-item').text()).toBe(
       ENHANCEMENT_TEST_PATCH.caution,
+    )
+    expect(wrapper.get('[data-block="progress"] .section-copy').text()).toBe(
+      ENHANCEMENT_TEST_PATCH.progressSignal,
     )
     expect(
       wrapper
@@ -139,7 +143,7 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
     expect(wrapper.get('.result-summary').text()).toBe('规则兜底摘要')
   })
 
-  it('enhancement 插槽位于问题之后、heading 之前，不参与七区块计数', () => {
+  it('enhancement 插槽位于问题之后、heading 之前，不参与八区块计数', () => {
     const wrapper = mount(ReadingResultView, {
       props: { result: aiResult(), assets: {}, question: QUESTION },
       slots: {
@@ -157,6 +161,6 @@ describe('ReadingResultView · 纯 AI 解读展示', () => {
     expect(slot.element.nextElementSibling?.getAttribute('data-block')).toBe(
       'heading',
     )
-    expect(wrapper.findAll('[data-block]')).toHaveLength(7)
+    expect(wrapper.findAll('[data-block]')).toHaveLength(8)
   })
 })

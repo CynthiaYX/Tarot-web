@@ -185,6 +185,7 @@ function submit(): void {
       <div class="question-form__guide-column">
         <details
           v-if="groups.length"
+          open
           class="form-block question-form__examples example-list example-disclosure"
         >
           <summary

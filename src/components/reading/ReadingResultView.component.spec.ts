@@ -8,7 +8,7 @@ import type { CardAssetState } from '@/features/reading/view-runtime'
 /**
  * 结果页展示组件用例（00 §8）：
  *
- *   - 七个区块按固定顺序渲染；
+ *   - 八个区块按固定顺序渲染；
  *   - 空列表的第 4/5/6 块整块不渲染（连标题都不留）；
  *   - 牌面失败只降级图片，文字解读完整，重试事件带对牌 id；
  *   - 不再渲染免责声明、内容状态声明与版本号；
@@ -55,6 +55,7 @@ function createResult(overrides: Partial<ReadingResult> = {}): ReadingResult {
     synthesis: '现状在权衡，阻碍来自内心的紧绷，建议从小处开始，三者指向同一个方向。',
     actions: ['把两个选项各写三条可观察的事实。'],
     cautions: ['别用一次决定证明自己。'],
+    progressSignal: '如果你能把问题说得更具体，说明这次尝试正在起作用。',
     reflectionQuestions: ['如果没有人评价，我会怎么选？'],
     disclaimer: TAROT_DISCLAIMER,
     versionMetadata: {
@@ -91,7 +92,7 @@ function mountResult(
 }
 
 describe('ReadingResultView', () => {
-  it('按固定顺序渲染七个区块', () => {
+  it('按固定顺序渲染八个区块', () => {
     const wrapper = mountResult()
 
     const blocks = wrapper
@@ -100,10 +101,11 @@ describe('ReadingResultView', () => {
 
     expect(blocks).toEqual([
       'heading',
-      'cards',
       'synthesis',
+      'cards',
       'actions',
       'cautions',
+      'progress',
       'reflection',
       'controls',
     ])
@@ -111,6 +113,9 @@ describe('ReadingResultView', () => {
     expect(wrapper.get('.result-summary').text()).toContain('把节奏放慢')
     expect(wrapper.text()).toContain('综合解读')
     expect(wrapper.text()).toContain('可以尝试')
+    expect(wrapper.get('[data-block="progress"] .section-copy').text()).toBe(
+      '如果你能把问题说得更具体，说明这次尝试正在起作用。',
+    )
     expect(wrapper.findAll('[data-testid^="result-card-"]')).toHaveLength(3)
   })
 
@@ -127,6 +132,20 @@ describe('ReadingResultView', () => {
     expect(text).not.toContain('可以尝试')
     expect(text).not.toContain('不妨留意')
     expect(text).not.toContain('留给自己的问题')
+  })
+
+  it('保留旧的末栏综合解读模式，不重复展示综合解读或进展信号', () => {
+    const wrapper = mount(ReadingResultView, {
+      props: { result: createResult(), assets: {}, synthesisFirst: false },
+    })
+
+    expect(wrapper.findAll('[data-block="synthesis"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-block="progress"]')).toHaveLength(1)
+    expect(
+      wrapper.findAll('[data-block]').map((element) => element.attributes('data-block')),
+    ).toEqual([
+      'heading', 'cards', 'synthesis', 'actions', 'cautions', 'progress', 'reflection', 'controls',
+    ])
   })
 
   it('牌面失败时占位可重试，文字解读保持完整', async () => {
@@ -163,7 +182,7 @@ describe('ReadingResultView', () => {
     expect(wrapper.find('[data-testid="result-disclaimer"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-content-notice"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-version"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('说明')
+    expect(wrapper.findAll('.section-title').map((title) => title.text())).not.toContain('说明')
     expect(wrapper.text()).not.toContain(TAROT_DISCLAIMER)
     expect(wrapper.text()).not.toContain('tarot-content-v0.3')
   })

@@ -53,6 +53,7 @@ export interface EnhancementTextPatch {
   readonly synthesis: string
   readonly action: string
   readonly caution: string
+  readonly progressSignal: string
   readonly reflections: Readonly<Record<EnhancementPosition, string>>
 }
 

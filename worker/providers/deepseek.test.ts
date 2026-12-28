@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEEPSEEK_API_ENDPOINT, MAX_OUTPUT_TOKENS } from '../config'
 import { READING_PROMPT_VERSION } from '../../src/shared/tarot/enhancement-contract'
-import { READING_ZH_V4_SYSTEM_PROMPT } from '../prompts'
+import { READING_ZH_V5_SYSTEM_PROMPT } from '../prompts'
 import { FAKE_API_KEY } from '../testing/fixtures'
 import {
   DEEPSEEK_STREAM,
@@ -28,7 +28,7 @@ function makeProvider(fetchImpl: typeof fetch) {
 }
 
 const invocation = (signal = new AbortController().signal) => ({
-  systemPrompt: READING_ZH_V4_SYSTEM_PROMPT,
+  systemPrompt: READING_ZH_V5_SYSTEM_PROMPT,
   userData: '{"question":{"text":"我该怎样向主管争取更多反馈？"}}',
   signal,
 })
@@ -85,7 +85,7 @@ describe('DeepSeek 官方适配器 — 请求', () => {
     const messages = body.messages as Array<{ role: string; content: string }>
     expect(messages).toHaveLength(2)
     expect(messages[0]?.role).toBe('system')
-    expect(messages[0]?.content).toBe(READING_ZH_V4_SYSTEM_PROMPT)
+    expect(messages[0]?.content).toBe(READING_ZH_V5_SYSTEM_PROMPT)
     expect(messages[0]?.content).not.toMatch(/topic|examples/)
     for (const field of ['core', 'expressions', 'imbalance', 'tension', 'threads']) {
       expect(messages[0]?.content).toContain(field)
@@ -100,7 +100,7 @@ describe('DeepSeek 官方适配器 — 请求', () => {
       content: '{"question":{"text":"我该怎样向主管争取更多反馈？"}}',
     })
     expect(messages[1]?.content).not.toContain(FAKE_API_KEY)
-    expect(READING_PROMPT_VERSION).toBe('reading-zh-v4')
+    expect(READING_PROMPT_VERSION).toBe('reading-zh-v5')
   })
 
   it('透传模型正文并解析 usage，不修补内容', async () => {

@@ -115,22 +115,22 @@ describe('QuestionView', () => {
     )
   })
 
-  it('submits only example text without restoring AI consent or selecting a group', async () => {
+  it('submits example text with the default AI consent and without selecting a group', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(false)
+    expect(consent.element.checked).toBe(true)
     await wrapper.get('[data-testid="question-example-relationship-1"]').trigger('click')
 
     const text = '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？'
     expect(wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]').element.value).toBe(text)
     expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
-    expect(consent.element.checked).toBe(false)
+    expect(consent.element.checked).toBe(true)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     const committed = vi.mocked(useReadingStore(pinia).commitSession).mock.calls[0]?.[0]
     expect(committed?.question).toEqual({ text })
-    expect(committed).not.toHaveProperty('aiDisclosureVersion')
+    expect(committed?.aiDisclosureVersion).toBe(4)
   })
 
   it.each(INSPIRATIONS)(
@@ -154,7 +154,7 @@ describe('QuestionView', () => {
     },
   )
 
-  it('shows the local summary first; AI is opt-in and authorized for this session on submit', async () => {
+  it('checks AI by default, lets the user cancel or re-enable it, and authorizes it for this session on submit', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
 
@@ -165,7 +165,7 @@ describe('QuestionView', () => {
       `${COPY.ai.aiNoticeIntro}${AI_TEST_CONFIG.providerName}。`,
       COPY.ai.aiNoticePrivacy,
     ])
-    expect(typeSummary.text()).toBe(COPY.question.localSummary)
+    expect(typeSummary.text()).toBe(COPY.question.aiSummary(AI_TEST_CONFIG.providerName))
     const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
     expect(details.element.open).toBe(false)
     expect(details.get('summary').text()).toBe(COPY.ai.privacyDetailsLabel)
@@ -185,7 +185,13 @@ describe('QuestionView', () => {
     )
 
     const consent = notice.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(false)
+    expect(consent.element.checked).toBe(true)
+    await consent.setValue(false)
+    expect(typeSummary.text()).toBe(COPY.question.localSummary)
+    expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
+      `${COPY.ai.aiNoticeIntro}${AI_TEST_CONFIG.providerName}。`,
+      COPY.ai.aiNoticePrivacy,
+    ])
     await consent.setValue(true)
     expect(typeSummary.text()).toBe(COPY.question.aiSummary(AI_TEST_CONFIG.providerName))
     expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
@@ -202,10 +208,12 @@ describe('QuestionView', () => {
     expect(consent.element.checked).toBe(false)
   })
 
-  it('submits a local-only session without AI authorization unless the user opts in', async () => {
+  it('submits a local-only session without AI authorization when the user unchecks the default', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(true)
+    await consent.setValue(false)
     expect(consent.element.checked).toBe(false)
 
     await enterQuestion(wrapper)
@@ -217,14 +225,13 @@ describe('QuestionView', () => {
     expect('aiDisclosureVersion' in (committed as ReadingSession)).toBe(false)
   })
 
-  it('keeps a manual cancellation through edits and validation and records a local-only reading', async () => {
+  it('keeps a manual cancellation of the default through edits and validation and records a local-only reading', async () => {
     const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(false)
-    await consent.setValue(true)
     expect(consent.element.checked).toBe(true)
     await consent.setValue(false)
+    expect(consent.element.checked).toBe(false)
 
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -242,7 +249,7 @@ describe('QuestionView', () => {
     expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
   })
 
-  it('keeps the full provider disclosure in collapsed privacy details and clears consent when it changes', async () => {
+  it('keeps the full provider disclosure in collapsed privacy details and clears default consent when config changes', async () => {
     const fullProviderName = 'DeepSeek 开放平台（杭州深度求索人工智能基础技术研究有限公司）'
     const { wrapper } = await mountPage({}, {
       aiConfig: { ...AI_TEST_CONFIG, providerName: fullProviderName },
@@ -252,20 +259,17 @@ describe('QuestionView', () => {
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
     const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
 
-    expect(consent.element.checked).toBe(false)
+    expect(consent.element.checked).toBe(true)
     expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
       `${COPY.ai.aiNoticeIntro}DeepSeek。`,
       COPY.ai.aiNoticePrivacy,
     ])
-    expect(typeSummary.text()).toBe(COPY.question.localSummary)
+    expect(typeSummary.text()).toBe(COPY.question.aiSummary(fullProviderName))
     expect(details.element.open).toBe(false)
     expect(details.get('[data-testid="ai-provider-name"]').text()).toBe(fullProviderName)
     expect(details.get('[data-testid="ai-provider-retention"]').text()).toBe(
       AI_TEST_CONFIG.providerRetention,
     )
-    await consent.setValue(true)
-    expect(typeSummary.text()).toBe(COPY.question.aiSummary(fullProviderName))
-
     await details.get('summary').trigger('click')
     expect(details.element.open).toBe(true)
     expect(details.get('a').attributes()).toMatchObject({

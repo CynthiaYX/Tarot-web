@@ -37,6 +37,7 @@ function patch(overrides: Partial<EnhancementTextPatch> = {}): EnhancementTextPa
     synthesis: '现状中的试探会影响沟通的节奏，阻碍里的沉默会放大猜测，因此建议把请求落到一件可核实的小事。',
     action: '本周约一次短谈，只问一个关于现有成果的问题。',
     caution: '留意自己是否把沉默当成已经拒绝。',
+    progressSignal: '如果主管能给出一个具体的反馈时间，或你能把自己还想确认的地方说清楚，说明这次沟通正在起作用。',
     reflections: {
       situation: '哪一个小尝试成本最低？',
       obstacle: '还有哪些事实没有确认？',
@@ -134,6 +135,9 @@ describe('模型输出和响应校验', () => {
     ['缺逐牌字段', { ...okOutput(), interpretations: { situation: '甲', obstacle: '乙' } }],
     ['逐牌多牌位', { ...okOutput(), interpretations: { ...patch().interpretations, extra: '丙' } }],
     ['缺行动', (() => { const rest: Partial<ReturnType<typeof okOutput>> = { ...okOutput() }; delete rest.action; return rest })()],
+    ['缺进展信号', (() => { const rest: Partial<ReturnType<typeof okOutput>> = { ...okOutput() }; delete rest.progressSignal; return rest })()],
+    ['空白进展信号', okOutput({ progressSignal: '  ' })],
+    ['进展信号过长', okOutput({ progressSignal: '可'.repeat(121) })],
     ['代码围栏', okOutput({ action: '```json\n本周约一次短谈\n```' })],
     ['HTML', okOutput({ caution: '<b>留意自己的假设。</b>' })],
     ['链接', okOutput({ caution: '可以查看 https://example.com 获取更多。' })],
@@ -289,7 +293,7 @@ describe('模型输出和响应校验', () => {
 
   it('聊天 Schema 对每个可空文本字段声明首尾非空白模式', () => {
     const okBranch = MODEL_OUTPUT_JSON_SCHEMA.oneOf[1]
-    for (const key of ['summary', 'synthesis', 'action', 'caution'] as const) {
+    for (const key of ['summary', 'synthesis', 'action', 'caution', 'progressSignal'] as const) {
       expect(okBranch.properties[key]).toMatchObject({ type: 'string', pattern: expect.stringContaining('^\\S') })
     }
     for (const key of ['interpretations', 'reflections'] as const) {

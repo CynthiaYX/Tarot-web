@@ -121,6 +121,7 @@ export interface ReadingResult {
   readonly synthesis: string
   readonly actions: readonly string[]
   readonly cautions: readonly string[]
+  readonly progressSignal: string
   readonly reflectionQuestions: readonly string[]
   readonly disclaimer: string
   readonly versionMetadata: VersionMetadata

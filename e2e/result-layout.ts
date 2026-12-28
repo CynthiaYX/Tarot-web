@@ -46,7 +46,7 @@ async function expectMobileResult(page: Page) {
     }),
   )
   expect(blocks.map((block) => block.name)).toEqual([
-    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'controls',
+    'heading', 'synthesis', 'cards', 'actions', 'cautions', 'progress', 'reflection', 'controls',
   ])
   expectTopOrder(blocks)
 
@@ -100,21 +100,32 @@ async function expectDesktopResult(page: Page) {
     expect(text.y).toBeLessThan(card.y + card.height)
   }
 
-  // 第二段：综合/尝试/留意按信息量分栏同排，留给自己的问题横跨整行三列。
-  const synthesis = await boxOf(page.locator('.reading-result__secondary [data-block="synthesis"]'))
+  // 首段：综合解读在牌面前通栏展示；第二段：尝试与留意按信息量分栏同排，留给自己的问题横跨整行。
+  const synthesis = await boxOf(page.locator('.reading-result__primary [data-block="synthesis"]'))
+  const cardsBlock = await boxOf(page.locator('.reading-result__primary [data-block="cards"]'))
   const actions = await boxOf(page.locator('.reading-result__secondary [data-block="actions"]'))
   const cautions = await boxOf(page.locator('.reading-result__secondary [data-block="cautions"]'))
-  expect(actions.x).toBeGreaterThan(synthesis.x + synthesis.width - 1)
+  const progress = await boxOf(page.locator('.reading-result__secondary [data-block="progress"]'))
+  expect(synthesis.y + synthesis.height).toBeLessThanOrEqual(cardsBlock.y + 1)
+  expect(Math.abs(synthesis.width - cardsBlock.width)).toBeLessThanOrEqual(2)
+  expect(cautions.y).toBeGreaterThanOrEqual(cardsBlock.y + cardsBlock.height - 1)
+  expect(actions.x).toBeLessThan(cautions.x)
   expect(cautions.x).toBeGreaterThan(actions.x + actions.width - 1)
-  expect(Math.abs(actions.y - synthesis.y)).toBeLessThanOrEqual(2)
-  expect(Math.abs(cautions.y - synthesis.y)).toBeLessThanOrEqual(2)
-  expect(Math.abs(actions.height - synthesis.height)).toBeLessThanOrEqual(2)
-  expect(Math.abs(cautions.height - synthesis.height)).toBeLessThanOrEqual(2)
-  expect(synthesis.width).toBeGreaterThan(actions.width)
+  expect(progress.x).toBeGreaterThan(cautions.x + cautions.width - 1)
+  expect(Math.abs(actions.y - cautions.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(actions.y - progress.y)).toBeLessThanOrEqual(2)
+  expect(Math.abs(actions.height - cautions.height)).toBeLessThanOrEqual(2)
+  expect(Math.abs(actions.height - progress.height)).toBeLessThanOrEqual(2)
   expect(actions.width).toBeGreaterThan(cautions.width)
+  expect(progress.width).toBeGreaterThan(actions.width)
+  expect(page.locator('.reading-result__secondary [data-block="synthesis"]')).toHaveCount(0)
 
   const reflection = await boxOf(page.locator('.reading-result__secondary [data-block="reflection"]'))
-  const middleBottom = Math.max(synthesis.y + synthesis.height, actions.y + actions.height, cautions.y + cautions.height)
+  const middleBottom = Math.max(
+    actions.y + actions.height,
+    cautions.y + cautions.height,
+    progress.y + progress.height,
+  )
   expect(reflection.y).toBeGreaterThanOrEqual(middleBottom - 1)
   expect(reflection.y - middleBottom).toBeLessThanOrEqual(40)
   expect(reflection.width).toBeGreaterThanOrEqual(ring.width - 3)
@@ -143,10 +154,10 @@ async function expectDesktopResult(page: Page) {
   expect(await page.locator('.reading-result > .result-controls').count()).toBe(1)
 
   expect(await schemaOrder(page)).toEqual([
-    'heading', 'cards', 'synthesis', 'actions', 'cautions', 'reflection', 'controls',
+    'heading', 'synthesis', 'cards', 'actions', 'cautions', 'progress', 'reflection', 'controls',
   ])
   expect(await fontSize(page.locator('.result-title'))).toBeGreaterThanOrEqual(34)
-  expect(await fontSize(page.locator('.reading-result__secondary .section-copy').first())).toBeGreaterThanOrEqual(16)
+  expect(await fontSize(page.locator('.reading-result__primary [data-block="synthesis"] .section-copy'))).toBeGreaterThanOrEqual(16)
   expect(await fontSize(page.locator('.card-reading .interpretation').first())).toBeGreaterThanOrEqual(14)
   const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight)
   const viewportHeight = page.viewportSize()!.height

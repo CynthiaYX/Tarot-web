@@ -15,8 +15,9 @@ import type { EnhancementRequest } from '@/domain/tarot/enhancement'
 import { READING_PROMPT_VERSION } from '@/shared/tarot/enhancement-contract'
 
 export const LEGACY_AI_CACHE_KEY = 'tarot.ai-reading-cache.v3' as const
-export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v4' as const
-export const AI_READING_CACHE_VERSION = 4 as const
+const PREVIOUS_AI_CACHE_KEY = 'tarot.ai-reading-cache.v4' as const
+export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v5' as const
+export const AI_READING_CACHE_VERSION = 5 as const
 
 // 不持久化任意上游错误字符串、错误详情或请求正文。
 const FAILURE_CODES = [
@@ -97,7 +98,7 @@ function fingerprint(text: string): string {
 }
 
 function basisFor(request: EnhancementRequest): string {
-  return `facts-v4-${fingerprint(stableSerialize({ request, promptVersion: READING_PROMPT_VERSION }))}`
+  return `facts-v5-${fingerprint(stableSerialize({ request, promptVersion: READING_PROMPT_VERSION }))}`
 }
 
 /** 按旧请求核对同局阻断，不接受其他状态、附加字段或任意旧正文。 */
@@ -236,6 +237,7 @@ export class LocalAiReadingCacheRepository implements AiReadingCacheRepository {
 
   clear(): void {
     this.storage.removeStorageSync(LEGACY_AI_CACHE_KEY)
+    this.storage.removeStorageSync(PREVIOUS_AI_CACHE_KEY)
     this.storage.removeStorageSync(AI_READING_CACHE_KEY)
   }
 }

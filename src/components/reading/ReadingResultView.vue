@@ -10,11 +10,11 @@ import type { CardId, ReadingResult } from '@/domain/tarot'
 /**
  * 结果页的纯展示组件（00 §8）。
  *
- * 只做三件事：按固定顺序渲染七个区块、把牌面状态交给 `CardAssetView`、
+ * 只做三件事：按固定顺序渲染八个区块、把牌面状态交给 `CardAssetView`、
  * 把用户动作以事件抛给装配层。不读 Store、不做路由、不生成文案 ——
  * 出口语义与降级决策留在 `ResultView`，这样组件测试可以完全脱离牌局状态。
  *
- * 七个区块的顺序是信息架构的一部分（00 §8），每个区块带 `data-block`，
+ * 八个区块的顺序是信息架构的一部分，每个区块带 `data-block`，
  * 测试直接按 DOM 顺序断言；第 4/5/6 块（可以尝试 / 不妨留意 / 留给自己的问题）
  * 在列表为空时整块不渲染，连标题都不留。
  */
@@ -25,7 +25,9 @@ interface ReadingResultViewProps {
   readonly synthesisFirst?: boolean
 }
 
-const props = defineProps<ReadingResultViewProps>()
+const props = withDefaults(defineProps<ReadingResultViewProps>(), {
+  synthesisFirst: true,
+})
 
 const emit = defineEmits<{
   restart: []
@@ -199,6 +201,19 @@ function assetFor(cardId: CardId): CardAssetState {
             {{ caution }}
           </li>
         </ul>
+      </section>
+
+      <section
+        v-if="props.result.progressSignal.length > 0"
+        class="result-block"
+        data-block="progress"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.progressTitle }}
+        </h2>
+        <p class="section-copy">
+          {{ props.result.progressSignal }}
+        </p>
       </section>
 
       <section
@@ -679,7 +694,7 @@ function assetFor(cardId: CardId): CardAssetState {
   }
 
   .reading-result__secondary [data-block='synthesis'] {
-    grid-column: span 5;
+    grid-column: 1 / -1;
   }
 
   .reading-result__secondary [data-block='actions'] {
@@ -690,11 +705,18 @@ function assetFor(cardId: CardId): CardAssetState {
     grid-column: span 3;
   }
 
+  .reading-result__secondary [data-block='progress'] {
+    grid-column: span 5;
+    background:
+      linear-gradient(145deg, rgba(96, 74, 117, 0.32), transparent 68%),
+      rgba(33, 22, 44, 0.9);
+  }
+
   .reading-result__secondary [data-block='reflection'] {
     grid-column: 1 / -1;
   }
 
-  .reading-result__secondary [data-block='synthesis'] {
+  .reading-result__primary [data-block='synthesis'] {
     background:
       linear-gradient(145deg, rgba(96, 74, 117, 0.32), transparent 68%),
       rgba(33, 22, 44, 0.9);
