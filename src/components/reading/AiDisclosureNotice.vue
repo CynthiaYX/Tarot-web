@@ -6,6 +6,7 @@ const props = withDefaults(defineProps<{
   readonly providerName: string
   readonly providerRetention: string
   readonly legacy?: boolean
+  readonly reauthorize?: boolean
   readonly disabled?: boolean
 }>(), { legacy: false, disabled: false })
 const consent = defineModel<boolean>({ default: false })
@@ -37,10 +38,10 @@ const summaryProviderName = computed(() =>
           data-testid="ai-consent"
           :disabled="disabled"
         >
-        <span>{{ COPY.ai.consentLabel }}</span>
+        <span>{{ reauthorize ? COPY.ai.reauthorizeConsent : COPY.ai.consentLabel }}</span>
       </label>
       <p class="ai-notice__copy">
-        {{ COPY.ai.aiNoticeIntro }}<strong>{{ summaryProviderName }}</strong>。
+        {{ reauthorize ? COPY.ai.reauthorizeIntro : COPY.ai.aiNoticeIntro }}<strong>{{ summaryProviderName }}</strong>。
       </p>
       <p class="ai-notice__copy">{{ COPY.ai.aiNoticePrivacy }}</p>
       <details

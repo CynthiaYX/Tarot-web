@@ -10,7 +10,6 @@ import QuestionForm from '@/components/reading/QuestionForm.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { COPY } from '@/content/copy'
-import { TAROT_CARD_DEFINITIONS } from '@/content/tarot'
 import {
   normalizeEnhancementConfig,
   readEnhancementConfigFromEnv,
@@ -18,8 +17,6 @@ import {
 } from '@/features/reading/enhancement-config'
 import {
   READING_AI_DISCLOSURE_VERSION,
-  getAvailableQuestionCategories,
-  type QuestionCategory,
   type QuestionSafetyAssessment,
 } from '@/domain/tarot'
 
@@ -61,10 +58,6 @@ onBeforeRouteLeave(() => {
   }
 })
 
-const availableCategories = getAvailableQuestionCategories(
-  TAROT_CARD_DEFINITIONS,
-)
-const category = ref<QuestionCategory>('general')
 const text = ref('')
 const isSubmitting = ref(false)
 const errorMessage = ref<string | null>(null)
@@ -81,13 +74,8 @@ const recoveryErrorMessage = computed(() => {
   return null
 })
 
-function updateCategory(value: QuestionCategory): void {
-  category.value = value
-  errorMessage.value = null
-  safetyAssessment.value = null
-}
-
 function updateText(value: string): void {
+  if (text.value === value) return
   text.value = value
   errorMessage.value = null
   safetyAssessment.value = null
@@ -101,14 +89,10 @@ async function submit(): Promise<void> {
   if (isSubmitting.value) return
 
   errorMessage.value = null
-  const validation = validateQuestionDraft(
-    category.value,
-    text.value,
-    availableCategories,
-  )
+  const validation = validateQuestionDraft(text.value)
   safetyAssessment.value = validation.assessment
 
-  if (!validation.ok || !validation.category) {
+  if (!validation.ok) {
     errorMessage.value = validation.error
     return
   }
@@ -116,7 +100,6 @@ async function submit(): Promise<void> {
   isSubmitting.value = true
   try {
     const nextSession = createSessionFromQuestion({
-      category: validation.category,
       text: validation.normalizedText,
     }, aiConfig.value && aiConsent.value
       ? { aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
@@ -149,13 +132,10 @@ async function submit(): Promise<void> {
 <template>
   <section class="question-page">
     <QuestionForm
-      :category="category"
       :text="text"
       :disabled="isSubmitting"
       :error-message="errorMessage"
       :safety-assessment="safetyAssessment"
-      :available-categories="availableCategories"
-      @update:category="updateCategory"
       @update:text="updateText"
       @submit="submit"
     >

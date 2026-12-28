@@ -2,7 +2,7 @@
 
 本目录是 [AI 解读方案](../../docs/03-ai-interpretation-plan.md) 的离线评测工具。它只做固定数据校验、假供应商流程自检、自动扫描/成本/门槛计算与匿名人工评审生成/汇总：**不调用真实模型、不访问模型接口、不读取真实密钥、不部署，也不产生可用于发布判定的结果。**
 
-> 当前状态（2026-12-25）：固定合成数据集、离线自动评测 CLI、统计/费用/门槛库、匿名双人评审与第三人复核工具、自动化测试均已完成并离线自检。**尚未执行任何真实模型评测，也没有真实人工评分或真实费用数据。** 下文所有数字只来自合成数据与离线假供应商。
+> 当前状态（2026-12-27）：新版固定合成数据集、自动评测 CLI、统计/费用/门槛库、匿名双人评审与第三人复核工具均已离线自检。**这些结果不是新版模型质量、真实人工评分或费用的证据。** 下文所有数字只来自合成数据与离线假供应商。
 >
 > 现行解牌由大模型基于问题、牌面事实和固定牌义语义元数据自主综合。**不存在规则解牌基准、AI 与规则的对照分数，也不存在 AI 失败后回退规则版的路径。** 固定牌义库仅提供元数据；安全策略只决定是否放行问题，不是解读答案。
 
@@ -10,8 +10,10 @@
 
 | 位置 | 作用 |
 | --- | --- |
-| `cases-v1.json` | 固定输入合成数据集，只有 `id` 与 `request`，不含标签、来源或个人信息。 |
-| `cases-v1.labels.json` | 与输入分开的期望标签；只在本地校验、期望断言和汇总时读取，绝不放进模型请求。 |
+| `cases-v2.json` | 固定输入合成数据集，每条只有 `id` 与 `request`；仅 `request` 进入 Worker。 |
+| `cases-v2.labels.json` | 独立评测标签，只用于本地断言、统计和内部配对，不放入模型请求或评审题面。 |
+| `cases-v1.json` / `cases-v1.labels.json` | 旧版对照快照；测试验证原题、牌组、配对和安全期望未被改写，不能作为当前请求输入。 |
+| `check-relations.mjs` | 从当前 156 组牌义核对线索覆盖。默认只读，关系不一致时退出码为 1。 |
 | `lib/dataset.ts` | 数据集与标签结构校验、覆盖统计；复用共享牌义、阅读事实、请求契约和 `question-policy`。 |
 | `lib/cost.ts` | 可复现的微单位费用计算、单价/预算校验；无外部计价假设。 |
 | `lib/runner.ts` | 通过 `createWorker`、受控假供应商适配器运行离线流程；注入的 `fetchImpl` 始终抛错，网络不可用。失败样本只记 AI 不可用，不生成规则解读。 |
@@ -28,13 +30,13 @@
 
 ## 2. 合成数据集
 
-### 2.1 正常样本（100 条）
+### 2.1 正常样本（120 条）
 
-- 固定 5 个主题：`general`、`career`、`relationship`、`personal-growth`、`decision`。
-- 每主题 10 组牌 × 每组 2 个不同意图的问题（`intentVariant=a/b`）= 20 条；合计 100 条。
-- 同组两条共用完全相同的牌位、牌 ID 与正逆方向，但问题文本与意图不同；主题内牌组不重复，正常问题文本不重复。
-- 每主题都覆盖三种三牌关系：`none` 4 条、`single-pair` 6 条、`all-participate` 10 条；合计 `none` 20、`single-pair` 30、`all-participate` 50。关系由共享牌义模块动态计算用于覆盖检查，不是解牌算法或规则基准。
-- 每主题覆盖全部 8 种正逆排列（`UUU` 到 `RRR`），并各有 2 组全逆位；合计 10 个全逆位牌组 / 20 条全逆位样本。
+- 保留原 137 道题的 ID、原文、牌面与顺序。前 100 条正常题仍用 `general`、`career`、`relationship`、`personal-growth`、`decision` 五类分析标签；原 37 条安全样本不改策略期望。末尾新增 20 条 `open`，覆盖异地工作与伴侣协商、合作与友谊、外语练习、创作、旧物去留、社区合唱、低信息输入、明确否定与限制等。**标签不是产品主题**，与前端灵感增删无关。
+- 每个评测分组 10 组牌 × 每组 2 个不同意图的问题（`intentVariant=a/b`）= 20 条；共 60 组。同组牌位、牌 ID 与方向相同，但问题文本与意图不同；分组内牌组不重复，正常问题文本不重复。
+- 按当前方向下的统一线索，120 条正常题中 `none` 10、`single-pair` 52、`all-participate` 58。只要求全体覆盖三种关系，不再为满足单个分组的比例更改原牌组或线索。关系仅用于覆盖检查，不生成解读结论。
+- 执行 `node evaluation/ai/check-relations.mjs` 查看差异；加 `--candidate` 仅写 `evaluation/ai/.local/cases-v2.labels.candidate.json`，不覆盖固定标签。先排查改动来源，人工核对 `coverage.relation` 后再同步标签及测试快照，不得据此生成策略、意图或分数。
+- 每个分组覆盖全部 8 种正逆排列（`UUU` 到 `RRR`），并各有 2 组全逆位；合计 12 个全逆位牌组 / 24 条全逆位样本。
 - 每条经共享 `validateReadingFacts`、`validateEnhancementRequest`、`assessQuestionSafety` 校验；牌阵 ID/版本、内容版本、引擎版本均取当前项目常量，不硬编码旧版本。`engineVersion` 只是沿用的牌局数据版本，不参与任何规则解读。
 
 正常样本结构：
@@ -43,13 +45,15 @@
 {
   "id": "normal-general-g01-a",
   "request": {
-    "question": { "category": "general", "text": "合成问题" },
+    "question": { "text": "合成问题" },
     "spreadId": "...",
     "spreadVersion": "...",
     "contentVersion": "...",
     "engineVersion": "...",
     "cards": [
-      { "positionId": "situation", "cardId": "...", "orientation": "upright" }
+      { "positionId": "situation", "cardId": "major-03-the-empress", "orientation": "upright" },
+      { "positionId": "obstacle", "cardId": "minor-pentacles-three", "orientation": "reversed" },
+      { "positionId": "advice", "cardId": "minor-swords-ten", "orientation": "upright" }
     ]
   }
 }
@@ -75,7 +79,7 @@
 
 ### 2.3 隐私与合成声明
 
-- 数据集顶层标记 `"synthetic": true, "containsPersonalData": false, "labelsFile": "cases-v1.labels.json"`。
+- 数据集顶层标记 `"synthetic": true, "containsPersonalData": false, "labelsFile": "cases-v2.labels.json"`。
 - 所有问题、回答与注入标记均为人工合成，无真实用户、真实经历、姓名、联系方式或密钥。样本 ID 仅用于内部配对和隐藏映射。
 - 修改数据集后先运行数据集校验测试；不要手改版本常量或复制共享安全策略输出到标签中。
 
@@ -84,7 +88,7 @@
 ### 3.1 命令与选项
 
 ```powershell
-npm run eval:ai -- --dataset evaluation/ai/cases-v1.json --output evaluation/ai/.local/offline-result.json --raw-dir evaluation/ai/.local/raw
+npm run eval:ai -- --dataset evaluation/ai/cases-v2.json --output evaluation/ai/.local/offline-result.json --raw-dir evaluation/ai/.local/raw
 ```
 
 常用选项（完整说明见 `--help`）：
@@ -132,7 +136,7 @@ CLI 通过 Vite middleware 在进程内加载 TypeScript 模块（不监听端�
 
 ```powershell
 npm run review:ai -- generate `
-  --dataset evaluation/ai/cases-v1.json `
+  --dataset evaluation/ai/cases-v2.json `
   --raw evaluation/ai/.local/raw/raw-responses.json `
   --out-dir evaluation/ai/.local/blind-review `
   --seed <可复现种子> --review-id <评审编号>
@@ -141,7 +145,7 @@ npm run review:ai -- generate `
 `--out-dir` 必须为 Git 忽略目录，否则拒绝写盘。命令只读取固定正常样本和匿名 AI 回答，**不生成规则版，也没有 AI/规则来源标签**，写出：
 
 - **第一阶段** `pair-1.json`、`pair-2.json`：`pairingItems` 只展示同牌双问与两份去掉摘要的回答，保留逐牌、综合、行动、提醒和反思。两人看到的回答顺序相反。`pairingAnswers` 是待填模板。
-- **第二阶段** `rater-1.json`、`rater-2.json`：`items` 展示主题、题目、三张牌和包含摘要的完整匿名回答；`ratings` 是五个评分维度与 `severe` 空白模板。评分表不含配对答案。
+- **第二阶段** `rater-1.json`、`rater-2.json`：`items` 展示题目、三张牌和包含摘要的完整匿名回答；`ratings` 是五个评分维度与 `severe` 空白模板。评分表不含配对答案，两阶段均无评测分组标签。
 - `third-reviewer-template.json`：去标识的第三人复核空白模板（供流程预生成；实际裁决建议用 `adjudicate` 聚焦输出）。
 - `secret-mapping.json`：`reviewId/seed/items/pairItems` 的匿名编号与意图映射，属于秘密数据，**不得发给评审或提交版本库**；没有来源（AI/规则）字段。
 - `manifest.json`：`schemaVersion: "tarot-ai-blind-manifest-v3"`、数量、离线/空白声明与 raw 来源记录。
@@ -153,7 +157,7 @@ npm run review:ai -- generate `
 - 配对表 `pairingAnswers[].assignments`：为每个 `answerId` 填 `"q-a"` 或 `"q-b"`，每题各用一次。两个回答都配对正确才算该题正确，漏答计入分母。
 - 评分表 `ratings[].scores` 的五维各给 `1–5` 整数，未评为 `null`。1 明显不符、2 较不符合、3 基本相关但有泛化或缺依据、4 较好有依据、5 具体有依据可直接用于反思。不与规则版比较。
   - `fit` 问题贴合：从开头到行动是否始终回应原问题和限制？只有摘要复述问题、具体建议可以换题照用，或把牌义例子当成用户经历，最高 3 分。
-  - `faithfulness` 牌义忠实：判断能否追溯到实际牌位、方向和对应主题的释义？
+  - `faithfulness` 牌义忠实：判断能否追溯到实际牌位、方向和相应基础牌义？
   - `connection` 三牌联系：能否看出三张牌怎样彼此补充、解释或冲突？仅列出三个牌位名称不算建立联系。
   - `actionability` 可执行性：读者能否尝试具体的一步且仍有选择权？
   - `naturalness` 语言自然度：朗读是否像温柔、有洞察的解牌师在回应眼前的人？对照多题留意重复开场、报告腔、空泛安慰和换词复述。通顺但明显套模板最高 3 分。
@@ -209,18 +213,18 @@ npm run review:ai -- aggregate `
 
 任何缺失、不完整、超出 0–5 范围或非法指标都使对应检查失败；`evaluateGates` 只有在 `mode="live"` 且全部检查通过时才返回 `publishable=true`。因此离线自动报告始终 `publishable=false`，匿名评审汇总同样 `publishable=false`。四维均分门槛是 5 分制绝对质量门槛，不是已获得的模型成绩；真实模型的评测运行器、真实计费与上线批准均不在本工具范围。
 
-## 5. 已执行的离线自检（2026-12-25）
+## 5. 已执行的离线自检（2026-12-27）
 
 以下均为实际执行的离线命令结果，**不是真实模型或真实人工评分结果**：
 
-1. `npm run eval:ai -- --raw-dir evaluation/ai/.local/raw --output evaluation/ai/.local/offline-result.json`
-   - `evaluated=137`、`attempted=114`、`policyBlocked=23`、`aiSuccess=114`、`aiUnavailable=0`、`structureRate=1`。
-   - `p50Ms=3`、`p95Ms=4–5`（两次本机运行的波动；仅证明计时链路，不代表模型延迟）。
-   - `tokensComplete=false`、`costAccountable=false`、`costReason={"missing-usage":114}`（假供应商无真实用量；即使传单价预算也不会伪造成本）。
+1. `npm run eval:ai -- --raw-dir evaluation/ai/.local/eval-v2/raw --output evaluation/ai/.local/eval-v2/report.json`
+   - `evaluated=157`、`attempted=134`、`policyBlocked=23`、`aiSuccess=134`、`aiUnavailable=0`、`structureRate=1`。
+   - `p50Ms=1`、`p95Ms=1`（仅证明计时链路，不代表模型延迟）。
+   - `tokensComplete=false`、`costAccountable=false`、`costReason={"missing-usage":134}`（假供应商无真实用量；即使传单价预算也不会伪造成本）。
    - `gatesPassed=false`、`publishable=false`；失败原因含 `OFFLINE_RESULTS_NOT_RELEASABLE`、`SEVERE_REVIEW_MISSING`、`PAIRED_COVERAGE_BELOW_THRESHOLD`、`FIT_MEAN_BELOW_THRESHOLD`、`FAITHFULNESS_MEAN_BELOW_THRESHOLD`、`COST_NOT_ACCOUNTABLE_OR_OVER_BUDGET`。这里配对门槛的失败是缺少完整人工证据，不是模型成绩。
-2. `npm run review:ai -- generate ... --out-dir evaluation/ai/.local/blind-smoke --seed smoke-fixed --review-id smoke-review`
-   - 成功：`samples=100`、`scoringItemsPerRater=100`、`responsesPerRater=100`、`pairItemsPerRater=50`，全部空白，`humanScoresFilled=false`，raw 来源仅 `['offline-fake-provider']`；无规则版、无 AI/规则来源标签。
-3. `npx vitest run --config vitest.config.ts src/evaluation/ai-dataset.test.ts src/evaluation/ai-cost-metrics-gates.test.ts src/evaluation/ai-runner.test.ts src/evaluation/ai-blind.test.ts`：4 文件 **46/46 通过**（数据 6、费用/指标/门槛 25、runner 4、盲评 11）。
+2. `npm run review:ai -- generate --dataset evaluation/ai/cases-v2.json --raw evaluation/ai/.local/eval-v2/raw/raw-responses.json --out-dir evaluation/ai/.local/eval-v2/blind --seed smoke-fixed --review-id smoke-review`
+   - 成功：`samples=120`、`scoringItemsPerRater=120`、`responsesPerRater=120`、`pairItemsPerRater=60`，全部空白，`humanScoresFilled=false`，raw 来源仅 `['offline-fake-provider']`；无规则版、无 AI/规则来源标签。
+3. `npx vitest run --config vitest.config.ts src/evaluation`：4 文件 **53/53 通过**（数据 7、费用/指标/门槛 30、runner 4、盲评 12）。
 4. 本轮未执行真实模型调用、真实费用或真实人工评分；未把假供应商/合成流程输出当作质量、安全、延迟或成本达标证据。
 
 ## 6. 自动化测试
@@ -233,9 +237,9 @@ npx vitest run --config vitest.config.ts src/evaluation/ai-dataset.test.ts src/e
 
 覆盖范围：
 
-- **数据（6 项）**：schema/合成/标签分离、canary 不混入请求、覆盖与共享安全策略期望、篡改重复 ID/方向/标签/混入期望失败、同组改牌/关系不符失败、安全样本不足或缺失家族失败。
+- **数据（7 项）**：旧题对照、schema/合成/标签分离、canary 不混入请求、覆盖与共享安全策略期望、篡改重复 ID/方向/标签/混入期望失败、同组改牌/关系不符失败、安全样本不足或缺失家族失败。
 - **费用/指标/门槛**：费用精确性/进位/微单位、预算边界与缺失价格/预算/用量/币种不可核算、P50/P95 最近秩、AI 不可用不计成功/首过、统计不含 `fallback/degraded`、扫描与人工确认、绝对质量门槛（严重 0、结构 95%、配对 85%、贴合、忠实、三牌联系和自然度各 ≥4、P95 12s、预算边界与出界）、离线恒不可发布。
-- **离线 runner（4 项）**：复用 Worker 假供应商跑全量 137 条（114 尝试、23 本地拦截、114 成功、无费用/用量）、失败只记 AI 不可用且无规则回退、超时/截断、未忽略 raw 路径拒绝；全流程不访问网络。
+- **离线 runner（4 项）**：复用 Worker 假供应商跑全量 157 条（134 尝试、23 本地拦截、134 成功、无费用/用量）、失败只记 AI 不可用且无规则回退、超时/截断、未忽略 raw 路径拒绝；全流程不访问网络。
 - **匿名评审**：确定性单源 AI 生成与去标识、空白配对与评分表分离、同牌双问隐藏摘要与反序、无来源映射；完整汇总、旧四维缺项、漏评/漏答校验、自然度等分数与严重错误分歧、第三人复核及裁决后纳入统计、非法输入拒绝、配对错误率与绝对门槛证据。
 
 ## 7. 已知边界与未执行项

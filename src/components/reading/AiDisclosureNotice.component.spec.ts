@@ -5,6 +5,16 @@ import { COPY } from '@/content/copy'
 import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers'
 
 describe('AiDisclosureNotice', () => {
+  it('旧局明确说明点击后才重新发送以及可能计费，默认不勾选', () => {
+    const wrapper = mount(AiDisclosureNotice, {
+      props: { ...AI_TEST_CONFIG, reauthorize: true },
+    })
+    expect(wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]').element.checked).toBe(false)
+    expect(wrapper.text()).toContain(COPY.ai.reauthorizeIntro.trim())
+    expect(wrapper.text()).toContain('可能再次计费')
+    expect(wrapper.text()).not.toContain('自动将问题')
+  })
+
   it('uses a short DeepSeek name in the summary and the configured full name in privacy details', () => {
     const fullProviderName = 'DeepSeek 开放平台（杭州深度求索人工智能基础技术研究有限公司）'
     const wrapper = mount(AiDisclosureNotice, {

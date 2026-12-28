@@ -7,15 +7,6 @@ export type Arcana = 'major' | 'minor'
 export type Suit = 'wands' | 'cups' | 'swords' | 'pentacles' | null
 export type Orientation = 'upright' | 'reversed'
 
-export type QuestionCategory =
-  | 'relationship'
-  | 'career'
-  | 'personal-growth'
-  | 'decision'
-  | 'general'
-
-export type TopicCategory = Exclude<QuestionCategory, 'general'>
-
 /** 牌义作者显式标注的可对照线索，不从花色或关键词自动推断。 */
 export type MeaningThread =
   | 'direction'
@@ -40,26 +31,20 @@ export type ReadingPhase =
   | 'interpreting'
   | 'completed'
 
-/** 版本 3：说明进入结果页会自动发送问题与三牌信息；旧版本不视为自动发送授权。 */
-export const READING_AI_DISCLOSURE_VERSION = 3 as const
+/** 版本 4：仅发送问题、三牌事实和必要版本，由服务端提供当前方向的基础牌义。 */
+export const READING_AI_DISCLOSURE_VERSION = 4 as const
 
 export interface MeaningBlock {
-  /** 面向当前主题与方向的一句核心解读。 */
+  /** 此方向的基础含义，不预设场景或牌位。 */
   readonly core: string
+  /** 跨场景可辨认的表现，并非用户经历。 */
+  readonly expressions: readonly string[]
   /** 这份能量受阻、失衡或过度时的具体表现。 */
   readonly imbalance: string
-  /** 一个具体、可执行的尝试。 */
-  readonly practice: string
-  /** 只属于这张牌与这个方向的反思问题，以问号结尾。 */
-  readonly reflectionQuestion: string
-  /** 显式主题线索，用于判断哪些牌确实共享可对照的议题。 */
+  /** 需要结合问题辨认的区别。 */
+  readonly tension: string
+  /** 可供跨牌对照的语义线索。 */
   readonly threads: readonly MeaningThread[]
-}
-
-export interface DomainMeaning {
-  readonly category: TopicCategory
-  readonly upright: MeaningBlock
-  readonly reversed: MeaningBlock
 }
 
 export interface TarotCardDefinition {
@@ -73,7 +58,6 @@ export interface TarotCardDefinition {
   readonly keywords: readonly string[]
   readonly upright: MeaningBlock
   readonly reversed: MeaningBlock
-  readonly domainMeanings: readonly DomainMeaning[]
   readonly contentVersion: string
 }
 
@@ -98,7 +82,6 @@ export interface SpreadDefinition {
 }
 
 export interface QuestionContext {
-  readonly category: QuestionCategory
   readonly text: string
 }
 
@@ -158,6 +141,6 @@ export interface ReadingSession {
   readonly result: ReadingResult | null
   readonly createdAt: string
   readonly updatedAt: string
-  /** 版本 1/2 是历史说明，与缺失字段一样不代表自动发送授权。 */
-  readonly aiDisclosureVersion?: 1 | 2 | typeof READING_AI_DISCLOSURE_VERSION
+  /** 版本 1/2/3 是历史说明，与缺失字段一样不代表自动发送授权。 */
+  readonly aiDisclosureVersion?: 1 | 2 | 3 | typeof READING_AI_DISCLOSURE_VERSION
 }

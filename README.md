@@ -8,7 +8,7 @@
 
 ### AI 解牌（模型自主综合，生产逐局选择，默认构建关闭）
 
-- 提问页默认勾选 AI 自动解读并允许本局取消；仅保持勾选的本局写入 `aiDisclosureVersion: 3`，完成翻牌进入结果页后自动发起同源 `POST /api/v1/interpretations`；取消勾选、无版本和版本 1/2 均不自动发送。解牌由模型基于问题、三牌事实与当前牌义的语义元数据自主综合；本地只展示牌面与固定牌义，无规则解牌、无自动回退。技术失败只显示固定 AI 不可用与手动重试，安全阻断只显示固定安全引导。成功结果写入含请求事实及提示词版本指纹的 `tarot.ai-reading-cache.v3`，同局同事实刷新复用；清局/离页中止前端等待，不保证撤销在途费用。
+- 提问页默认勾选 AI 自动解读并允许本局取消；仅保持勾选的本局写入 `aiDisclosureVersion: 4`，完成翻牌进入结果页后自动发起同源 `POST /api/v1/interpretations`；取消勾选、无版本和版本 1/2/3 均不自动发送。解牌由模型基于问题、三牌事实与当前牌义的语义元数据自主综合；本地只展示牌面与固定牌义，无规则解牌、无自动回退。技术失败只显示固定 AI 不可用与手动重试，安全阻断只显示固定安全引导。成功结果写入含请求事实及提示词版本指纹的 `tarot.ai-reading-cache.v4`，同局同事实刷新复用；清局/离页中止前端等待，不保证撤销在途费用。
 - Worker 默认 `AI_ENABLED=false`；启用前必须配置限流 binding、模型端点/ID/密钥和供应商侧硬预算声明，否则 fail-closed。真实供应商、提示词、上下文白名单、错误映射与运维步骤见 [worker/README.md](worker/README.md)。
 - 本地预览：`npm run preview:assets`（默认关闭）或 `npm run preview:ai`（仅 `127.0.0.1` 的假供应商）；预览每次使用独立临时状态，避免旧限流桶影响验收。`npm run test:worker` 与 `npm run test` 覆盖契约、Worker 和前端交互。**假供应商验收不等于真实模型质量或线上可用性。**
 - 本人手动真实调试：`npm run dev:ai:live` 只在本机 `127.0.0.1` 启动，使用固定 DeepSeek 官方端点、默认 `deepseek-flash`、非思考非流式 JSON 输出。Key 和可选模型填入已忽略的 `.dev.vars.live.local`。勾选并完成翻牌后可能计费，不部署、不自动重试。
@@ -39,7 +39,7 @@
 
 下一步：按部署文档 §12 决定是否绑定自有域并做大陆可达性验证。
 
-当前牌义版本为 `tarot-content-v0.3`、引擎版本为 `tarot-engine-v2`，状态为 `editorial-draft`（离线原创中文编辑稿）；牌义审核与字体、音效等授权仍不视为已完成。当前开放「综合」「事业」「关系」「个人成长」「选择」五个主题，其他未定义或未完整覆盖的主题绝不回退到通用牌义。每张牌的正逆位均有人工撰写的核心释义、失度表现、可尝试的实践、反思问题与显式主题线索，作为固定牌义语义元数据；模型基于问题、三牌牌位/方向与这些元数据自主综合，系统不预置跨牌结论，也没有本地规则解读或自动回退。旧内容或旧规则生成的牌局会安全清除并提示重新开始。
+源码采用 `tarot-content-v0.4`、`tarot-engine-v3`，尚未部署本次改动。78 张牌各有正逆两组基础语义，仍为 `editorial-draft`，人工审核和授权未完成。用户可以直接提问，筛选示例不参与解牌。新增示例无需改动牌库、协议或提示词。旧局进度迁移不自动发送。详见[解牌契约](docs/03-ai-interpretation-plan.md)。
 
 牌面已接入：78 张公有领域 RWS 牌面（1910 年扫描件，绘者 Pamela Colman Smith）经 `npm run assets:build` 转成 640×1024 WebP，落在 `public/static/tarot/tarot-content-v0.1-draft/sha256-2a52f43067d8f8d0/`，合计 12,079,402 B。默认运行时直接指向这里（未设置 `VITE_TAROT_ASSET_BASE_URL` 即自托管）；把它设成**空串**才会退回骨架占位。原图约 300 MB 只留在 gitignored 的 `output/tarot-sources/`，不入库。
 
@@ -81,7 +81,7 @@ npm run assets:all        # fetch + build + overview
 | [`docs/01-web-architecture.md`](docs/01-web-architecture.md) | **架构与技术栈定版**：每个依赖的确切版本与选型理由、五层依赖方向、端口契约、数据流、样式与动效方案、工程配置与质量门。 | 步骤 0 之前通读；写代码时查。 |
 | [`docs/02-cloudflare-deployment.md`](docs/02-cloudflare-deployment.md) | **Cloudflare 部署定版**：托管形态、`wrangler.jsonc`、SPA 回退语义、缓存头、CI/CD、上线清单、回滚与故障排查。 | 步骤 9 之前通读。 |
 | [`worker/README.md`](worker/README.md) | **AI Worker 运行与真供应商接入**：请求链路、严格契约、假供应商、变量/Secret、限流/预算边界与日志字段。 | 启用 AI 或排查 API 前读。 |
-| [`docs/03-ai-interpretation-plan.md`](docs/03-ai-interpretation-plan.md) | **现行 AI 解牌方案**：模型自主综合、固定牌义元数据、v3 授权与自动请求、缓存、失败语义、绝对质量门槛与未验证边界。 | 了解或改动 AI 解牌前先读。 |
+| [`docs/03-ai-interpretation-plan.md`](docs/03-ai-interpretation-plan.md) | **现行 AI 解牌方案**：模型自主综合、固定牌义元数据、v4 授权与自动请求、缓存、失败语义、绝对质量门槛与未验证边界。 | 了解或改动 AI 解牌前先读。 |
 | [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **验收、发布就绪边界与回滚**：现行链路自检范围、绝对质量门槛、真实启用前检查与已执行的离线自检记录。 | 上线评审前读；没有真实评测的结论不要写成已完成。 |
 
 ## 技术栈（定版，详见架构文档）
@@ -144,7 +144,7 @@ node scripts/check-deployment.mjs off
 docs/                 行为契约、迁移/架构/部署基线及 AI 本地发布预检记录
 src/
   domain/tarot/       领域模型与状态机（零平台依赖纯 TS，从参考实现原样移植）
-  content/tarot/      78 张牌定义、人工五主题牌义、牌阵与解读文案（无旧模板与运行时扩写）
+  content/tarot/      78 张牌定义、156 组基础牌义、牌阵与解读文案（无旧模板与运行时扩写）
   features/reading/   流程编排、AI 请求/缓存状态、问题安全、路由判定（同上）
   stores/             Pinia：reading / app
   adapters/           平台端口实现：random(WebCrypto) / storage(localStorage) / assets(Image)
@@ -183,4 +183,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 ## 隐私
 
-浏览器 `localStorage` 的 `tarot.active-session.v1` 保存牌局事实与问题；`tarot.ai-reading-cache.v3` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 3 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、主题、三张牌的牌位/牌名/方向及当前主题方向下的固定牌义元数据（核心释义、失度表现、实践、反思问题、主题线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。
+浏览器 `localStorage` 的 `tarot.active-session.v2` 保存牌局事实与问题；`tarot.ai-reading-cache.v4` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 4 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、三张牌的牌位/牌名/方向及实际方向下的固定牌义元数据（核心含义、可能表现、失衡方式、辨析与语义线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。

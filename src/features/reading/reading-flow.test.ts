@@ -26,7 +26,7 @@ function createSession(): ReadingSession {
     schemaVersion: TAROT_SCHEMA_VERSION,
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
-    question: { category: 'general', text: '我现在可以观察什么？' },
+    question: { text: '我现在可以观察什么？' },
     spread: THREE_CARD_SPREAD,
     cardIds: CARD_IDS,
     now: () => '2026-08-27T16:00:00.000Z',

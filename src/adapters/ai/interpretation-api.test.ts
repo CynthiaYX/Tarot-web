@@ -92,7 +92,6 @@ describe('同源解释适配器', () => {
     const rawRequest = {
       ...SAMPLE_ENHANCEMENT_REQUEST,
       question: {
-        category: 'career',
         text: '  我该怎样\n  向主管争取更多反馈？  ',
       },
       cards: [...SAMPLE_ENHANCEMENT_REQUEST.cards].reverse(),
@@ -133,10 +132,7 @@ describe('同源解释适配器', () => {
       'spreadId',
       'spreadVersion',
     ])
-    expect(Object.keys(body.question as object).sort()).toEqual([
-      'category',
-      'text',
-    ])
+    expect(Object.keys(body.question as object)).toEqual(['text'])
     expect(body.cards).toEqual(normalized.value.cards)
     for (const card of body.cards as Record<string, unknown>[]) {
       expect(Object.keys(card).sort()).toEqual([
@@ -210,7 +206,7 @@ describe('同源解释适配器', () => {
     const enhancer = createBrowserReadingEnhancer({ fetch: fetchMock })
     const invalid = {
       ...SAMPLE_ENHANCEMENT_REQUEST,
-      question: { category: 'career', text: '啊'.repeat(201) },
+      question: { text: '啊'.repeat(201) },
     } as EnhancementRequest
 
     const error = await rejection(

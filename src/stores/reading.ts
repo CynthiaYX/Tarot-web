@@ -107,6 +107,8 @@ export const useReadingStore = defineStore('reading', () => {
 
   function repository(): ActiveSessionRepository {
     if (!configuredRepository) {
+      // 默认仓储不是测试注入：必须使用真实缓存处理清局、替换和写入失败回滚。
+      configuredAiCache ??= createDefaultAiReadingCacheRepository()
       configuredRepository = createDefaultActiveSessionRepository(DEFAULT_CONTEXT)
     }
     return configuredRepository

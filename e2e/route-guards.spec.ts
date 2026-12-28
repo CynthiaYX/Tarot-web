@@ -3,7 +3,7 @@ import {
   createCompletedSession,
   createCuttingSession,
 } from '../src/test/component/fixtures'
-import { seedSession } from './helpers'
+import { expectLocalFacts, seedSession } from './helpers'
 
 test.describe('步骤 9 · 直链守卫', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
@@ -47,7 +47,7 @@ test.describe('步骤 9 · 直链守卫', () => {
     await page.goto('/reading')
 
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
   })
 
   test('已完成的牌局直链 /result 正常渲染', async ({ page }) => {
@@ -55,9 +55,6 @@ test.describe('步骤 9 · 直链守卫', () => {
     await page.goto('/result')
 
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
-    await expect(page.getByTestId('result-card-situation')).toBeVisible()
-    await expect(page.getByTestId('result-card-obstacle')).toBeVisible()
-    await expect(page.getByTestId('result-card-advice')).toBeVisible()
+    await expectLocalFacts(page)
   })
 })

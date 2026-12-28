@@ -80,6 +80,7 @@ function eligibleSession(): ReadingSession {
 async function mountResultView(
   session: ReadingSession | null = eligibleSession(),
   props: Record<string, unknown> = {},
+  stubActions = true,
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -94,6 +95,7 @@ async function mountResultView(
     },
     router,
     props,
+    stubActions,
   })
   return {
     wrapper,
@@ -306,6 +308,33 @@ describe('ResultView · 逐局 AI 解读', () => {
     expectLocalFacts(wrapper, session)
   })
 
+  it('只有旧版本 3 可主动重新授权：先勾选再点击，持久化新版授权并仅发一次', async () => {
+    const cache = new MemoryAiCache()
+    cache.value = { status: 'failed', code: 'INTERRUPTED' }
+    const controlled = createControlledEnhancer()
+    const session = { ...createCompletedSession(), aiDisclosureVersion: 3 as const }
+    const { wrapper, readingStore } = await mountResultView(session, {
+      enhancer: controlled.enhancer, aiConfig: AI_TEST_CONFIG, aiCache: cache,
+    }, false)
+    const save = vi.fn()
+    readingStore.configureDependencies({ repository: { save, load: () => session, clear: vi.fn() }, aiCache: cache })
+    const checkbox = wrapper.get('[data-testid="ai-consent"]')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+    const button = wrapper.get('[data-testid="ai-reauthorize"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await checkbox.setValue(true)
+    expect(controlled.enhance).not.toHaveBeenCalled()
+    await button.trigger('click')
+    await flushView()
+    expect(save).toHaveBeenCalledWith({ ...session, aiDisclosureVersion: 4 })
+    expect(controlled.enhance).toHaveBeenCalledTimes(1)
+    expect(cache.value).toEqual({ status: 'pending' })
+    expect(wrapper.find('[data-testid="ai-reauthorize"]').exists()).toBe(false)
+    controlled.latest().resolve(createEnhancementResponse(controlled.latest().request))
+    await flushView()
+    expectAiResult(wrapper, session, cache)
+  })
+
   it('技术失败不暴露原始错误，只展示固定说明与本地牌面，不回退到规则版且不会自动重试', async () => {
     const session = eligibleSession()
     const controlled = createControlledEnhancer()
@@ -390,21 +419,21 @@ describe('ResultView · 逐局 AI 解读', () => {
     await flushView()
     expect(wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
-      version: 3,
+      version: 4,
       status: 'ready',
       result: { source: 'ai' },
     })
     const basisKey = (JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string) as { basisKey: string }).basisKey
-    expect(basisKey).toMatch(/^facts-v3-/)
+    expect(basisKey).toMatch(/^facts-v4-/)
   })
 
   it('当前版本缓存内容无效（如旧规则结果）时视为中断，不自动重发也不回退规则版', async () => {
     const storage = new MemoryStorage()
     const session = eligibleSession()
     storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({
-      version: 3,
+      version: 4,
       sessionId: session.sessionId,
-      basisKey: 'facts-v3-stale',
+      basisKey: 'facts-v4-stale',
       status: 'ready',
       result: { source: 'rules', summary: '旧规则版正文' },
     }))
@@ -578,17 +607,18 @@ describe('ResultView · 逐局 AI 解读', () => {
     expect(mounted.wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
   })
 
-  it('旧授权牌局仍遵守已缓存的安全阻断，零请求、无重试', async () => {
+  it.each([AI_TEST_CONFIG, null])('旧授权牌局仍遵守已缓存的安全阻断，零请求、无重试（配置 %j）', async aiConfig => {
     const cache = new MemoryAiCache()
     cache.value = { status: 'blocked', category: 'crisis' }
     const controlled = createControlledEnhancer()
-    const session = createCompletedSession()
+    const session = { ...createCompletedSession(), aiDisclosureVersion: 3 as const }
     const { wrapper } = await mountResultView(session, {
-      aiConfig: AI_TEST_CONFIG,
+      aiConfig,
       aiCache: cache,
       enhancer: controlled.enhancer,
     })
     expect(wrapper.find('[data-testid="result-ai-blocked"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="ai-reauthorize"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-ai-blocked"]').text()).toContain(COPY.ai.blockedNote)
     expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(false)
@@ -607,7 +637,7 @@ describe('ResultView · 逐局 AI 解读', () => {
     })
     await flushView()
     expect(controlled.enhance).not.toHaveBeenCalled()
-    expect(cache.loads).toBe(0)
+    expect(cache.loads).toBe(1)
     expect(wrapper.get('[data-testid="ai-disabled"]').text()).toBe(COPY.ai.disabledNote)
     expectLocalFacts(wrapper, session)
   })

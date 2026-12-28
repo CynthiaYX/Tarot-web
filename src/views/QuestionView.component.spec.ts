@@ -5,7 +5,10 @@ import { mountWebComponent } from '@/test/component/harness'
 import QuestionView from '@/views/QuestionView.vue'
 import { useReadingStore } from '@/stores/reading'
 import { READING_ROUTES } from '@/features/reading/routes'
-import type { QuestionCategory, ReadingSession } from '@/domain/tarot'
+import { TAROT_ENGINE_VERSION, type ReadingSession } from '@/domain/tarot'
+import { TAROT_SCHEMA_VERSION, TAROT_CONTENT_VERSION } from '@/content/tarot'
+import { INSPIRATIONS } from '@/content/question-inspirations'
+import { settleConfirm } from '@/components/ui/confirm'
 import { COPY } from '@/content/copy'
 import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers'
 
@@ -16,11 +19,11 @@ function session(
 ): ReadingSession {
   return {
     sessionId: 'session-question-1',
-    schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.3-editorial-draft',
-    engineVersion: 'tarot-engine-v2',
+    schemaVersion: TAROT_SCHEMA_VERSION,
+    contentVersion: TAROT_CONTENT_VERSION,
+    engineVersion: TAROT_ENGINE_VERSION,
     phase,
-    question: { category: 'general', text: questionText },
+    question: { text: questionText },
     spreadId: 'situation-obstacle-advice',
     deckOrder: [],
     cutIndex: null,
@@ -51,7 +54,7 @@ async function enterQuestion(
 }
 
 describe('QuestionView', () => {
-  it('renders the approved heading, guidance and default category', async () => {
+  it('renders the heading and guidance without preselecting a filter', async () => {
     const { wrapper } = await mountPage()
 
     expect(wrapper.get('.question-page__title').text()).toBe('先把问题交还给自己')
@@ -61,9 +64,7 @@ describe('QuestionView', () => {
     expect(wrapper.find('.question-page__disclaimer').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('塔罗仅用于自我探索与行动启发')
     expect(wrapper.text()).not.toContain('不能替代医疗、法律、投资、财务或其他专业意见')
-    expect(wrapper.get('[data-testid="question-category-general"]').classes()).toContain(
-      'selected',
-    )
+    expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('开始探索')
   })
 
@@ -92,80 +93,61 @@ describe('QuestionView', () => {
     )
   })
 
-  it('opens all five categories in the authored order and refreshes examples without overwriting the draft', async () => {
+  it('keeps the draft and safety message until the user confirms replacement', async () => {
     const { wrapper } = await mountPage()
-    const input = wrapper.get('[data-testid="question-input"]')
-
-    expect(wrapper.findAll('[data-testid^="question-category-"]').map((button) =>
-      button.attributes('data-testid'),
-    )).toEqual([
-      'question-category-relationship',
-      'question-category-career',
-      'question-category-personal-growth',
-      'question-category-decision',
-      'question-category-general',
-    ])
-    expect(wrapper.get('[data-testid="question-category-general"]').classes()).toContain(
-      'selected',
-    )
-
-    await input.setValue('我自己写下的问题')
-    await wrapper.get('[data-testid="question-category-relationship"]').trigger('click')
-
-    expect((input.element as HTMLTextAreaElement).value).toBe('我自己写下的问题')
-    expect(
-      wrapper.findAll('[data-testid^="question-example-"]').map(
-        (button) => button.attributes('data-testid'),
-      ),
-    ).toEqual([
-      'question-example-relationship',
-      'question-example-career',
-      'question-example-personal-growth',
-    ])
-    expect(wrapper.get('[data-testid="question-category-relationship"]').classes()).toContain(
-      'selected',
-    )
-
-    await wrapper.get('[data-testid="question-category-general"]').trigger('click')
-    await wrapper.get('[data-testid="question-example-general"]').trigger('click')
-    expect((input.element as HTMLTextAreaElement).value).toBe(
+    const input = wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]')
+    await input.setValue('未来会怎样？')
+    await wrapper.get('form').trigger('submit')
+    await wrapper.get('[data-testid="question-inspiration-general"]').trigger('click')
+    const example = wrapper.get('[data-testid="question-example-general-1"]')
+    expect(wrapper.get('[role="alert"]').text()).toContain(COPY.safety.future)
+    await example.trigger('click')
+    settleConfirm(false)
+    await flushPromises()
+    expect(input.element.value).toBe('未来会怎样？')
+    expect(wrapper.get('[role="alert"]').text()).toContain(COPY.safety.future)
+    await example.trigger('click')
+    settleConfirm(true)
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(input.element.value).toBe(
       '好不容易空出一个周末，我却闲不下来。我在着急什么？',
     )
   })
 
-  it('submits a cross-topic example under its own theme without restoring AI consent', async () => {
+  it('submits only example text without restoring AI consent or selecting a group', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
     await consent.setValue(false)
-    await wrapper.get('[data-testid="question-example-relationship"]').trigger('click')
+    await wrapper.get('[data-testid="question-example-relationship-1"]').trigger('click')
 
     const text = '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？'
     expect(wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]').element.value).toBe(text)
-    expect(wrapper.get('[data-testid="question-category-relationship"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
     expect(consent.element.checked).toBe(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     const committed = vi.mocked(useReadingStore(pinia).commitSession).mock.calls[0]?.[0]
-    expect(committed?.question).toEqual({ category: 'relationship', text })
+    expect(committed?.question).toEqual({ text })
     expect(committed).not.toHaveProperty('aiDisclosureVersion')
   })
 
-  it.each<QuestionCategory>(['relationship', 'personal-growth', 'decision'])(
-    'submits a new %s session with the selected category',
-    async (category) => {
+  it.each(INSPIRATIONS)(
+    'does not include $id in the committed question',
+    async ({ id }) => {
       const { wrapper, router, pinia } = await mountPage()
       const readingStore = useReadingStore(pinia)
 
       await enterQuestion(wrapper)
-      await wrapper.get(`[data-testid="question-category-${category}"]`).trigger('click')
+      await wrapper.get(`[data-testid="question-inspiration-${id}"]`).trigger('click')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
 
       expect(readingStore.commitSession).toHaveBeenCalledWith(
         expect.objectContaining({
           phase: 'ready',
-          question: { category, text: '我可以观察哪些事实和选择？' },
+          question: { text: '我可以观察哪些事实和选择？' },
         }),
       )
       expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
@@ -207,7 +189,7 @@ describe('QuestionView', () => {
     await flushPromises()
 
     expect(readingStore.commitSession).toHaveBeenCalledWith(
-      expect.objectContaining({ aiDisclosureVersion: 3 }),
+      expect.objectContaining({ aiDisclosureVersion: 4 }),
     )
     expect(consent.element.checked).toBe(false)
   })
@@ -242,7 +224,7 @@ describe('QuestionView', () => {
     expect(consent.element.checked).toBe(false)
 
     await enterQuestion(wrapper)
-    await wrapper.get('[data-testid="question-category-career"]').trigger('click')
+    await wrapper.get('[data-testid="question-inspiration-career"]').trigger('click')
     expect(consent.element.checked).toBe(false)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -306,13 +288,13 @@ describe('QuestionView', () => {
   it('shows the version-outdated recovery notice before the submit button', async () => {
     const { wrapper } = await mountPage({
       recoveryStatus: 'version-outdated',
-      recoveryMessage: '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
+      recoveryMessage: COPY.errors.versionOutdated,
     })
 
     expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain(
-      '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
+      '原记录已保留',
     )
-    expect(wrapper.text().indexOf('解读内容或规则已更新')).toBeLessThan(
+    expect(wrapper.text().indexOf(COPY.errors.versionOutdated)).toBeLessThan(
       wrapper.text().indexOf('开始探索'),
     )
   })
@@ -330,7 +312,7 @@ describe('QuestionView', () => {
     expect(readingStore.commitSession).toHaveBeenCalledWith(
       expect.objectContaining({
         phase: 'ready',
-        question: { category: 'general', text: '我可以观察哪些事实和选择？' },
+        question: { text: '我可以观察哪些事实和选择？' },
       }),
     )
     expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)

@@ -5,7 +5,7 @@ import type { ReadingSession } from '@/domain/tarot'
 import { buildEnhancementRequest } from './enhancement-request'
 
 describe('增强请求投影', () => {
-  it('只把已完成牌局投影为规范化问题、主题、三牌最小事实与版本', () => {
+  it('只把已完成牌局投影为规范化问题、三牌最小事实与版本', () => {
     const session = createCompletedSession()
     const built = buildEnhancementRequest(session)
     expect(built.ok).toBe(true)
@@ -13,7 +13,6 @@ describe('增强请求投影', () => {
     const request = built.request
 
     expect(request.question).toEqual({
-      category: session.question.category,
       text: session.question.text,
     })
     expect(request.spreadId).toBe(THREE_CARD_SPREAD.id)
@@ -46,7 +45,17 @@ describe('增强请求投影', () => {
       'spreadId',
       'spreadVersion',
     ])
-    expect(Object.keys(request.question).sort()).toEqual(['category', 'text'])
+    expect(Object.keys(request.question)).toEqual(['text'])
+  })
+
+  it('即便输入对象附带灵感来源，投影也与直接输入完全相同', () => {
+    const session = createCompletedSession()
+    const direct = buildEnhancementRequest(session)
+    expect(direct.ok).toBe(true)
+    for (const category of ['general', 'career', 'relationship', 'personal-growth', 'decision', 'study']) {
+      const question = { ...session.question, category, exampleId: `${category}-1` }
+      expect(buildEnhancementRequest({ ...session, question })).toEqual(direct)
+    }
   })
 
   it('不把牌堆索引、发牌顺序、牌局快照、会话标识或模型/密钥参数带进请求', () => {
@@ -84,7 +93,6 @@ describe('增强请求投影', () => {
     const session: ReadingSession = {
       ...base,
       question: {
-        category: 'general',
         text: '  我该怎样\n  整理此刻的选择？  ',
       },
     }
@@ -152,7 +160,7 @@ describe('增强请求投影', () => {
     expect(
       buildEnhancementRequest({
         ...session,
-        question: { category: 'general', text: '我未来会成功吗？' },
+        question: { text: '我未来会成功吗？' },
       }),
     ).toEqual({
       ok: false,
@@ -162,7 +170,7 @@ describe('增强请求投影', () => {
     expect(
       buildEnhancementRequest({
         ...session,
-        question: { category: 'general', text: '我该不该停药？' },
+        question: { text: '我该不该停药？' },
       }),
     ).toEqual({
       ok: false,

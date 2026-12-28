@@ -38,6 +38,8 @@ export interface ReadingEnhancementController {
   readonly blockedAssessment: ComputedRef<QuestionSafetyAssessment | null>
   /** 自动入口：同一牌局命中有效缓存时零请求；加载期间重复调用不会重发。 */
   start(): Promise<void>
+  /** 升级授权后的主动确认，允许继续旧局防重标记，但不可绕过安全阻断。 */
+  confirm(): Promise<void>
   /** 只恢复缓存或展示入口，不自动执行验证。 */
   prepare(): Promise<void>
   retry(): Promise<void>
@@ -262,9 +264,9 @@ export function useReadingEnhancement(
     }
   }
 
-  async function activate(mode: 'prepare' | 'start' | 'retry'): Promise<void> {
-    const manual = mode === 'retry'
-    if (state.state !== (manual ? 'unavailable' : 'idle') &&
+  async function activate(mode: 'prepare' | 'start' | 'retry' | 'confirm'): Promise<void> {
+    const manual = mode === 'retry' || mode === 'confirm'
+    if (state.state !== (mode === 'retry' ? 'unavailable' : 'idle') &&
       !(mode === 'start' && state.state === 'offered')) return
     const session = options.getSession()
     const built = buildEnhancementRequest(session)
@@ -324,6 +326,7 @@ export function useReadingEnhancement(
     state, displayedResult, blockedAssessment, invalidate,
     prepare: () => activate('prepare'),
     start: () => activate('start'),
+    confirm: () => activate('confirm'),
     retry: () => activate('retry'),
   }
 }

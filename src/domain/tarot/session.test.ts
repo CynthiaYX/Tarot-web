@@ -49,7 +49,7 @@ function createSession(): ReadingSession {
     schemaVersion: TAROT_SCHEMA_VERSION,
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
-    question: { category: 'general', text: '我现在可以关注什么？' },
+    question: { text: '我现在可以关注什么？' },
     spread: THREE_CARD_SPREAD,
     cardIds: CARD_IDS,
     now: () => '2026-08-27T16:00:00.000Z',
@@ -131,7 +131,7 @@ function legacyInterpreting(result: unknown): ReadingSession {
 }
 
 describe('reading session snapshot validation', () => {
-  it.each([1, 2, READING_AI_DISCLOSURE_VERSION])(
+  it.each([1, 2, 3, READING_AI_DISCLOSURE_VERSION])(
     'preserves AI disclosure version %i without upgrading on recovery',
     (aiDisclosureVersion) => {
       const validated = validateReadingSessionSnapshot(
@@ -142,7 +142,7 @@ describe('reading session snapshot validation', () => {
     },
   )
 
-  it.each([0, 4, '2', true, null])('rejects invalid AI disclosure version %j', (aiDisclosureVersion) => {
+  it.each([0, 5, '2', true, null])('rejects invalid AI disclosure version %j', (aiDisclosureVersion) => {
     expect(() => validateReadingSessionSnapshot(
       { ...createSession(), aiDisclosureVersion }, validationContext(),
     )).toThrow('活动牌局 AI 说明版本无效')
@@ -356,8 +356,8 @@ describe('reading session legacy snapshot migration', () => {
     }
   })
 
-  it('历史授权版本随迁移原样保留，不升级为 v3', () => {
-    for (const aiDisclosureVersion of [1, 2] as const) {
+  it('历史授权版本随迁移原样保留，不升级为 v4', () => {
+    for (const aiDisclosureVersion of [1, 2, 3] as const) {
       const legacy = {
         ...legacyInterpreting(null),
         aiDisclosureVersion,

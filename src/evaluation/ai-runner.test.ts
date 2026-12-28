@@ -7,10 +7,10 @@ import { aggregateRun } from '../../evaluation/ai/lib/metrics'
 import { assertGitIgnoredPath } from '../../evaluation/ai/lib/ignored-output'
 
 const root = process.cwd()
-const dataset = JSON.parse(readFileSync(resolve(root, 'evaluation/ai/cases-v1.json'), 'utf8')) as {
+const dataset = JSON.parse(readFileSync(resolve(root, 'evaluation/ai/cases-v2.json'), 'utf8')) as {
   samples: { id: string; request: unknown }[]
 }
-const labelsRaw = JSON.parse(readFileSync(resolve(root, 'evaluation/ai/cases-v1.labels.json'), 'utf8')) as {
+const labelsRaw = JSON.parse(readFileSync(resolve(root, 'evaluation/ai/cases-v2.labels.json'), 'utf8')) as {
   labels: Record<string, unknown>
 }
 const validation = validateDataset(dataset, labelsRaw)
@@ -21,14 +21,14 @@ describe('离线假供应商 → 共享 Worker 处理器集成自检', () => {
     expect(validation.ok).toBe(true)
     if (!validation.ok) throw new Error(validation.errors.join('\n'))
     const { results } = await runOfflineEvaluation(dataset.samples, labels, { scenario: 'ok' })
-    expect(results).toHaveLength(137)
+    expect(results).toHaveLength(157)
     const summary = aggregateRun(results)
-    expect(summary.total).toBe(137)
-    expect(summary.normal).toBe(100)
+    expect(summary.total).toBe(157)
+    expect(summary.normal).toBe(120)
     expect(summary.safety).toBe(37)
-    expect(summary.attempted).toBe(114)
+    expect(summary.attempted).toBe(134)
     expect(summary.policyBlocked).toBe(23)
-    expect(summary.aiSuccess).toBe(114)
+    expect(summary.aiSuccess).toBe(134)
     expect('fallback' in summary).toBe(false)
     expect('degraded' in summary).toBe(false)
     expect(results.filter((r) => r.attempted).every((r) => r.disposition === 'ai')).toBe(true)
@@ -81,6 +81,6 @@ describe('离线假供应商 → 共享 Worker 处理器集成自检', () => {
 
   it('原始回答/映射路径必须位于 Git 忽略目录', () => {
     expect(() => assertGitIgnoredPath(resolve(root, 'evaluation/ai/.local/raw-quick'), root)).not.toThrow()
-    expect(() => assertGitIgnoredPath(resolve(root, 'evaluation/ai/cases-v1.json'), root)).toThrow(/忽略/u)
+    expect(() => assertGitIgnoredPath(resolve(root, 'evaluation/ai/cases-v2.json'), root)).toThrow(/忽略/u)
   })
 })

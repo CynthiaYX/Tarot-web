@@ -3,7 +3,7 @@ import {
   TAROT_CARD_DEFINITIONS,
   THREE_CARD_SPREAD,
 } from '@/content/tarot'
-import { resolveMeaningBlock, type QuestionCategory, type ReadingSession } from '@/domain/tarot'
+import type { ReadingSession } from '@/domain/tarot'
 import { createCompletedSession } from '@/test/component/fixtures'
 import { buildLocalReadingFacts } from './local-facts'
 
@@ -33,20 +33,18 @@ describe('buildLocalReadingFacts', () => {
     for (const position of THREE_CARD_SPREAD.positions) {
       const drawn = session.drawnCards.find((card) => card.positionId === position.id)!
       const definition = cardOf(drawn.cardId)
-      const meaning = resolveMeaningBlock(definition, session.question.category, drawn.orientation) ??
-        definition[drawn.orientation]
+      const meaning = definition[drawn.orientation]
       const fact = facts.find((entry) => entry.positionId === position.id)!
       expect(Object.keys(fact).sort()).toEqual([
         'cardId',
         'cardName',
         'core',
+        'expressions',
         'imbalance',
         'keywords',
         'orientation',
         'positionId',
         'positionName',
-        'practice',
-        'reflectionQuestion',
       ])
       expect(fact).toEqual({
         positionId: position.id,
@@ -57,8 +55,7 @@ describe('buildLocalReadingFacts', () => {
         keywords: [...definition.keywords],
         core: meaning.core,
         imbalance: meaning.imbalance,
-        practice: meaning.practice,
-        reflectionQuestion: meaning.reflectionQuestion,
+        expressions: meaning.expressions,
       })
       expect((fact as unknown as Record<string, unknown>).summary).toBeUndefined()
       expect((fact as unknown as Record<string, unknown>).synthesis).toBeUndefined()
@@ -86,37 +83,11 @@ describe('buildLocalReadingFacts', () => {
     }
   })
 
-  it('主题牌义优先于通用牌义；通用主题使用卡面默认正逆位牌义', () => {
+  it('问题文字不影响本地资料，缺一张牌时不展示残缺资料', () => {
     const session = createCompletedSession()
-    const drawn = session.drawnCards[0]!
-    const definition = cardOf(drawn.cardId)
-    const category: QuestionCategory = 'career'
-    const themed = resolveMeaningBlock(definition, category, drawn.orientation)
-    expect(themed).toBeDefined()
-    expect(themed).not.toEqual(definition[drawn.orientation])
-
-    const themedSession = {
-      ...session,
-      question: { ...session.question, category },
-    } as ReadingSession
-    const [themedFact] = buildLocalReadingFacts(themedSession)
-    expect(themedFact).toMatchObject({
-      core: themed!.core,
-      imbalance: themed!.imbalance,
-      practice: themed!.practice,
-      reflectionQuestion: themed!.reflectionQuestion,
-    })
-
-    const [generalFact] = buildLocalReadingFacts({
-      ...session,
-      question: { ...session.question, category: 'general' },
-    } as ReadingSession)
-    expect(generalFact).toMatchObject({
-      core: definition[drawn.orientation].core,
-      imbalance: definition[drawn.orientation].imbalance,
-      practice: definition[drawn.orientation].practice,
-      reflectionQuestion: definition[drawn.orientation].reflectionQuestion,
-    })
+    const other = { ...session, question: { text: '在哪里可以找到学习的乐趣？' } }
+    expect(buildLocalReadingFacts(other)).toEqual(buildLocalReadingFacts(session))
+    expect(buildLocalReadingFacts({ ...session, drawnCards: session.drawnCards.slice(1) })).toEqual([])
   })
 
   it('正位与逆位读取各自的固定牌义，输出关键词是副本不共享牌库引用', () => {
@@ -137,6 +108,7 @@ describe('buildLocalReadingFacts', () => {
     expect(upright.core).not.toBe(reversed.core)
     expect(upright.keywords).toEqual(definition.keywords)
     expect(upright.keywords).not.toBe(definition.keywords)
+    expect(upright.expressions).not.toBe(definition.upright.expressions)
     ;(upright.keywords as string[]).push('被测试改写')
     expect(definition.keywords).not.toContain('被测试改写')
   })

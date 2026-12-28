@@ -3,7 +3,6 @@ import type {
   CardId,
   DrawnCard,
   Orientation,
-  QuestionCategory,
   ReadingPhase,
   ReadingResult,
   ReadingSession,
@@ -59,7 +58,7 @@ const READING_PHASES: readonly ReadingPhase[] = [
   'completed',
 ]
 
-const QUESTION_CATEGORIES: readonly QuestionCategory[] = [
+const LEGACY_CATEGORIES: readonly string[] = [
   'relationship',
   'career',
   'personal-growth',
@@ -87,7 +86,7 @@ const SESSION_KEYS = [
 ] as const
 const SESSION_OPTIONAL_KEYS = ['aiDisclosureVersion'] as const
 
-const QUESTION_KEYS = ['category', 'text'] as const
+const QUESTION_KEYS = ['text'] as const
 const DRAWN_CARD_KEYS = [
   'cardId',
   'orientation',
@@ -203,7 +202,6 @@ function validateQuestion(value: unknown): void {
   if (
     !isRecord(value) ||
     !hasExactKeys(value, QUESTION_KEYS) ||
-    !QUESTION_CATEGORIES.includes(value.category as QuestionCategory) ||
     !isNonEmptyString(value.text)
   ) {
     invalid('invalid-shape', '活动牌局问题上下文无效')
@@ -363,6 +361,11 @@ export function validateReadingSessionSnapshot(
   value: unknown,
   context: ReadingSessionValidationContext,
 ): ReadingSession {
+  // 未来版本可能新增字段；不能先按当前结构误判为损坏并清除。
+  if (isRecord(value) && isNonEmptyString(value.schemaVersion) &&
+      isNonEmptyString(value.contentVersion) && isNonEmptyString(value.engineVersion)) {
+    validateVersions(value, context)
+  }
   if (
     !isRecord(value) ||
     !hasExactKeys(value, SESSION_KEYS, SESSION_OPTIONAL_KEYS)
@@ -385,12 +388,12 @@ export function validateReadingSessionSnapshot(
     Object.prototype.hasOwnProperty.call(value, 'aiDisclosureVersion') &&
     value.aiDisclosureVersion !== 1 &&
     value.aiDisclosureVersion !== 2 &&
+    value.aiDisclosureVersion !== 3 &&
     value.aiDisclosureVersion !== READING_AI_DISCLOSURE_VERSION
   ) {
     invalid('invalid-shape', '活动牌局 AI 说明版本无效')
   }
 
-  validateVersions(value, context)
   validateSpreadContext(context.spread)
   validateQuestion(value.question)
 
@@ -463,6 +466,38 @@ export function migrateReadingSessionSnapshot(value: unknown): {
     },
     changed: true,
   }
+}
+
+export const LEGACY_SESSION_VERSIONS = {
+  schemaVersion: 'tarot-schema-v1',
+  contentVersion: 'tarot-content-v0.3',
+  engineVersion: 'tarot-engine-v2',
+} as const
+
+/** 只接受旧键下已知的完整版本组合；旧主题只供一次性核对缓存指纹。 */
+export function upgradeLegacySession(
+  value: unknown,
+  context: ReadingSessionValidationContext,
+): { session: ReadingSession; legacyCategory: string } {
+  if (!isRecord(value)) invalid('invalid-shape', '旧牌局不是对象')
+  const legacyContext = { ...context, ...LEGACY_SESSION_VERSIONS }
+  validateVersions(value, legacyContext)
+  const question = value.question
+  if (!isRecord(question) || !hasExactKeys(question, ['category', 'text']) ||
+      typeof question.category !== 'string' || !LEGACY_CATEGORIES.includes(question.category) ||
+      !isNonEmptyString(question.text) || value.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION) {
+    invalid('invalid-shape', '旧牌局问题或授权无效')
+  }
+  // 旧问题已经独立校验，其余字段与旧版共用事实校验；不得把授权自动改成新版。
+  const normalized = migrateReadingSessionSnapshot({ ...value, question: { text: question.text } })
+  const previous = validateReadingSessionSnapshot(normalized.value, legacyContext)
+  const session = validateReadingSessionSnapshot({
+    ...previous,
+    schemaVersion: context.schemaVersion,
+    contentVersion: context.contentVersion,
+    engineVersion: context.engineVersion,
+  }, context)
+  return { session, legacyCategory: question.category }
 }
 
 export function recoverReadingSession(

@@ -57,12 +57,12 @@ export function assembleAiReading(
     const { patch, meta } = validatedResponse.value
     const candidate = {
       source: 'ai',
-      title: TAROT_READING_COPY.topics[request.question.category].title,
+      title: TAROT_READING_COPY.title,
       summary: patch.summary,
       cards: spread.positions.map((position) => {
         const fact = request.cards.find((entry) => entry.positionId === position.id)
         const card = cards.find((entry) => entry.id === fact?.cardId)
-        if (!fact || !card || !resolveMeaningBlock(card, request.question.category, fact.orientation)) {
+        if (!fact || !card || !resolveMeaningBlock(card, fact.orientation)) {
           throw new ReadingResultValidationError('invalid-facts', '无法为 AI 解读匹配固定牌义')
         }
         return {

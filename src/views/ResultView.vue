@@ -5,6 +5,7 @@ import { takeTurnstileToken } from '@/adapters/ai/turnstile-prewarm'
 import { storeToRefs } from 'pinia'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import QuestionSafetyNotice from '@/components/reading/QuestionSafetyNotice.vue'
+import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
 import ReadingEnhancementStatus from '@/components/reading/ReadingEnhancementStatus.vue'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import LocalFactsView from '@/components/reading/LocalFactsView.vue'
@@ -30,7 +31,7 @@ import { buildLocalReadingFacts } from '@/features/reading/local-facts'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
 import { COPY } from '@/content/copy'
-import type { CardId } from '@/domain/tarot'
+import { READING_AI_DISCLOSURE_VERSION, type CardId, type ReadingSession } from '@/domain/tarot'
 import {
   evaluateQuestionText,
   isQuestionBlocked,
@@ -132,6 +133,24 @@ const actionMessage = ref<string | null>(null)
 const routeMessage = ref<string | null>(null)
 const busy = ref(false)
 const retryingCardIds = ref<ReadonlySet<CardId>>(new Set())
+const reauthorizationConsent = ref(false)
+let confirmedSession: ReadingSession | null = null
+
+function reauthorize(): void {
+  const session = completedSession.value
+  if (!session || session.aiDisclosureVersion !== 3 || !reauthorizationConsent.value ||
+      !aiEntryConfig.value || busy.value || questionBlocked.value || aiBlockedAssessment.value) return
+  reauthorizationConsent.value = false
+  actionMessage.value = null
+  // 先持久化新版授权，再由同一条 watch 路径发送，避免点击和自动入口重复触发。
+  confirmedSession = { ...session, aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
+  try {
+    readingStore.commitSession(confirmedSession)
+  } catch {
+    confirmedSession = null
+    actionMessage.value = COPY.errors.storageUnavailable
+  }
+}
 
 function clearSession(): boolean {
   try {
@@ -206,9 +225,13 @@ async function onAssetRetry(cardId: CardId): Promise<void> {
 }
 
 function activateEnhancement(): void {
-  if (!completedSession.value || questionBlocked.value || aiEntryConfig.value === null) return
-  // 进入结果页即自动开始；是否发送仍由版本 3 授权、安全策略和缓存状态决定。
-  void enhancement.start()
+  const confirmed = confirmedSession === completedSession.value
+  confirmedSession = null
+  reauthorizationConsent.value = false
+  if (!completedSession.value || questionBlocked.value) return
+  // 即使服务关闭也需恢复安全阻断；是否可发由控制器核对开关和本局授权。
+  if (confirmed) void enhancement.confirm()
+  else void enhancement.start()
 }
 
 activateEnhancement()
@@ -324,7 +347,29 @@ onMounted(() => {
         @asset-retry="onAssetRetry"
       >
         <template #enhancement>
+          <div
+            v-if="aiEntryConfig && completedSession?.aiDisclosureVersion === 3"
+            class="result-view__reauthorize"
+          >
+            <AiDisclosureNotice
+              v-model="reauthorizationConsent"
+              reauthorize
+              :disabled="busy"
+              :provider-name="aiEntryConfig.providerName"
+              :provider-retention="aiEntryConfig.providerRetention"
+            />
+            <button
+              type="button"
+              class="result-view__button"
+              data-testid="ai-reauthorize"
+              :disabled="!reauthorizationConsent || busy"
+              @click="reauthorize"
+            >
+              {{ COPY.ai.reauthorizeAction }}
+            </button>
+          </div>
           <ReadingEnhancementStatus
+            v-else
             :state="enhancementState.state"
             :configured="aiEntryConfig !== null"
             :failure-message="enhancementState.failure?.code === 'FORBIDDEN' ? verificationHint + enhancementState.failure.message : enhancementState.failure?.message ?? null"
@@ -402,6 +447,11 @@ onMounted(() => {
     font-size: var(--font-size-sm);
     line-height: 1.6;
     overflow-wrap: anywhere;
+  }
+
+  &__reauthorize {
+    display: grid;
+    gap: 0.75rem;
   }
 
   &__fallback {

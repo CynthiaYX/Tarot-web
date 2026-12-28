@@ -19,7 +19,7 @@ export function makeValidRequest(
   overrides: Partial<EnhancementRequest> = {},
 ): EnhancementRequest {
   return {
-    question: { category: 'career', text: '我该怎样向主管争取更多反馈？' },
+    question: { text: '我该怎样向主管争取更多反馈？' },
     spreadId: 'situation-obstacle-advice',
     spreadVersion: 'spread-v1',
     contentVersion: TAROT_CONTENT_VERSION,

@@ -7,6 +7,7 @@ import {
   createSelectingSession,
 } from '../src/test/component/fixtures'
 import {
+  expectLocalFacts,
   READING_POSITIONS,
   readStoredSession,
   revealSlot,
@@ -889,19 +890,15 @@ test.describe('选牌牌带与落位（1440×900，全动效）', () => {
     await revealSlot(page, 'obstacle')
     await expect(page.getByTestId('slot-obstacle').locator('.slot-status')).toHaveText('已翻开')
 
-    // 第三张翻完跳转结果页，既有解读流程不受影响
+    // 第三张翻完只展示本地牌义，不在活动快照里保存解读。
     await page.getByTestId('slot-advice').click()
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
     await expect(page.getByTestId('result-question')).toContainText(session.question.text)
-    for (const positionId of READING_POSITIONS) {
-      await expect(page.getByTestId(`result-card-${positionId}`)).toBeVisible()
-    }
     const completed = await readStoredSession(page)
     expect(completed?.phase).toBe('completed')
     expect(completed?.drawnCards.map((card) => card.deckIndex)).toEqual([0, 3, 4])
     expect(completed?.revealedPositionIds).toEqual(READING_POSITIONS)
-    expect(completed?.result).toBeTruthy()
   })
 })
 
@@ -1029,11 +1026,8 @@ test.describe('触控 390×844', () => {
     await revealSlot(page, 'obstacle')
     await page.getByTestId('slot-advice').tap()
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
     await expect(page.getByTestId('result-question')).toContainText(session.question.text)
-    for (const positionId of READING_POSITIONS) {
-      await expect(page.getByTestId(`result-card-${positionId}`)).toBeVisible()
-    }
     const stored = await readStoredSession(page)
     expect(stored?.phase).toBe('completed')
     expect(stored?.drawnCards.map((card) => card.deckIndex)).toEqual([0, 1, 77])
@@ -1252,11 +1246,8 @@ test.describe('减少动态（prefers-reduced-motion）', () => {
     await revealSlot(page, 'obstacle')
     await page.getByTestId('slot-advice').click()
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
     await expect(page.getByTestId('result-question')).toContainText(readySession.question.text)
-    for (const positionId of READING_POSITIONS) {
-      await expect(page.getByTestId(`result-card-${positionId}`)).toBeVisible()
-    }
     expect(pageErrors).toEqual([])
   })
 })

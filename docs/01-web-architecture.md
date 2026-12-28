@@ -1,6 +1,6 @@
 # 塔罗自我探索 · 网页版架构与技术栈定版
 
-> **现行架构口径（2026-12-25）**：本文是首版纯前端 SPA 的架构决策记录，仍适用于目录、依赖方向、资源、存储、可访问性与构建约束。**解牌相关部分已改变**：模型基于问题、三牌事实与固定牌义语义元数据自主综合；没有本地规则解牌、规则补丁、`hybrid` 结果或自动回退。仅提问页显式勾选版本 3 且服务启用时，进入结果页自动请求同源 Worker；成功完整 AI 回答只作为 AI 结果展示，并可用含请求事实与提示词版本指纹的 `tarot.ai-reading-cache.v3` 恢复。未授权/关闭/失败时只保留牌面与固定牌义资料，技术失败仅固定不可用与手动重试，安全阻断仅固定引导。下文涉及规则提供方、规则优先、增强补丁或“未部署”的陈述均属首版历史，以 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md)、[`worker/README.md`](../worker/README.md) 和当前源码为准。
+> **现行架构口径（2026-12-25）**：本文是首版纯前端 SPA 的架构决策记录，仍适用于目录、依赖方向、资源、存储、可访问性与构建约束。**解牌相关部分已改变**：模型基于问题、三牌事实与固定牌义语义元数据自主综合；没有本地规则解牌、规则补丁、`hybrid` 结果或自动回退。仅提问页显式勾选版本 4 且服务启用时，进入结果页自动请求同源 Worker；成功完整 AI 回答只作为 AI 结果展示，并可用含请求事实与提示词版本指纹的 `tarot.ai-reading-cache.v4` 恢复。未授权/关闭/失败时只保留牌面与固定牌义资料，技术失败仅固定不可用与手动重试，安全阻断仅固定引导。下文涉及规则提供方、规则优先、增强补丁或“未部署”的陈述均属首版历史，以 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md)、[`worker/README.md`](../worker/README.md) 和当前源码为准。
 
 ## 0. 元信息与阅读方式
 
@@ -138,7 +138,7 @@ engines.node: "^22.19.0 || ^24.0.0 || >=26.0.0"
 | 层 | 目录 | 职责 | 允许依赖 |
 | --- | --- | --- | --- |
 | 领域层 | `src/domain/tarot` | 类型、状态机事实校验、随机算法、结果契约、错误码 | 仅自身 |
-| 内容层 | `src/content/tarot` | 78 张牌定义、三牌阵、原创人工通用/主题牌义、受控线索目录、解读固定引导文案、元数据、资源清单 | 领域层 |
+| 内容层 | `src/content/tarot` | 78 张牌定义、三牌阵、156 组基础牌义、受控线索目录、解读固定引导文案、元数据、资源清单 | 领域层 |
 | 功能层 | `src/features/reading` | 流程编排、路由判定（纯函数）、安全评估、AI 请求/缓存状态、断点窗口 | 领域层、内容层 |
 | 状态层 | `src/stores` | Pinia store：活动牌局、恢复状态、资源可用性；依赖注入装配 | 领域层、功能层、适配器（注入） |
 | 适配层 | `src/adapters` | 平台能力的实现：随机、存储、资源加载 | 领域层（仅端口类型） |
@@ -372,7 +372,7 @@ export interface SyncStoragePort {
   removeStorageSync(key: string): void
 }
 
-export const ACTIVE_SESSION_STORAGE_KEY = 'tarot.active-session.v1' as const
+export const ACTIVE_SESSION_STORAGE_KEY = 'tarot.active-session.v2' as const
 
 export type ActiveSessionRepositoryErrorCode = 'READ_FAILED' | 'WRITE_FAILED' | 'CLEAR_FAILED'
 export class ActiveSessionRepositoryError extends Error { readonly code: ActiveSessionRepositoryErrorCode }
@@ -435,7 +435,7 @@ img.onerror / decode() reject
 - **AI 请求层：** 结果视图通过同源客户端提交规范化请求。只有服务启用且本局 `aiDisclosureVersion === 3` 才在进入结果页时自动发送；`pending`、`ready`、`unavailable` 与 `blocked` 是互斥状态，不能把失败投影成另一份本地答案。
 - **成功：** 只展示通过共享响应校验的完整 AI 正文（`source: 'ai'`），没有基础/增强切换、规则补丁合并或 `hybrid` 视图。AI 不是确定性的本地计算，不能用逐字相同的输出做断言；测试校验契约、缓存键与状态，评测检验质量与稳定性。
 - **失败：** 技术错误只显示固定不可用与手动重试，不自动重发、不降级到规则版；安全阻断只显示固定引导。
-- **恢复：** 成功状态可按 `tarot.ai-reading-cache.v3` 恢复，指纹包含规范化请求事实与提示词版本；在途/失败终态刷新等待手动重试，旧规则快照不生成规则解读。架构边界详见 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 与 [验收说明](./04-ai-release-readiness.md)。
+- **恢复：** 成功状态可按 `tarot.ai-reading-cache.v4` 恢复，指纹包含规范化请求事实与提示词版本；在途/失败终态刷新等待手动重试，旧规则快照不生成规则解读。架构边界详见 [`docs/03-ai-interpretation-plan.md`](03-ai-interpretation-plan.md) 与 [验收说明](./04-ai-release-readiness.md)。
 
 ---
 
@@ -496,11 +496,11 @@ index.html
 revealing：按 revealOrder 逐张翻（每张 620ms），revealedPositionIds 递增
   → 三张翻完 → phase = 'completed' → save()
   → router.replace('/result')
-  → 仅当 AI 启用且本局版本 3：自动 POST /api/v1/interpretations（loading → ready / unavailable / blocked）
+  → 仅当 AI 启用且本局版本 4：自动 POST /api/v1/interpretations（loading → ready / unavailable / blocked）
   → 未授权/旧版本/关闭：零请求，只展示牌面与固定牌义资料
 ```
 
-完成翻牌不调用本地规则引擎。若浏览器在 AI 在途时崩溃/刷新，前端从独立缓存恢复中断/不可用状态，等待用户手动重试，不自动重发也不生成规则结果；迟到响应在离页、清局或状态失效后丢弃。已知安全阻断只恢复固定安全引导。成功仅在本局仍版本 3 且服务启用时按 cache v3 展示；关闭或未授权不能绕过当前有效状态。
+完成翻牌不调用本地规则引擎。若浏览器在 AI 在途时崩溃/刷新，前端从独立缓存恢复中断/不可用状态，等待用户手动重试，不自动重发也不生成规则结果；迟到响应在离页、清局或状态失效后丢弃。已知安全阻断只恢复固定安全引导。成功仅在本局仍版本 4 且服务启用时按 cache v4 展示；关闭或未授权不能绕过当前有效状态。
 
 ### 7.5 快照写入时机总表
 
@@ -1248,8 +1248,8 @@ blob-report/
 
 | # | 风险 | 影响 | 处理 |
 | --- | --- | --- | --- |
-| 1 | **牌义审核与授权未完成** | 牌义为离线原创中文编辑稿（`editorial-draft`），并非已审核定稿；审核与授权未完成，UI 不得暗示已审核 | 免责声明与内容状态声明原样保留；78 张牌面为公有领域 RWS 1910 扫描件；综合、事业、关系、个人成长、选择五个主题均已完整覆盖并开放，其余主题隐藏且拒绝提交；牌义、字体、音效的审核与授权仍属未完成边界 |
-| 2 | 内容 `editorial-draft` | 牌义持续校订；通用与四个分主题的独立人工文本可能仍有编辑质量问题 | 当前内容版本 `tarot-content-v0.3`、引擎 `tarot-engine-v2`；旧牌局清除并提示重新开始；人工审稿与外部授权不因测试全绿而视为完成 |
+| 1 | **牌义审核与授权未完成** | 牌义为离线原创中文编辑稿（`editorial-draft`），并非已审核定稿；审核与授权未完成，UI 不得暗示已审核 | 免责声明与内容状态声明原样保留；78 张牌面为公有领域 RWS 1910 扫描件；灵感只提供示例，不限制问题领域；牌义、字体、音效的审核与授权仍属未完成边界 |
+| 2 | 内容 `editorial-draft` | 牌义持续校订；156 组基础牌义可能仍有编辑质量问题 | 当前内容版本 `tarot-content-v0.4`、引擎 `tarot-engine-v3`；兼容旧版合法牌局并保留抽牌进度；人工审稿与外部授权不因测试全绿而视为完成 |
 | 3 | Node 25 / 23 不受 Vitest 5 支持 | 本地/CI 可能出现莫名失败 | `engines` 写成 `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0` 直接拒装；`.nvmrc` 钉 24；CI 显式指定 Node 版本 |
 | 4 | Pinia 4 的 `@vue/devtools-api` 强制 peer | 漏装则 `npm install` 失败 | 已显式列入 devDependencies |
 | 5 | TypeScript 生态漂移（Volar 锁 `<7`） | 误升 TS 7 会直接崩 | 版本钉死 + §2.5 升级前置检查 |

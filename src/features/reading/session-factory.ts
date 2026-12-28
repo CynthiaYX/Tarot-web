@@ -40,7 +40,6 @@ export function createSessionFromQuestion(
   const now = dependencies.now ?? (() => new Date().toISOString())
   const createId = dependencies.createSessionId ?? (() => createSessionId())
   const normalizedQuestion: QuestionContext = {
-    category: question.category,
     text: normalizeQuestionText(question.text),
   }
 

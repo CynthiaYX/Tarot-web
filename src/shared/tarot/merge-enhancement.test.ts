@@ -59,7 +59,7 @@ describe('assembleAiReading：完整 AI 解读装配', () => {
     const reading = result.value
 
     expect(reading.source).toBe('ai')
-    expect(reading.title).toBe(TAROT_READING_COPY.topics.career.title)
+    expect(reading.title).toBe(TAROT_READING_COPY.title)
     expect(reading.summary).toBe(PATCH.summary)
     expect(reading.synthesis).toBe(PATCH.synthesis)
     expect(reading.actions).toEqual([PATCH.action])
@@ -115,7 +115,7 @@ describe('assembleAiReading：完整 AI 解读装配', () => {
   ])('同牌双问的自然综合无需点名牌位，装配不改写：%s', (text, synthesis) => {
     const request = {
       ...REQUEST,
-      question: { category: 'relationship', text },
+      question: { text },
       cards: [
         { positionId: 'situation', cardId: 'minor-cups-two', orientation: 'reversed' },
         { positionId: 'obstacle', cardId: 'major-04-the-emperor', orientation: 'reversed' },

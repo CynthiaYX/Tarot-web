@@ -46,7 +46,6 @@ export interface BlindCard {
 
 export interface BlindSourceItem {
   readonly sampleId: string
-  readonly theme: string
   readonly groupId: string
   readonly intentVariant: 'a' | 'b'
   readonly question: string
@@ -85,7 +84,6 @@ export interface DisplayResponse {
 
 export interface ScoringItem {
   readonly itemCode: string
-  readonly theme: string
   readonly question: string
   readonly cards: readonly BlindCard[]
   readonly responses: readonly DisplayResponse[]
@@ -93,7 +91,6 @@ export interface ScoringItem {
 
 export interface DisplayPairItem {
   readonly pairCode: string
-  readonly theme: string
   readonly questions: readonly { readonly label: QuestionLabel; readonly text: string }[]
   readonly answers: readonly { readonly answerId: string; readonly text: string }[]
 }
@@ -375,7 +372,6 @@ export function generateBlindReview(
     for (const rater of ['rater-1', 'rater-2'] as const) {
       scoringItemsByRater[rater].push({
         itemCode,
-        theme: item.theme,
         question: item.question,
         cards,
         responses: [{ responseId, text: responseText.get(responseId) as string }],
@@ -415,7 +411,6 @@ export function generateBlindReview(
     for (const rater of ['rater-1', 'rater-2'] as const) {
       displayPairItemsByRater[rater].push({
         pairCode,
-        theme: itemA.theme,
         questions: [
           { label: 'q-a', text: itemA.question },
           { label: 'q-b', text: itemB.question },

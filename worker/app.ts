@@ -47,7 +47,7 @@ import {
   type ModelTokenUsage,
   type UpstreamFailureReason,
 } from './logger'
-import { READING_ZH_V3_SYSTEM_PROMPT } from './prompts'
+import { READING_ZH_V4_SYSTEM_PROMPT } from './prompts'
 import { createModelProvider, type FetchLike } from './providers'
 
 export const INTERPRETATIONS_PATH = '/api/v1/interpretations'
@@ -270,7 +270,7 @@ export function createWorker(deps: WorkerDeps = {}) {
     let result: Awaited<ReturnType<typeof provider.invoke>>
     try {
       result = await provider.invoke({
-        systemPrompt: READING_ZH_V3_SYSTEM_PROMPT,
+        systemPrompt: READING_ZH_V4_SYSTEM_PROMPT,
         userData,
         signal: controller.signal,
       })

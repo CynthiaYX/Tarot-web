@@ -53,9 +53,18 @@ function assetFor(cardId: string): CardAssetState {
     <slot name="enhancement" />
     <header class="facts-heading">
       <h1 class="facts-title">{{ COPY.result.factsTitle }}</h1>
-      <p class="facts-note">{{ COPY.result.fixedMeaningLabel }} · {{ COPY.result.cardsTitle }}</p>
+      <p class="facts-note">{{ COPY.result.fixedMeaningLabel }}</p>
     </header>
-    <ul class="facts-list">
+    <p
+      v-if="!facts.length"
+      role="alert"
+    >
+      {{ COPY.result.missingMeaning }}
+    </p>
+    <ul
+      v-else
+      class="facts-list"
+    >
       <li
         v-for="fact in facts"
         :key="fact.positionId"
@@ -83,12 +92,11 @@ function assetFor(cardId: string): CardAssetState {
             {{ keyword }}
           </li>
         </ul>
-        <p class="fact-meaning">{{ fact.core }}</p>
+        <p class="fact-meaning"><strong>{{ COPY.result.meaningCoreLabel }}：</strong>{{ fact.core }}</p>
         <details class="fact-details">
           <summary>{{ COPY.result.moreMeaningLabel }}</summary>
+          <p><strong>{{ COPY.result.meaningExpressionsLabel }}：</strong>{{ fact.expressions.join('；') }}</p>
           <p><strong>{{ COPY.result.meaningImbalanceLabel }}：</strong>{{ fact.imbalance }}</p>
-          <p><strong>{{ COPY.result.meaningPracticeLabel }}：</strong>{{ fact.practice }}</p>
-          <p><strong>{{ COPY.result.meaningReflectionLabel }}：</strong>{{ fact.reflectionQuestion }}</p>
         </details>
       </li>
     </ul>

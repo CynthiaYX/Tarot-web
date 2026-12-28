@@ -27,6 +27,7 @@ import {
 } from './reading'
 import { bootstrapReadingStore } from '@/features/reading/app-bootstrap'
 import { createCompletedSession } from '@/test/component/fixtures'
+import { COPY } from '@/content/copy'
 import type { AiReadingCacheRepository } from '@/features/reading/ai-reading-cache'
 
 const CARD_IDS = TAROT_CARD_DEFINITIONS.map((card) => card.id)
@@ -75,7 +76,7 @@ function createSession(sessionId = 'session-store-1'): ReadingSession {
     schemaVersion: TAROT_SCHEMA_VERSION,
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
-    question: { category: 'general', text: '我现在可以关注什么？' },
+    question: { text: '我现在可以关注什么？' },
     spread: THREE_CARD_SPREAD,
     cardIds: CARD_IDS,
     now: () => '2026-08-27T16:00:00.000Z',
@@ -455,16 +456,16 @@ describe('reading store persistence and recovery', () => {
     expect(repository.load()).toEqual(valid)
   })
 
-  it('reads the active slot exactly once per cold start', () => {
+  it('checks each key once per cold start when no new snapshot exists', () => {
     const fixture = createTestStore()
 
     fixture.store.restoreActiveSession()
 
-    expect(fixture.storage.readCount).toBe(1)
+    expect(fixture.storage.readCount).toBe(2)
     expect(fixture.store.recoveryStatus).toBe('empty')
 
     fixture.store.restoreActiveSession()
-    expect(fixture.storage.readCount).toBe(2)
+    expect(fixture.storage.readCount).toBe(4)
   })
 
   it('reads the active slot once through the real bootstrap wiring', () => {
@@ -479,7 +480,7 @@ describe('reading store persistence and recovery', () => {
     const store = useReadingStore()
     bootstrapReadingStore(store)
 
-    expect(getItem).toHaveBeenCalledTimes(1)
+    expect(getItem).toHaveBeenCalledTimes(2)
     expect(store.recoveryStatus).toBe('empty')
     expect(store.currentSession).toBeNull()
   })
@@ -515,7 +516,7 @@ describe('reading store persistence and recovery', () => {
     )
   })
 
-  it('maps an outdated snapshot version to version-outdated copy and clears it', () => {
+  it('maps unknown versions to version-outdated and does not overwrite them', () => {
     const fixture = createTestStore()
     fixture.storage.values.set(
       ACTIVE_SESSION_STORAGE_KEY,
@@ -530,10 +531,9 @@ describe('reading store persistence and recovery', () => {
     expect(fixture.store.restoreActiveSession()).toBeNull()
     expect(fixture.store.currentSession).toBeNull()
     expect(fixture.store.recoveryStatus).toBe('version-outdated')
-    expect(fixture.store.recoveryMessage).toBe(
-      '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
-    )
-    expect(fixture.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    expect(fixture.store.recoveryMessage).toBe(COPY.errors.versionOutdated)
+    expect(() => fixture.store.commitSession(createSession())).toThrow('不能覆盖')
+    expect(fixture.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(true)
 
     const oldContent = createTestStore()
     oldContent.storage.values.set(
@@ -542,7 +542,7 @@ describe('reading store persistence and recovery', () => {
     )
     expect(oldContent.store.restoreActiveSession()).toBeNull()
     expect(oldContent.store.recoveryStatus).toBe('version-outdated')
-    expect(oldContent.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    expect(oldContent.storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(true)
   })
 
   it('maps a legacy interpreting snapshot to restored completed facts, never interpretation-pending copy', () => {

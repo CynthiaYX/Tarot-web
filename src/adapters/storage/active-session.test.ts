@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   applyReadingEvent,
   createReadingSession,
+  LEGACY_SESSION_VERSIONS,
   TAROT_ENGINE_VERSION,
   type ReadingDomainContext,
   type ReadingEvent,
@@ -16,12 +17,15 @@ import {
 } from '@/content/tarot'
 import {
   ACTIVE_SESSION_STORAGE_KEY,
+  LEGACY_SESSION_STORAGE_KEY,
   ActiveSessionRepositoryError,
   InvalidActiveSessionSnapshotError,
   LocalActiveSessionRepository,
   createDefaultActiveSessionRepository,
 } from './active-session'
 import type { SyncStoragePort } from './active-session'
+import { AI_READING_CACHE_KEY, LEGACY_AI_CACHE_KEY, LocalAiReadingCacheRepository } from '@/features/reading/ai-reading-cache'
+import { createCompletedSession, createShufflingSession, createSpreadingSession } from '@/test/component/fixtures'
 
 const CARD_IDS = TAROT_CARD_DEFINITIONS.map((card) => card.id)
 
@@ -122,7 +126,7 @@ function createSession(): ReadingSession {
     schemaVersion: TAROT_SCHEMA_VERSION,
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
-    question: { category: 'general', text: '我现在可以关注什么？' },
+    question: { text: '我现在可以关注什么？' },
     spread: THREE_CARD_SPREAD,
     cardIds: CARD_IDS,
     now: () => '2026-08-27T16:00:00.000Z',
@@ -226,6 +230,96 @@ function createRepositoryFixture(storage = new MemoryStorage()): {
   }
 }
 
+function legacySnapshot(session = createCompletedSession()) {
+  return {
+    ...session,
+    ...LEGACY_SESSION_VERSIONS,
+    aiDisclosureVersion: 3,
+    question: { text: session.question.text, category: 'general' },
+  }
+}
+
+describe('旧局升级为无主题牌局', () => {
+  it('全阶段保留进度与方向，旧主题不落盘，重复恢复不重复迁移', () => {
+    for (const base of [...stablePhaseSessions(), createShufflingSession(), createSpreadingSession()]) {
+      const { repository, storage } = createRepositoryFixture()
+      const legacy = legacySnapshot(base)
+      storage.values.set(LEGACY_SESSION_STORAGE_KEY, JSON.stringify(legacy))
+      const expected = { ...base, aiDisclosureVersion: 3 }
+      expect(repository.load()).toEqual(expected)
+      expect(storage.values.has(LEGACY_SESSION_STORAGE_KEY)).toBe(false)
+      expect(storage.values.get(ACTIVE_SESSION_STORAGE_KEY)).not.toContain('category')
+      storage.writeError = true
+      expect(repository.load()).toEqual(expected)
+    }
+  })
+
+  it('迁移同局旧指纹的安全阻断，再清理旧键，保存新版缓存后可复读', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const legacy = legacySnapshot()
+    storage.values.set(LEGACY_SESSION_STORAGE_KEY, JSON.stringify(legacy))
+    storage.values.set(LEGACY_AI_CACHE_KEY, JSON.stringify({
+      version: 3, status: 'blocked', category: 'crisis', sessionId: legacy.sessionId,
+      basisKey: 'facts-v3-0ebe69d3e415e1',
+    }))
+    const session = repository.load()!
+    expect(new LocalAiReadingCacheRepository(storage).load(session)).toEqual({ status: 'blocked', category: 'crisis' })
+    expect(storage.values.has(LEGACY_AI_CACHE_KEY)).toBe(false)
+    expect(storage.values.get(AI_READING_CACHE_KEY)).not.toContain(session.question.text)
+  })
+
+  it.each([null, '{bad-json', ...['pending', 'failed', 'ready'].map(status => JSON.stringify({
+    version: 3, sessionId: 'component-session', status, result: { summary: '旧正文' },
+  }))])('缺失、损坏和普通旧缓存只写防重记录：%s', raw => {
+    const { repository, storage } = createRepositoryFixture()
+    storage.values.set(LEGACY_SESSION_STORAGE_KEY, JSON.stringify(legacySnapshot()))
+    if (raw) storage.values.set(LEGACY_AI_CACHE_KEY, raw)
+    const session = repository.load()!
+    expect(new LocalAiReadingCacheRepository(storage).load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
+    expect(storage.values.get(AI_READING_CACHE_KEY)).not.toContain('旧正文')
+    expect(session.aiDisclosureVersion).toBe(3)
+  })
+
+  it('写新快照失败时原始旧局仍在，可重试迁移，清局不会复活旧局', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const original = JSON.stringify(legacySnapshot())
+    storage.values.set(LEGACY_SESSION_STORAGE_KEY, original)
+    const write = vi.spyOn(storage, 'setStorageSync').mockImplementation((key, value) => {
+      if (key === ACTIVE_SESSION_STORAGE_KEY) throw new Error('quota')
+      storage.values.set(key, value)
+    })
+    expect(() => repository.load()).toThrow('迁移活动牌局失败')
+    expect(storage.values.get(LEGACY_SESSION_STORAGE_KEY)).toBe(original)
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    write.mockRestore()
+    expect(repository.load()?.aiDisclosureVersion).toBe(3)
+    storage.values.set(LEGACY_SESSION_STORAGE_KEY, original)
+    repository.clear()
+    expect(repository.load()).toBeNull()
+  })
+
+  it('忽略不了写失败的防重标记，旧记录不能被新版覆盖', () => {
+    const { repository, storage } = createRepositoryFixture()
+    const original = JSON.stringify(legacySnapshot())
+    storage.values.set(LEGACY_SESSION_STORAGE_KEY, original)
+    vi.spyOn(storage, 'setStorageSync').mockImplementation(() => {})
+    expect(() => repository.load()).toThrow('迁移活动牌局失败')
+    expect(storage.values.get(LEGACY_SESSION_STORAGE_KEY)).toBe(original)
+    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+  })
+
+  it('识别未知版本并保护未来版本新增字段，无效问题或伪造授权不可迁移', () => {
+    for (const invalid of [{ schemaVersion: 'future', extra: 'v5' }, { question: { text: '提问' } },
+      { question: { text: '提问', category: 'unknown' } }, { aiDisclosureVersion: 4 }, { drawnCards: [] }]) {
+      const { repository, storage } = createRepositoryFixture()
+      storage.values.set(LEGACY_SESSION_STORAGE_KEY, JSON.stringify({ ...legacySnapshot(), ...invalid }))
+      expect(() => repository.load()).toThrow(InvalidActiveSessionSnapshotError)
+      expect(storage.values.has(LEGACY_SESSION_STORAGE_KEY)).toBe('schemaVersion' in invalid)
+      expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    }
+  })
+})
+
 describe('LocalActiveSessionRepository', () => {
   it('round-trips every stable phase through one versioned storage key', () => {
     const { repository, storage } = createRepositoryFixture()
@@ -319,8 +413,8 @@ describe('LocalActiveSessionRepository', () => {
     }
   })
 
-  it('历史授权版本 1/2 原样保存读取，不自动升级为当前 v3', () => {
-    for (const aiDisclosureVersion of [1, 2] as const) {
+  it('历史授权版本 1/2/3 原样保存读取，不自动升级为当前 v4', () => {
+    for (const aiDisclosureVersion of [1, 2, 3] as const) {
       const { repository, storage } = createRepositoryFixture()
       const session = { ...completedSession(), aiDisclosureVersion }
       repository.save(session)
@@ -411,7 +505,7 @@ describe('LocalActiveSessionRepository', () => {
     },
   )
 
-  it('discards malformed and incompatible snapshots with typed errors', () => {
+  it('discards malformed snapshots but preserves incompatible versions', () => {
     const { repository, storage } = createRepositoryFixture()
     storage.values.set(ACTIVE_SESSION_STORAGE_KEY, '{broken json')
 
@@ -432,8 +526,7 @@ describe('LocalActiveSessionRepository', () => {
     }
     expect(thrown).toBeInstanceOf(InvalidActiveSessionSnapshotError)
     expect((thrown as InvalidActiveSessionSnapshotError).reason).toBe('invalid-version')
-    // 版本不兼容只做清除，不做迁移：旧快照不再可读。
-    expect(storage.values.has(ACTIVE_SESSION_STORAGE_KEY)).toBe(false)
+    expect(storage.values.get(ACTIVE_SESSION_STORAGE_KEY)).toBe(JSON.stringify(incompatible))
   })
 
   it('discards a structurally invalid snapshot by its reported reason', () => {

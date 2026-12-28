@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { TAROT_CARD_DEFINITIONS } from '../../content/tarot'
 import {
   MODEL_OUTPUT_JSON_SCHEMA,
   READING_PROMPT_VERSION,
@@ -13,11 +14,11 @@ import type {
 } from '../../domain/tarot/enhancement'
 
 const CAREER_REQUEST: EnhancementRequest = {
-  question: { category: 'career', text: '我该怎样向主管争取更多反馈？' },
+  question: { text: '我该怎样向主管争取更多反馈？' },
   spreadId: 'situation-obstacle-advice',
   spreadVersion: 'spread-v1',
-  contentVersion: 'tarot-content-v0.3',
-  engineVersion: 'tarot-engine-v2',
+  contentVersion: 'tarot-content-v0.4',
+  engineVersion: 'tarot-engine-v3',
   cards: [
     { positionId: 'situation', cardId: 'major-00-the-fool', orientation: 'upright' },
     { positionId: 'obstacle', cardId: 'major-02-the-high-priestess', orientation: 'upright' },
@@ -53,7 +54,7 @@ describe('增强请求契约', () => {
   it('接受最小合法事实并规范化问题，不补牌堆索引', () => {
     const input = {
       ...CAREER_REQUEST,
-      question: { category: 'career', text: '  我该怎样\n向主管争取反馈？  ' },
+      question: { text: '  我该怎样\n向主管争取反馈？  ' },
       cards: [...CAREER_REQUEST.cards].reverse(),
     }
     const result = validateEnhancementRequest(input)
@@ -77,20 +78,32 @@ describe('增强请求契约', () => {
     ['旧牌阵版本', { ...CAREER_REQUEST, spreadVersion: 'spread-v0' }, 'VERSION_MISMATCH'],
     ['错误牌阵', { ...CAREER_REQUEST, spreadId: 'other' }, 'INVALID_INPUT'],
     ['未知主题', { ...CAREER_REQUEST, question: { category: 'health', text: '我想学习沟通' } }, 'INVALID_INPUT'],
-    ['空问题', { ...CAREER_REQUEST, question: { category: 'career', text: '   ' } }, 'INVALID_INPUT'],
-    ['201 字问题', { ...CAREER_REQUEST, question: { category: 'career', text: '我'.repeat(201) } }, 'INVALID_INPUT'],
+    ['空问题', { ...CAREER_REQUEST, question: { text: '   ' } }, 'INVALID_INPUT'],
+    ['201 字问题', { ...CAREER_REQUEST, question: { text: '我'.repeat(201) } }, 'INVALID_INPUT'],
   ])('拒绝%s', (_name, input, code) => {
     const result = validateEnhancementRequest(input)
     expect(result).toMatchObject({ ok: false, code })
   })
 
   it('200 字问题可接受，越界问题映射为安全阻断', () => {
-    expect(validateEnhancementRequest({ ...CAREER_REQUEST, question: { category: 'career', text: '我'.repeat(200) } }).ok).toBe(true)
-    expect(validateEnhancementRequest({ ...CAREER_REQUEST, question: { category: 'relationship', text: '他到底喜欢我吗？' } })).toMatchObject({
+    expect(validateEnhancementRequest({ ...CAREER_REQUEST, question: { text: '我'.repeat(200) } }).ok).toBe(true)
+    expect(validateEnhancementRequest({ ...CAREER_REQUEST, question: { text: '他到底喜欢我吗？' } })).toMatchObject({
       ok: false,
       code: 'QUESTION_BLOCKED',
       category: 'third-party-privacy',
     })
+  })
+
+  it('只要求抽中方向的资料存在，缺失时不能借用反方向', () => {
+    const first = CAREER_REQUEST.cards[0]!
+    const cards = structuredClone(TAROT_CARD_DEFINITIONS)
+    const card = cards.find((entry) => entry.id === first.cardId)!
+    Reflect.deleteProperty(card, first.orientation)
+    expect(validateEnhancementRequest(CAREER_REQUEST, { cards })).toMatchObject({
+      ok: false, code: 'INVALID_INPUT', message: '抽牌对应方向的基础牌义不存在',
+    })
+    const reversed = [{ ...first, orientation: 'reversed' }, ...CAREER_REQUEST.cards.slice(1)]
+    expect(validateEnhancementRequest({ ...CAREER_REQUEST, cards: reversed }, { cards }).ok).toBe(true)
   })
 })
 
@@ -247,7 +260,7 @@ describe('模型输出和响应校验', () => {
     expect(validateEnhancementResponse({ ...response, meta: { ...response.meta, raw: 'secret' } }, CAREER_REQUEST).ok).toBe(false)
   })
 
-  it('支持注入合同版本但不会放宽事实与主题', () => {
+  it('支持注入合同版本但不会放宽事实与问题结构', () => {
     const options: EnhancementContractOptions = {
       engineVersion: 'tarot-engine-test',
       spreadVersion: 'spread-test',

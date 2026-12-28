@@ -1,4 +1,5 @@
 import {
+  LEGACY_SESSION_VERSIONS,
   validateReadingResult,
   type QuestionBlockCategory,
   type ReadingResult,
@@ -8,13 +9,14 @@ import { TAROT_SCHEMA_VERSION, THREE_CARD_SPREAD } from '@/content/tarot'
 import {
   createLocalStoragePort,
   type SyncStoragePort,
-} from '@/adapters/storage/active-session'
+} from '@/adapters/storage/storage-port'
 import { buildEnhancementRequest } from './enhancement-request'
 import type { EnhancementRequest } from '@/domain/tarot/enhancement'
 import { READING_PROMPT_VERSION } from '@/shared/tarot/enhancement-contract'
 
-export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v3' as const
-export const AI_READING_CACHE_VERSION = 3 as const
+export const LEGACY_AI_CACHE_KEY = 'tarot.ai-reading-cache.v3' as const
+export const AI_READING_CACHE_KEY = 'tarot.ai-reading-cache.v4' as const
+export const AI_READING_CACHE_VERSION = 4 as const
 
 // 不持久化任意上游错误字符串、错误详情或请求正文。
 const FAILURE_CODES = [
@@ -94,8 +96,29 @@ function fingerprint(text: string): string {
     .padStart(14, '0')
 }
 
-function basisFor(request: EnhancementRequest, promptVersion: string = READING_PROMPT_VERSION): string {
-  return `facts-v3-${fingerprint(stableSerialize({ request, promptVersion }))}`
+function basisFor(request: EnhancementRequest): string {
+  return `facts-v4-${fingerprint(stableSerialize({ request, promptVersion: READING_PROMPT_VERSION }))}`
+}
+
+/** 按旧请求核对同局阻断，不接受其他状态、附加字段或任意旧正文。 */
+function legacyBlock(
+  raw: unknown, sessionId: string, current: EnhancementRequest, category: string,
+): QuestionBlockCategory | null {
+  if (typeof raw !== 'string') return null
+  let entry: unknown
+  try { entry = JSON.parse(raw) } catch { return null }
+  if (!isRecord(entry) || !hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status', 'category']) ||
+      entry.version !== 3 || entry.sessionId !== sessionId || entry.status !== 'blocked' ||
+      !BLOCK_CATEGORIES.includes(entry.category as QuestionBlockCategory)) return null
+  const request = {
+    ...current,
+    question: { ...current.question, category },
+    contentVersion: LEGACY_SESSION_VERSIONS.contentVersion,
+    engineVersion: LEGACY_SESSION_VERSIONS.engineVersion,
+  }
+  const matches = ['reading-zh-v2', 'reading-zh-v3'].some((promptVersion) =>
+    entry.basisKey === `facts-v3-${fingerprint(stableSerialize({ request, promptVersion }))}`)
+  return matches ? entry.category as QuestionBlockCategory : null
 }
 
 function validateValue(
@@ -106,11 +129,7 @@ function validateValue(
   if (!built.ok) return null
   if (entry.version !== AI_READING_CACHE_VERSION) return null
   if (entry.sessionId !== session.sessionId) return null
-  // 升级提示词后只继承同局、同事实的安全阻断，绝不沿用旧解读或自动重发。
-  if (entry.basisKey !== basisFor(built.request) &&
-      !(entry.status === 'blocked' && entry.basisKey === basisFor(built.request, 'reading-zh-v2'))) {
-    return null
-  }
+  if (entry.basisKey !== basisFor(built.request)) return null
 
   if (entry.status === 'pending' && hasExactKeys(entry, ['version', 'sessionId', 'basisKey', 'status'])) {
     return { status: 'pending' }
@@ -158,6 +177,28 @@ function validateValue(
 export class LocalAiReadingCacheRepository implements AiReadingCacheRepository {
   constructor(private readonly storage: SyncStoragePort) {}
 
+  /** 在迁移快照落盘之前完成。旧局绝不作为首次请求，旧缓存正文永不复用。 */
+  migrateLegacy(session: ReadingSession, category: string): void {
+    if (session.phase !== 'completed') return
+    const built = buildEnhancementRequest(session)
+    // 本地策略已拦截的问题在结果页直接显示安全引导、不会请求模型。
+    if (!built.ok) {
+      if (built.code === 'QUESTION_BLOCKED') return
+      throw new Error('旧牌局无法校验请求事实')
+    }
+    const previous = this.storage.getStorageSync(LEGACY_AI_CACHE_KEY)
+    const block = legacyBlock(previous, session.sessionId, built.request, category)
+    const marker: AiReadingCacheValue = block
+      ? { status: 'blocked', category: block }
+      : { status: 'failed', code: 'INTERRUPTED' }
+    this.save(session, marker)
+    const restored = this.load(session)
+    if (restored?.status !== marker.status ||
+        (marker.status === 'blocked' && (restored.status !== 'blocked' || restored.category !== marker.category))) {
+      throw new Error('迁移安全记录失败')
+    }
+  }
+
   load(session: ReadingSession): AiReadingCacheValue | null {
     // 读失败或同局记录损坏不能当成首次打开，否则刷新可能再次计费。
     const raw = this.storage.getStorageSync<string | null>(AI_READING_CACHE_KEY)
@@ -186,10 +227,15 @@ export class LocalAiReadingCacheRepository implements AiReadingCacheRepository {
       basisKey,
       ...value,
     }
-    this.storage.setStorageSync(AI_READING_CACHE_KEY, JSON.stringify(entry))
+    const serialized = JSON.stringify(entry)
+    this.storage.setStorageSync(AI_READING_CACHE_KEY, serialized)
+    if (this.storage.getStorageSync(AI_READING_CACHE_KEY) !== serialized) {
+      throw new Error('AI 状态未能保存')
+    }
   }
 
   clear(): void {
+    this.storage.removeStorageSync(LEGACY_AI_CACHE_KEY)
     this.storage.removeStorageSync(AI_READING_CACHE_KEY)
   }
 }

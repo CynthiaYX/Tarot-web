@@ -6,6 +6,7 @@ import { assembleAiReading } from '@/shared/tarot/merge-enhancement'
 import {
   AI_READING_CACHE_KEY,
   AI_READING_CACHE_VERSION,
+  LEGACY_AI_CACHE_KEY,
   LocalAiReadingCacheRepository,
 } from './ai-reading-cache'
 import { buildEnhancementRequest } from './enhancement-request'
@@ -42,9 +43,9 @@ function readyCacheValue() {
 }
 
 describe('AI reading browser cache', () => {
-  it('uses the v3 cache key/version and round-trips a validated AI-only result', () => {
-    expect(AI_READING_CACHE_KEY).toBe('tarot.ai-reading-cache.v3')
-    expect(AI_READING_CACHE_VERSION).toBe(3)
+  it('uses the v4 cache key/version and round-trips a validated AI-only result', () => {
+    expect(AI_READING_CACHE_KEY).toBe('tarot.ai-reading-cache.v4')
+    expect(AI_READING_CACHE_VERSION).toBe(4)
 
     const storage = new MemoryStorage()
     const repository = new LocalAiReadingCacheRepository(storage)
@@ -55,7 +56,7 @@ describe('AI reading browser cache', () => {
     repository.save(session, value)
 
     expect(JSON.parse(storage.values.get(AI_READING_CACHE_KEY) as string)).toMatchObject({
-      version: 3,
+      version: 4,
       sessionId: session.sessionId,
       status: 'ready',
       result: { source: 'ai' },
@@ -100,14 +101,21 @@ describe('AI reading browser cache', () => {
     // 由 reading-zh-v2 的旧仓库对 createCompletedSession() 实际写出的指纹。
     const legacy = { version: 3, sessionId: 'component-session', basisKey: 'facts-v3-0ebe69d3e415e1' }
     const block = { status: 'blocked', category: 'crisis' }
-    storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...legacy, ...block }))
+    storage.values.set(LEGACY_AI_CACHE_KEY, JSON.stringify({ ...legacy, ...block }))
+    repository.migrateLegacy(session, 'general')
     expect(repository.load(session)).toEqual(block)
     expect(repository.load({ ...session, sessionId: 'other' })).toBeNull()
     const interrupted = { status: 'failed', code: 'INTERRUPTED' }
     expect(repository.load({ ...session, question: { ...session.question, text: '我该怎样开口？' } })).toEqual(interrupted)
+    repository.migrateLegacy(session, 'career')
+    expect(repository.load(session)).toEqual(interrupted)
+    const other = { ...session, sessionId: 'other' }
+    repository.migrateLegacy(other, 'general')
+    expect(repository.load(other)).toEqual(interrupted)
     for (const previous of [value, { status: 'pending' }, { status: 'failed', code: 'TIMEOUT' },
       { ...block, category: 'unknown' }, { ...block, result: value.result }]) {
-      storage.values.set(AI_READING_CACHE_KEY, JSON.stringify({ ...legacy, ...previous }))
+      storage.values.set(LEGACY_AI_CACHE_KEY, JSON.stringify({ ...legacy, ...previous }))
+      repository.migrateLegacy(session, 'general')
       expect(repository.load(session)).toEqual(interrupted)
     }
   })
@@ -116,7 +124,7 @@ describe('AI reading browser cache', () => {
     const repository = new LocalAiReadingCacheRepository(new MemoryStorage())
     const { session, value } = readyCacheValue()
     const result = { ...value.result, synthesis: '想一次排好所有事，很容易忘了给自己留出喘口气的时间。不妨先留一个空着的晚上。' }
-    expect(result.versionMetadata.promptVersion).toBe('reading-zh-v3')
+    expect(result.versionMetadata.promptVersion).toBe('reading-zh-v4')
     repository.save(session, { status: 'ready', result })
     expect(repository.load(session)).toEqual({ status: 'ready', result })
     repository.save(session, {
@@ -236,8 +244,11 @@ describe('AI reading browser cache', () => {
     expect(repository.load(session)).toEqual({ status: 'failed', code: 'INTERRUPTED' })
     storage.readError = true
     expect(() => repository.load(session)).toThrow('storage unavailable')
+    expect(() => repository.save(session, { status: 'pending' })).toThrow('storage unavailable')
+    storage.readError = false
 
     repository.save(session, { status: 'blocked', category: 'crisis' })
+    expect(repository.load(session)).toEqual({ status: 'blocked', category: 'crisis' })
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(true)
     repository.clear()
     expect(storage.values.has(AI_READING_CACHE_KEY)).toBe(false)

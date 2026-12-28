@@ -1,6 +1,7 @@
+import { VIEWPORTS, expectAiLayout } from '../result-layout'
 import { expect, test, type Page } from '@playwright/test'
-import { ACTIVE_SESSION_STORAGE_KEY } from '../../src/adapters/storage/active-session'
-import { AI_READING_CACHE_KEY } from '../../src/features/reading/ai-reading-cache'
+import { ACTIVE_SESSION_STORAGE_KEY, LEGACY_SESSION_STORAGE_KEY } from '../../src/adapters/storage/active-session'
+import { AI_READING_CACHE_KEY, LEGACY_AI_CACHE_KEY } from '../../src/features/reading/ai-reading-cache'
 import { COPY } from '../../src/content/copy'
 import {
   TAROT_DISCLAIMER,
@@ -33,7 +34,7 @@ const QUESTION = '我该如何面对最近的工作压力？'
 const SECOND_QUESTION = '我可以怎样安排最近的工作节奏？'
 const LEGACY_CACHE_KEY = 'tarot.ai-reading-cache.v2'
 const LEGACY_SUMMARY = '旧版解读正文不应出现在页面或新缓存中'
-const BASIS_PATTERN = /^facts-v3-[0-9a-f]{14}$/
+const BASIS_PATTERN = /^facts-v4-[0-9a-f]{14}$/
 
 const patch = JSON.parse(FAKE_OK_CONTENT) as {
   summary: string
@@ -101,8 +102,8 @@ function authorizedSession(sessionId: string, question: string = QUESTION): Read
   return {
     ...createCompletedSession(),
     sessionId,
-    question: { category: 'general', text: question },
-    aiDisclosureVersion: 3,
+    question: { text: question },
+    aiDisclosureVersion: 4,
   }
 }
 
@@ -215,6 +216,7 @@ async function openResult(
   origin: string,
   session: ReadingSession,
   storage: Readonly<Record<string, string>> = {},
+  legacy = false,
 ): Promise<void> {
   // 只写入一次，刷新必须恢复实际保存的状态，不能由 init script 覆盖。
   if (page.url() !== `${origin}/`) await page.goto(`${origin}/`)
@@ -224,8 +226,11 @@ async function openResult(
       for (const [key, value] of Object.entries(entries)) window.localStorage.setItem(key, value)
     },
     {
-      sessionKey: ACTIVE_SESSION_STORAGE_KEY,
-      sessionValue: JSON.stringify(session),
+      sessionKey: legacy ? LEGACY_SESSION_STORAGE_KEY : ACTIVE_SESSION_STORAGE_KEY,
+      sessionValue: JSON.stringify(legacy ? {
+        ...session, schemaVersion: 'tarot-schema-v1', contentVersion: 'tarot-content-v0.3',
+        engineVersion: 'tarot-engine-v2', question: { ...session.question, category: 'general' },
+      } : session),
       entries: storage,
     },
   )
@@ -284,7 +289,7 @@ async function completeNewReading(
   await waitForReadingPhase(page, '准备开始')
 
   const created = await readStoredSession(page)
-  expect(created?.aiDisclosureVersion).toBe(consent ? 3 : undefined)
+  expect(created?.aiDisclosureVersion).toBe(consent ? 4 : undefined)
   expect(created?.result).toBeNull()
 
   await page.getByTestId('start-shuffle').click()
@@ -319,12 +324,12 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       const disclosure = page.getByTestId('ai-disclosure-notice')
       for (const [width, height] of [[1848, 1112], [1024, 768], [1280, 720]] as const) {
         await page.setViewportSize({ width, height })
-        const category = await visibleBox(page, '.question-form__category')
+        const inputSection = await visibleBox(page, '.question-form__input')
         const examples = await visibleBox(page, '.question-form__examples')
         const button = await visibleBox(page, '[data-testid="question-submit"]')
         const card = await visibleBox(page, '[data-testid="ai-disclosure-notice"]')
-        expect(Math.abs(category.width - examples.width)).toBeLessThanOrEqual(2)
-        expect(Math.abs(category.y - examples.y)).toBeLessThanOrEqual(2)
+        expect(Math.abs(inputSection.width - examples.width)).toBeLessThanOrEqual(2)
+        expect(Math.abs(inputSection.y - examples.y)).toBeLessThanOrEqual(2)
         expect(Math.abs(button.y + button.height - card.y - card.height)).toBeLessThanOrEqual(2)
         expect(button.y + button.height).toBeLessThanOrEqual(height)
       }
@@ -384,13 +389,9 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await openResult(page, server.origin, authorizedSession('e2e-result-layout'))
       await expectAiReadingReady(page)
 
-      const viewports = [
-        { width: 1440, height: 900, desktop: true },
-        { width: 1024, height: 768, desktop: true },
-        { width: 390, height: 844, desktop: false },
-      ] as const
-      for (const { width, height, desktop } of viewports) {
+      for (const { width, height, desktop } of VIEWPORTS) {
         await page.setViewportSize({ width, height })
+        await expectAiLayout(page, desktop)
         const question = await visibleBox(page, '.result-question')
         const heading = await visibleBox(page, '.result-heading')
         const title = await visibleBox(page, '.result-title')
@@ -482,7 +483,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   })
 
-  test('勾选授权为 v3：自动请求一次，加载时本地牌义可读，成功后展示 AI 正文与本地固定元数据，刷新复用缓存', async ({
+  test('勾选授权为 v4：自动请求一次，加载时本地牌义可读，成功后展示 AI 正文与本地固定元数据，刷新复用缓存', async ({
     page,
   }) => {
     const pageErrors: string[] = []
@@ -499,7 +500,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       const initial = await readStoredSession(page)
       expect(initial?.phase).toBe('completed')
       expect(initial?.result).toBeNull()
-      expect(initial?.aiDisclosureVersion).toBe(3)
+      expect(initial?.aiDisclosureVersion).toBe(4)
       expect(initial?.sessionId).toBeTruthy()
       const sessionId = initial?.sessionId ?? ''
 
@@ -517,7 +518,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(pendingRaw).not.toBeNull()
       expect(pendingRaw).not.toContain(QUESTION)
       const pending = await readCache(page)
-      expect(pending?.version).toBe(3)
+      expect(pending?.version).toBe(4)
       expect(pending?.sessionId).toBe(sessionId)
       expect(pending?.status).toBe('pending')
       expect(pending?.basisKey).toMatch(BASIS_PATTERN)
@@ -526,7 +527,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
       const enhanced = await readAiReading(page)
       expect(enhanced.question).toBe(QUESTION)
-      expect(enhanced.title).toBe(TAROT_READING_COPY.topics.general.title)
+      expect(enhanced.title).toBe(TAROT_READING_COPY.title)
       expect(enhanced.summary).toBe(patch.summary)
       expect(enhanced.synthesis).toBe(patch.synthesis)
       expect(enhanced.actions).toEqual([patch.action])
@@ -560,7 +561,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(cacheRaw).toContain(patch.summary)
       expect(cacheRaw).not.toContain(QUESTION)
       const cache = await readCache(page)
-      expect(cache?.version).toBe(3)
+      expect(cache?.version).toBe(4)
       expect(cache?.sessionId).toBe(sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -581,7 +582,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
 
       const stored = await readStoredSession(page)
       expect(stored?.result).toBeNull()
-      expect(stored?.aiDisclosureVersion).toBe(3)
+      expect(stored?.aiDisclosureVersion).toBe(4)
       const storedText = JSON.stringify(stored)
       expect(storedText).not.toContain(patch.summary)
       expect(storedText).not.toContain(patch.synthesis)
@@ -618,6 +619,49 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   })
 
+  for (const status of ['pending', 'blocked'] as const) {
+    test(`旧键迁移 ${status}：保留牌局与安全边界，刷新不自动请求`, async ({ page }) => {
+      await withServer({ name: `migrate-${status}`, mode: 'fake', delayMs: 0 }, async (server) => {
+        const tracker = trackApiRequests(page)
+        const session = { ...createCompletedSession(), aiDisclosureVersion: 3 as const }
+        await openResult(page, server.origin, session, {
+          [LEGACY_AI_CACHE_KEY]: JSON.stringify({
+            version: 3, sessionId: session.sessionId, basisKey: 'facts-v3-0ebe69d3e415e1', status,
+            ...(status === 'blocked' ? { category: 'crisis' } : {}),
+          }),
+        }, true)
+        const target = page.getByTestId(status === 'blocked' ? 'result-ai-blocked' : 'ai-reauthorize')
+        await expect(target).toBeVisible()
+        expect(await readStoredSession(page)).toEqual(session)
+        expect(await readStorageValue(page, LEGACY_SESSION_STORAGE_KEY)).toBeNull()
+        expect(await readStorageValue(page, LEGACY_AI_CACHE_KEY)).toBeNull()
+        await page.reload()
+        await expect(target).toBeVisible()
+        expect(tracker.requests).toEqual([])
+        if (status === 'blocked') {
+          expect(await readCache(page)).toMatchObject({ status, category: 'crisis' })
+          for (const id of ['reading-facts', 'reading-result', 'ai-retry', 'ai-reauthorize']) {
+            await expect(page.getByTestId(id)).toHaveCount(0)
+          }
+          expect(readMetrics(server.logPath)).toEqual([])
+          return
+        }
+        expect(await readCache(page)).toMatchObject({ status: 'failed', code: 'INTERRUPTED' })
+        await expect(target).toBeDisabled()
+        await page.getByTestId('ai-consent').check()
+        expect(tracker.requests).toEqual([])
+        const posted = page.waitForRequest(req => req.url().endsWith(AI_PATH) && req.method() === 'POST')
+        await target.click()
+        expect((await posted).postDataJSON().question).toEqual(session.question)
+        await expectAiReadingReady(page)
+        expect((await readStoredSession(page))?.aiDisclosureVersion).toBe(4)
+        await page.reload()
+        await expectAiReadingReady(page)
+        expect(tracker.requests).toHaveLength(1)
+      })
+    })
+  }
+
   for (const version of [undefined, 1, 2] as const) {
     test(`旧牌局（AI 披露版本：${version ?? '无'}）不视为已授权：仅本地牌义、零请求且不写缓存`, async ({
       page,
@@ -628,7 +672,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
         const session: ReadingSession = {
           ...createCompletedSession(),
           sessionId: `e2e-legacy-auth-${label}`,
-          question: { category: 'general', text: QUESTION },
+          question: { text: QUESTION },
           ...(version === undefined ? {} : { aiDisclosureVersion: version }),
         }
         await openResult(page, server.origin, session)
@@ -666,7 +710,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
         const session: ReadingSession = {
           ...createCompletedSession(),
           sessionId: `e2e-legacy-result-${source}`,
-          question: { category: 'general', text: QUESTION },
+          question: { text: QUESTION },
           ...(version === undefined ? {} : { aiDisclosureVersion: version }),
           result: legacyResult(source),
         }
@@ -694,7 +738,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   }
 
-  test('旧版 v2 缓存被忽略：v3 授权牌局自动请求一次并写入 v3 缓存，不展示旧规则正文', async ({
+  test('旧版 v2 缓存被忽略：v4 授权牌局自动请求一次并写入 v4 缓存，不展示旧规则正文', async ({
     page,
   }) => {
     await withServer({ name: 'legacy-cache', mode: 'fake', delayMs: 800 }, async (server) => {
@@ -726,7 +770,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(await page.locator('body').innerText()).not.toContain(LEGACY_SUMMARY)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(3)
+      expect(cache?.version).toBe(4)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -751,16 +795,16 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
     })
   })
 
-  test('当前 v3 缓存已失效：显示可重试的中断错误且零自动请求，手动重试后才发送并重写缓存', async ({
+  test('当前 v4 缓存已失效：显示可重试的中断错误且零自动请求，手动重试后才发送并重写缓存', async ({
     page,
   }) => {
-    await withServer({ name: 'stale-v3-cache', mode: 'fake', delayMs: 0 }, async (server) => {
+    await withServer({ name: 'stale-v4-cache', mode: 'fake', delayMs: 0 }, async (server) => {
       const tracker = trackApiRequests(page)
-      const session = authorizedSession('e2e-stale-v3-cache')
+      const session = authorizedSession('e2e-stale-v4-cache')
       const staleEntry = {
-        version: 3,
+        version: 4,
         sessionId: session.sessionId,
-        basisKey: 'facts-v3-stale',
+        basisKey: 'facts-v4-stale',
         status: 'ready',
         result: legacyResult('rules'),
       }
@@ -795,7 +839,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(enhanced.summary).toBe(patch.summary)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(3)
+      expect(cache?.version).toBe(4)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)
@@ -839,7 +883,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(failedRaw).not.toContain(QUESTION)
       expect(failedRaw).not.toContain(patch.summary)
       const failed = await readCache(page)
-      expect(failed?.version).toBe(3)
+      expect(failed?.version).toBe(4)
       expect(failed?.sessionId).toBe(session.sessionId)
       expect(failed?.status).toBe('failed')
       expect(failed?.code).toBe('INVALID_OUTPUT')
@@ -940,7 +984,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(upstreamInvocations(readMetrics(server.logPath))).toHaveLength(1)
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(3)
+      expect(cache?.version).toBe(4)
       expect(cache?.sessionId).toBe(session.sessionId)
       expect(cache?.status).toBe('blocked')
       expect(cache?.category).toBe('future-prediction')
@@ -974,7 +1018,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       await expect.poll(() => tracker.requests.length).toBe(1)
       const pending = await readCache(page)
       expect(pending?.status).toBe('pending')
-      expect(pending?.version).toBe(3)
+      expect(pending?.version).toBe(4)
       expect(pending?.sessionId).toBe(session.sessionId)
       expect(pending?.basisKey).toMatch(BASIS_PATTERN)
 
@@ -1069,7 +1113,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       expect(secondSessionId.length).toBeGreaterThan(0)
       expect(secondSessionId).not.toBe(firstSessionId)
       expect(secondSession?.result).toBeNull()
-      expect(secondSession?.aiDisclosureVersion).toBe(3)
+      expect(secondSession?.aiDisclosureVersion).toBe(4)
       expect(tracker.failed).toHaveLength(1)
       expect((await readCache(page))?.sessionId).toBe(secondSessionId)
 
@@ -1082,7 +1126,7 @@ test.describe('经独立 Worker 的自动 AI 解读链路', () => {
       )
 
       const cache = await readCache(page)
-      expect(cache?.version).toBe(3)
+      expect(cache?.version).toBe(4)
       expect(cache?.sessionId).toBe(secondSessionId)
       expect(cache?.status).toBe('ready')
       expect(cache?.basisKey).toMatch(BASIS_PATTERN)

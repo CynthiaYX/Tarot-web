@@ -320,6 +320,7 @@ describe('自动增强状态与迟到响应', () => {
       withoutDisclosure,
       { ...eligibleSession(), aiDisclosureVersion: 1 },
       { ...eligibleSession(), aiDisclosureVersion: 2 },
+      { ...eligibleSession(), aiDisclosureVersion: 3 },
     ]
     for (const initial of unauthorized) {
       const h = createHarness({ initial, cache })

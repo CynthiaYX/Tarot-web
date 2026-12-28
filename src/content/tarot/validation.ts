@@ -1,7 +1,5 @@
 import type {
   MeaningBlock,
-  MeaningThread,
-  QuestionCategory,
   SpreadDefinition,
   TarotCardDefinition,
 } from '@/domain/tarot'
@@ -13,18 +11,8 @@ export interface ContentValidationIssue {
   readonly message: string
 }
 
-const TOPIC_CATEGORIES: readonly QuestionCategory[] = [
-  'relationship',
-  'career',
-  'personal-growth',
-  'decision',
-]
-
-const MEANING_TEXT_FIELDS: readonly (keyof MeaningBlock)[] = [
-  'core',
-  'imbalance',
-  'practice',
-]
+const MEANING_TEXT_FIELDS = ['core', 'imbalance', 'tension'] as const
+const MEANING_FIELDS = new Set<string>([...MEANING_TEXT_FIELDS, 'expressions', 'threads'])
 
 const THREAD_IDS = new Set<string>(
   TAROT_THREAD_DEFINITIONS.map((thread) => thread.id),
@@ -47,45 +35,60 @@ function normalizeMeaningText(text: string): string {
 function validateMeaningBlock(
   meaning: MeaningBlock,
   path: string,
+  seenMeaningTexts: Map<string, string>,
 ): ContentValidationIssue[] {
   const issues: ContentValidationIssue[] = []
 
-  if (!meaning || typeof meaning !== 'object') {
+  if (!meaning || typeof meaning !== 'object' || Array.isArray(meaning)) {
     return [{ path, message: '牌义必须是对象' }]
   }
 
-  for (const field of MEANING_TEXT_FIELDS) {
-    if (!isNonEmptyString(meaning[field])) {
-      issues.push({ path: `${path}.${field}`, message: '必须是非空字符串' })
+  for (const field of Object.keys(meaning)) {
+    if (!MEANING_FIELDS.has(field)) {
+      issues.push({ path: `${path}.${field}`, message: '基础牌义不应包含额外字段' })
     }
   }
 
-  if (!isNonEmptyString(meaning.reflectionQuestion)) {
-    issues.push({
-      path: `${path}.reflectionQuestion`,
-      message: '必须是非空字符串',
-    })
-  } else if (!/[？?]$/u.test(meaning.reflectionQuestion)) {
-    issues.push({
-      path: `${path}.reflectionQuestion`,
-      message: '反思问题必须是一句问句',
-    })
+  function checkText(text: unknown, fieldPath: string): void {
+    if (!isNonEmptyString(text)) {
+      issues.push({ path: fieldPath, message: '必须是非空字符串' })
+      return
+    }
+    if (QUALITY_MARKERS.some((marker) => marker.test(text))) {
+      issues.push({ path: fieldPath, message: '牌义正文不能包含占位标记或已退役的模板套话' })
+    }
+    const normalized = normalizeMeaningText(text)
+    const firstPath = seenMeaningTexts.get(normalized)
+    if (firstPath) {
+      issues.push({ path: fieldPath, message: `牌义文本不能与其他条目重复（首次出现于 ${firstPath}）` })
+    } else {
+      seenMeaningTexts.set(normalized, fieldPath)
+    }
   }
 
-  if (!Array.isArray(meaning.threads) || meaning.threads.length === 0) {
-    issues.push({ path: `${path}.threads`, message: '必须是非空数组' })
+  for (const field of MEANING_TEXT_FIELDS) checkText(meaning[field], `${path}.${field}`)
+  if (!Array.isArray(meaning.expressions) || ![2, 3].includes(meaning.expressions.length)) {
+    issues.push({ path: `${path}.expressions`, message: '必须有 2–3 个可观察的表现' })
+  } else {
+    for (const [index, text] of meaning.expressions.entries()) {
+      checkText(text, `${path}.expressions[${index}]`)
+    }
+  }
+
+  if (!Array.isArray(meaning.threads) || meaning.threads.length < 1 || meaning.threads.length > 3) {
+    issues.push({ path: `${path}.threads`, message: '必须有 1–3 条语义线索' })
   } else {
     const seen = new Set<string>()
-    meaning.threads.forEach((thread, index) => {
+    for (const [index, thread] of meaning.threads.entries()) {
       const threadPath = `${path}.threads[${index}]`
       if (typeof thread !== 'string' || !THREAD_IDS.has(thread)) {
-        issues.push({ path: threadPath, message: '必须是受控主题线索之一' })
+        issues.push({ path: threadPath, message: '必须是受控语义线索之一' })
       } else if (seen.has(thread)) {
-        issues.push({ path: threadPath, message: '主题线索不能重复' })
+        issues.push({ path: threadPath, message: '语义线索不能重复' })
       } else {
-        seen.add(thread as MeaningThread)
+        seen.add(thread)
       }
-    })
+    }
   }
 
   return issues
@@ -97,33 +100,7 @@ export function validateTarotCardDefinitions(
   const issues: ContentValidationIssue[] = []
   const ids = new Set<string>()
   const imageKeys = new Set<string>()
-  const contentVersions = new Set<string>()
   const seenMeaningTexts = new Map<string, string>()
-
-  const checkMeaningQuality = (meaning: MeaningBlock, path: string): void => {
-    if (!meaning || typeof meaning !== 'object') return
-    for (const field of [...MEANING_TEXT_FIELDS, 'reflectionQuestion'] as const) {
-      const text = meaning[field]
-      if (!isNonEmptyString(text)) continue
-      const fieldPath = `${path}.${field}`
-      if (QUALITY_MARKERS.some((marker) => marker.test(text))) {
-        issues.push({
-          path: fieldPath,
-          message: '牌义正文不能包含占位标记或已退役的模板套话',
-        })
-      }
-      const normalized = normalizeMeaningText(text)
-      const firstPath = seenMeaningTexts.get(normalized)
-      if (firstPath) {
-        issues.push({
-          path: fieldPath,
-          message: `牌义文本不能与其他条目重复（首次出现于 ${firstPath}）`,
-        })
-      } else {
-        seenMeaningTexts.set(normalized, fieldPath)
-      }
-    }
-  }
 
   if (cards.length !== 78) {
     issues.push({ path: 'cards', message: '必须恰好包含 78 张牌' })
@@ -189,8 +166,6 @@ export function validateTarotCardDefinitions(
         path: `${path}.contentVersion`,
         message: '牌义版本必须与当前内容版本一致',
       })
-    } else {
-      contentVersions.add(card.contentVersion)
     }
 
     if (card.arcana === 'major' && card.suit !== null) {
@@ -203,56 +178,14 @@ export function validateTarotCardDefinitions(
       issues.push({ path: `${path}.suit`, message: '小阿卡纳必须指定花色' })
     }
 
-    issues.push(...validateMeaningBlock(card.upright, `${path}.upright`))
-    issues.push(...validateMeaningBlock(card.reversed, `${path}.reversed`))
-    checkMeaningQuality(card.upright, `${path}.upright`)
-    checkMeaningQuality(card.reversed, `${path}.reversed`)
-
-    const domainCategories = new Set<QuestionCategory>()
-    if (!Array.isArray(card.domainMeanings)) {
-      issues.push({
-        path: `${path}.domainMeanings`,
-        message: '主题牌义必须是数组',
-      })
-    } else {
-      card.domainMeanings.forEach((domainMeaning, domainIndex) => {
-        const domainPath = `${path}.domainMeanings[${domainIndex}]`
-        if (
-          !domainMeaning ||
-          typeof domainMeaning !== 'object' ||
-          !TOPIC_CATEGORIES.includes(domainMeaning.category)
-        ) {
-          issues.push({
-            path: `${domainPath}.category`,
-            message: '主题必须是非通用的问题主题之一',
-          })
-          return
-        }
-        if (domainCategories.has(domainMeaning.category)) {
-          issues.push({
-            path: `${domainPath}.category`,
-            message: '同一张牌的主题不能重复',
-          })
-        }
-        domainCategories.add(domainMeaning.category)
-        issues.push(
-          ...validateMeaningBlock(domainMeaning.upright, `${domainPath}.upright`),
-        )
-        issues.push(
-          ...validateMeaningBlock(domainMeaning.reversed, `${domainPath}.reversed`),
-        )
-        checkMeaningQuality(domainMeaning.upright, `${domainPath}.upright`)
-        checkMeaningQuality(domainMeaning.reversed, `${domainPath}.reversed`)
-      })
+    for (const oldField of ['career', 'domainMeanings']) {
+      if (oldField in card) {
+        issues.push({ path: `${path}.${oldField}`, message: '牌库不能包含旧主题牌义' })
+      }
     }
+    issues.push(...validateMeaningBlock(card.upright, `${path}.upright`, seenMeaningTexts))
+    issues.push(...validateMeaningBlock(card.reversed, `${path}.reversed`, seenMeaningTexts))
   })
-
-  if (contentVersions.size > 1) {
-    issues.push({
-      path: 'cards.contentVersion',
-      message: '所有牌必须使用同一内容版本',
-    })
-  }
 
   return issues
 }

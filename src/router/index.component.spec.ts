@@ -47,7 +47,7 @@ function session(
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
     phase,
-    question: { category: 'general', text: '我现在可以关注什么？' },
+    question: { text: '我现在可以关注什么？' },
     spreadId: THREE_CARD_SPREAD.id,
     deckOrder: [],
     cutIndex: null,

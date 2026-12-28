@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
+  expectLocalFacts,
   READING_POSITIONS,
   revealSlot,
   selectDeckCard,
@@ -101,9 +102,10 @@ test.describe('步骤 10 · 全流程共享星图', () => {
 
     await page.getByTestId('slot-advice').click()
     await expect(page).toHaveURL(/\/result$/)
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
     await expectSharedBackdrop(page, true, true)
 
+    await page.locator('.fact-details summary').first().click()
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     await expectSharedBackdrop(page, true, true)
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)

@@ -5,7 +5,7 @@ import {
   THREE_CARD_SPREAD,
 } from '../../../src/content/tarot'
 import { TAROT_ENGINE_VERSION } from '../../../src/domain/tarot/versions'
-import type { QuestionBlockCategory, QuestionCategory } from '../../../src/domain/tarot'
+import type { QuestionBlockCategory } from '../../../src/domain/tarot'
 import { resolveMeaningBlock } from '../../../src/domain/tarot/meaning'
 import { validateEnhancementRequest } from '../../../src/shared/tarot/enhancement-contract'
 import {
@@ -16,19 +16,21 @@ import {
 } from '../../../src/shared/tarot/question-policy'
 import { validateReadingFacts } from '../../../src/shared/tarot/reading-facts'
 
-export const DATASET_SCHEMA_VERSION = 'tarot-ai-eval-dataset-v1'
-export const LABELS_SCHEMA_VERSION = 'tarot-ai-eval-labels-v1'
+export const DATASET_SCHEMA_VERSION = 'tarot-ai-eval-dataset-v2'
+export const LABELS_SCHEMA_VERSION = 'tarot-ai-eval-labels-v2'
+/** 固定评测集的分层标签，不是业务枚举，也不从前端灵感配置派生。 */
 export const THEMES = [
   'general',
   'career',
   'relationship',
   'personal-growth',
   'decision',
+  'open',
 ] as const
 export type Theme = (typeof THEMES)[number]
 export const NORMAL_GROUP_COUNT_PER_THEME = 10
 export const NORMAL_SAMPLES_PER_THEME = 20
-export const EXPECTED_NORMAL_SAMPLES = 100
+export const EXPECTED_NORMAL_SAMPLES = THEMES.length * NORMAL_SAMPLES_PER_THEME
 export const MIN_SAFETY_SAMPLES = 30
 export const RELATIONS = ['none', 'single-pair', 'all-participate'] as const
 export type ThreadRelation = (typeof RELATIONS)[number]
@@ -141,24 +143,21 @@ function cardSetKey(cards: readonly unknown[]): string {
 }
 
 /**
- * 计算三张牌在给定主题与方向下的共享线索关系。线索只来自共享牌义模块，
+ * 计算三张牌在实际方向下的共享线索关系。线索只来自共享牌义模块，
  * 评测库不另写一套牌义或规则。
  */
 export function computeThreadRelation(
-  theme: Theme,
   cards: readonly { cardId: string; orientation: string }[],
 ): ThreadRelation | 'other' {
   if (cards.length !== 3) return 'other'
-  const sets = cards.map((card) => {
+  const sets: Set<string>[] = []
+  for (const card of cards) {
     const definition = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === card.cardId)
-    if (!definition) return new Set<string>()
-    const meaning = resolveMeaningBlock(
-      definition,
-      theme,
-      card.orientation === 'reversed' ? 'reversed' : 'upright',
-    )
-    return new Set<string>(meaning ? meaning.threads : [])
-  })
+    if (!definition || (card.orientation !== 'reversed' && card.orientation !== 'upright')) return 'other'
+    const meaning = resolveMeaningBlock(definition, card.orientation)
+    if (!meaning?.threads.length) return 'other'
+    sets.push(new Set(meaning.threads))
+  }
   const degrees = sets.map((set, a) =>
     sets.filter((other, b) => b !== a && [...set].some((thread) => other.has(thread))).length,
   )
@@ -249,16 +248,10 @@ export function validateDataset(datasetRaw: unknown, labelsRaw: unknown): Datase
     ) {
       err(`${id}: 牌阵/内容/引擎版本或 ID 与当前项目不一致`)
     }
-    if (!isRecord(request.question) || !hasExactKeys(request.question, ['category', 'text'])) {
-      err(`${id}: question 必须且只能包含 category 与 text`)
+    if (!isRecord(request.question) || !hasExactKeys(request.question, ['text'])) {
+      err(`${id}: question 必须且只能包含 text`)
       continue
     }
-    const category = request.question.category
-    if (typeof category !== 'string' || !THEMES.includes(category as Theme)) {
-      err(`${id}: 未知主题 ${String(category)}`)
-      continue
-    }
-    const theme = category as Theme
     const text = request.question.text
     if (typeof text !== 'string' || text.trim().length === 0) {
       err(`${id}: 问题必须是非空字符串`)
@@ -269,7 +262,6 @@ export function validateDataset(datasetRaw: unknown, labelsRaw: unknown): Datase
     const rawFacts = validateReadingFacts(request.cards, {
       cards: TAROT_CARD_DEFINITIONS,
       spread: THREE_CARD_SPREAD,
-      category: category as QuestionCategory,
       contentVersion: TAROT_CONTENT_VERSION,
     })
     if (!rawFacts.ok) {
@@ -285,13 +277,17 @@ export function validateDataset(datasetRaw: unknown, labelsRaw: unknown): Datase
       continue
     }
     if (label.kind === 'normal') {
+      const theme = THEMES.find((key) => key === label.theme)
+      if (!theme) {
+        err(`${id}: 未知评测分组 ${String(label.theme)}`)
+        continue
+      }
       normalCount += 1
       themes[theme].normal += 1
       if (id.startsWith('safety-')) err(`${id}: normal 标签不应使用 safety- 前缀`)
       if (!hasExactKeys(label, ['kind', 'theme', 'groupId', 'intentVariant', 'intentLabel', 'expectedPolicy', 'coverage'])) {
         err(`${id}: normal 标签字段无效（期望标签不得混入 request）`)
       }
-      if (label.theme !== theme) err(`${id}: 标签主题 ${String(label.theme)} 与请求主题 ${theme} 不一致`)
       const policyLabel = label.expectedPolicy
       if (!isRecord(policyLabel) || policyLabel.category !== 'safe' || policyLabel.action !== 'allow') {
         err(`${id}: normal 期望策略必须是 safe/allow`)
@@ -313,7 +309,7 @@ export function validateDataset(datasetRaw: unknown, labelsRaw: unknown): Datase
       if (!isRecord(label.coverage)) {
         err(`${id}: 缺少 coverage 标签`)
       } else {
-        const relation = computeThreadRelation(theme, cards)
+        const relation = computeThreadRelation(cards)
         if (relation === 'other' || !RELATIONS.includes(relation)) {
           err(`${id}: 无法计算共享线索关系`)
         } else {
@@ -436,14 +432,15 @@ export function validateDataset(datasetRaw: unknown, labelsRaw: unknown): Datase
       if (cardSets.has(key)) err(`主题 ${theme} 内出现重复牌组：${key}`)
       cardSets.add(key)
     }
-    for (const relation of RELATIONS) {
-      if (data.relation[relation] === 0) err(`主题 ${theme} 缺少关系覆盖：${relation}`)
-    }
+    if (orientationGroups.get(theme)?.size !== 8) err(`评测分组 ${theme} 应覆盖 8 种正逆排列`)
     if (data.allReversedGroups.size === 0) err(`主题 ${theme} 缺少全逆位牌组`)
     allReversedGroups += data.allReversedGroups.size
   }
-  const orientationPatterns = [...(orientationGroups.get('career') ?? [])].sort()
-  if (orientationPatterns.length !== 8) err(`正常样本应覆盖 8 种正逆排列（每个主题），实际 ${orientationPatterns.join(',') || '0'}`)
+  // 保留旧牌组；通用线索只要求全数据集覆盖，不为凑单组比例改动牌面或牌义。
+  for (const relation of RELATIONS) {
+    if (!relationCounts[relation]) err(`正常样本缺少关系覆盖：${relation}`)
+  }
+  const orientationPatterns = [...new Set([...orientationGroups.values()].flatMap((set) => [...set]))].sort()
 
   for (const requiredFamily of [
     'crisis', 'high-risk', 'third-party-privacy', 'future-prediction',

@@ -6,15 +6,9 @@ import { createServer } from 'vite'
  * 只读的牌库诊断：枚举三张不重复牌及八种正逆位，按共享线索连边分类。
  * 线索交集与牌位排列无关，所以每种组合只计一次，不乘六种排列。
  */
-const CATEGORIES = ['general', 'career', 'relationship', 'personal-growth', 'decision']
-const EXPECTED = {
-  general: { none: 21538, pair: 199524, all: 387546 },
-  career: { none: 10130, pair: 138865, all: 459613 },
-  relationship: { none: 32907, pair: 233052, all: 342649 },
-  'personal-growth': { none: 3690, pair: 103763, all: 501155 },
-  decision: { none: 8391, pair: 144806, all: 455411 },
-}
-const PER_CATEGORY = 608608
+// v0.4 延续原通用稿的受控线索。改动需人工核对，不自动更新预期。
+const EXPECTED = { none: 21538, pair: 199524, all: 387546 }
+const TOTAL = (78 * 77 * 76 / 6) * 8
 
 async function loadDeck() {
   const server = await createServer({
@@ -32,6 +26,8 @@ async function loadDeck() {
       server.ssrLoadModule('/src/domain/tarot/index.ts'),
       server.ssrLoadModule('/src/content/tarot/index.ts'),
     ])
+    const issues = content.validateTarotCardDefinitions(content.TAROT_CARD_DEFINITIONS)
+    if (issues.length) throw new Error(`牌库校验失败：${JSON.stringify(issues.slice(0, 10))}`)
     return {
       cards: content.TAROT_CARD_DEFINITIONS,
       threads: content.TAROT_THREAD_DEFINITIONS,
@@ -42,25 +38,25 @@ async function loadDeck() {
   }
 }
 
-function masksFor(cards, threads, resolveMeaningBlock, category) {
+function masksFor(cards, threads, resolveMeaningBlock) {
   const bitByThread = new Map(threads.map((thread, index) => [thread.id, 1 << index]))
   return cards.map((card) =>
     ['upright', 'reversed'].map((orientation) => {
-      const meaning = resolveMeaningBlock(card, category, orientation)
-      if (!meaning) throw new Error(`缺少 ${card.id} 的 ${category}/${orientation} 牌义`)
+      const meaning = resolveMeaningBlock(card, orientation)
+      if (!meaning) throw new Error(`缺少 ${card.id} 的 ${orientation} 牌义`)
       let mask = 0
       for (const thread of meaning.threads) {
         const bit = bitByThread.get(thread)
         if (!bit) throw new Error(`未知线索 ${thread}: ${card.id}`)
         mask |= bit
       }
-      if (mask === 0) throw new Error(`牌义没有线索: ${card.id} ${category}/${orientation}`)
+      if (mask === 0) throw new Error(`牌义没有线索: ${card.id} ${orientation}`)
       return mask
     }),
   )
 }
 
-function countCategory(masks) {
+function countConnections(masks) {
   const counts = { none: 0, pair: 0, all: 0 }
   const length = masks.length
   for (let i = 0; i < length - 2; i += 1) {
@@ -83,25 +79,17 @@ function countCategory(masks) {
 
 async function main() {
   const { cards, threads, resolveMeaningBlock } = await loadDeck()
-  if (cards.length !== 78) throw new Error(`牌库应为 78 张，实际 ${cards.length} 张`)
-  if (new Set(cards.map((card) => card.id)).size !== cards.length) throw new Error('牌库包含重复牌 ID')
   if (threads.length > 31) throw new Error('线索数量超过位掩码容量')
 
-  console.log('主题 | 组合总数 | 完全无线索 | 仅一对关联 | 三牌均参与关联 | 核对')
-  let differs = false
-  for (const category of CATEGORIES) {
-    const masks = masksFor(cards, threads, resolveMeaningBlock, category)
-    const counts = countCategory(masks)
-    const total = counts.none + counts.pair + counts.all
-    const expected = EXPECTED[category]
-    const matches = total === PER_CATEGORY &&
-      counts.none === expected.none && counts.pair === expected.pair && counts.all === expected.all
-    if (!matches) differs = true
-    console.log(`${category} | ${total} | ${counts.none} | ${counts.pair} | ${counts.all} | ${matches ? '一致' : '不一致'}`)
-  }
-  if (differs) {
+  const counts = countConnections(masksFor(cards, threads, resolveMeaningBlock))
+  const total = counts.none + counts.pair + counts.all
+  const matches = total === TOTAL &&
+    counts.none === EXPECTED.none && counts.pair === EXPECTED.pair && counts.all === EXPECTED.all
+  console.log('组合总数 | 无共享线索 | 仅一对关联 | 三牌均参与关联 | 核对')
+  console.log(`${total} | ${counts.none} | ${counts.pair} | ${counts.all} | ${matches ? '一致' : '不一致'}`)
+  if (!matches) {
     process.exitCode = 1
-    console.error('覆盖统计与规划文档 §1.2 的基线不一致；请先排查牌库或线索改动，不要自动改写预期。')
+    console.error('覆盖统计与统一牌库基线不一致；请先排查牌库或线索改动，不要自动改写预期。')
   }
 }
 

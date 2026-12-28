@@ -26,11 +26,11 @@ function session(
 ): ReadingSession {
   return {
     sessionId: 'session-home-1',
-    schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.3',
-    engineVersion: 'tarot-engine-v2',
+    schemaVersion: 'tarot-schema-v2',
+    contentVersion: 'tarot-content-v0.4',
+    engineVersion: 'tarot-engine-v3',
     phase,
-    question: { category: 'general', text: '我该如何面对此刻的犹豫？' },
+    question: { text: '我该如何面对此刻的犹豫？' },
     spreadId: 'situation-obstacle-advice',
     deckOrder: [],
     cutIndex: null,
@@ -189,7 +189,7 @@ describe('HomeView', () => {
     expect(oracle.classes()).not.toContain('is-highlighted')
   })
 
-  it.each([{}, { aiDisclosureVersion: 1 }, { aiDisclosureVersion: 2 }])('未授权或旧版授权的已完成牌局 %j 仅提示固定牌义', async (marker) => {
+  it.each([{}, { aiDisclosureVersion: 1 }, { aiDisclosureVersion: 2 }, { aiDisclosureVersion: 3 }])('未授权或旧版授权的已完成牌局 %j 仅提示固定牌义', async (marker) => {
     const { wrapper } = await mountWebComponent(HomeView, {
       initialRoute: '/',
       props: { aiConfig: AI_TEST_CONFIG },
@@ -218,7 +218,7 @@ describe('HomeView', () => {
         reading: {
           session: {
             ...session('completed', {} as ReadingSession['result']),
-            aiDisclosureVersion: 3,
+            aiDisclosureVersion: 4,
           },
           recoveryStatus: 'restored',
           recoveryMessage: null,

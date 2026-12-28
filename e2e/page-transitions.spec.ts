@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import {
+  expectLocalFacts,
   READING_POSITIONS,
   revealSlot,
   selectDeckCard,
@@ -110,13 +111,10 @@ test.describe('提问、抽牌与解读之间的过渡', () => {
     await expect(overlay).toHaveAttribute('data-phase', 'loading')
 
     await expect(page).toHaveURL(/\/result$/, { timeout: 7000 })
-    await expect(page.getByTestId('reading-result')).toBeVisible()
+    await expectLocalFacts(page)
     await expect(overlay).toHaveAttribute('data-phase', 'idle')
     expect(await main.evaluate((node) => (node as HTMLElement).inert)).toBe(false)
     await expect(page.getByTestId('result-question')).toContainText(QUESTION)
-    for (const positionId of READING_POSITIONS) {
-      await expect(page.getByTestId(`result-card-${positionId}`)).toBeVisible()
-    }
     await page.screenshot({ path: `${SCREENSHOT_DIR}/desktop-result-ready.png` })
     expect(pageErrors).toEqual([])
   })

@@ -20,7 +20,7 @@ import {
 } from './question-policy'
 import { validateReadingFacts } from './reading-facts'
 
-export const READING_PROMPT_VERSION = 'reading-zh-v3' as const
+export const READING_PROMPT_VERSION = 'reading-zh-v4' as const
 
 export const ENHANCEMENT_LIMITS = {
   summary: 100,
@@ -63,7 +63,7 @@ const REQUEST_KEYS = [
   'engineVersion',
   'cards',
 ] as const
-const QUESTION_KEYS = ['category', 'text'] as const
+const QUESTION_KEYS = ['text'] as const
 const FACT_KEYS = ['positionId', 'cardId', 'orientation'] as const
 const PATCH_KEYS = [
   'summary',
@@ -140,8 +140,6 @@ export function validateEnhancementRequest(
     !isRecord(value) ||
     !hasExactKeys(value, REQUEST_KEYS) ||
     !isRecord(value.question) ||
-    !hasExactKeys(value.question, QUESTION_KEYS) ||
-    typeof value.question.category !== 'string' ||
     typeof value.question.text !== 'string' ||
     typeof value.spreadId !== 'string' ||
     typeof value.spreadVersion !== 'string' ||
@@ -158,6 +156,10 @@ export function validateEnhancementRequest(
     value.engineVersion !== expected.engineVersion
   ) {
     return fail('VERSION_MISMATCH', '解读请求版本已过期')
+  }
+  // 先检查版本：旧客户端的 question 仍包含 category，应提示刷新而非报问题无效。
+  if (!hasExactKeys(value.question, QUESTION_KEYS)) {
+    return fail('INVALID_INPUT', '问题只允许包含文字')
   }
   if (value.spreadId !== expected.spread.id) {
     return fail('INVALID_INPUT', '解读请求的牌阵无效')
@@ -186,19 +188,6 @@ export function validateEnhancementRequest(
     return fail('QUESTION_BLOCKED', '当前问题需要先改写', category)
   }
 
-  const category = value.question.category
-  if (
-    ![
-      'relationship',
-      'career',
-      'personal-growth',
-      'decision',
-      'general',
-    ].includes(category)
-  ) {
-    return fail('INVALID_INPUT', '解读请求的主题无效')
-  }
-
   const cards: unknown = value.cards
   if (!Array.isArray(cards)) {
     return fail('INVALID_INPUT', '解读请求的牌面事实无效')
@@ -215,7 +204,6 @@ export function validateEnhancementRequest(
     {
       cards: expected.cards,
       spread: expected.spread,
-      category: category as EnhancementRequest['question']['category'],
       contentVersion: expected.contentVersion,
     },
   )
@@ -227,7 +215,6 @@ export function validateEnhancementRequest(
     ok: true,
     value: {
       question: {
-        category: category as EnhancementRequest['question']['category'],
         text: normalizeQuestionText(value.question.text),
       },
       spreadId: expected.spread.id,
@@ -688,7 +675,7 @@ const POSITION_TEXT_SCHEMA = (maxLength: number) => ({
 
 export const MODEL_OUTPUT_JSON_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'tarot_reading_zh_v3',
+  title: 'tarot_reading_zh_v4',
   oneOf: [
     {
       type: 'object',

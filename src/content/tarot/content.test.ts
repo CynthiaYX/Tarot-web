@@ -1,223 +1,117 @@
 import { describe, expect, it } from 'vitest'
-import { getAvailableQuestionCategories, resolveMeaningBlock, type TarotCardDefinition } from '@/domain/tarot'
+import { resolveMeaningBlock, type TarotCardDefinition } from '@/domain/tarot'
 import {
   AVAILABLE_SPREADS,
   TAROT_CARD_DEFINITIONS,
   TAROT_CONTENT_METADATA,
   TAROT_CONTENT_VERSION,
   TAROT_DISCLAIMER,
+  TAROT_READING_COPY,
   TAROT_THREAD_DEFINITIONS,
   THREE_CARD_SPREAD,
   getTarotCardDefinition,
+  meaningThreadLabel,
   validateSpreadDefinition,
   validateTarotCardDefinitions,
 } from './index'
 
-describe('tarot content registry', () => {
-  it('contains a complete and valid 78-card registry', () => {
+describe('统一基础牌义库', () => {
+  it('保留 22 张大牌和四组各 14 张小牌，并通过完整内容质量检查', () => {
     expect(TAROT_CARD_DEFINITIONS).toHaveLength(78)
     expect(validateTarotCardDefinitions(TAROT_CARD_DEFINITIONS)).toEqual([])
-
-    expect(
-      TAROT_CARD_DEFINITIONS.filter((card) => card.arcana === 'major'),
-    ).toHaveLength(22)
-    expect(
-      TAROT_CARD_DEFINITIONS.filter((card) => card.arcana === 'minor'),
-    ).toHaveLength(56)
-
-    for (const suit of ['wands', 'cups', 'swords', 'pentacles'] as const) {
-      expect(
-        TAROT_CARD_DEFINITIONS.filter(
-          (card) => card.arcana === 'minor' && card.suit === suit,
-        ),
-      ).toHaveLength(14)
-    }
-    for (const card of TAROT_CARD_DEFINITIONS) {
-      expect(card.contentVersion).toBe(TAROT_CONTENT_VERSION)
-      expect(card.keywords.length).toBeGreaterThan(0)
-      expect(getTarotCardDefinition(card.id)).toBe(card)
-      expect(card.upright.threads.every((id) => id.trim().length > 0)).toBe(true)
-      expect(card.reversed.threads.every((id) => id.trim().length > 0)).toBe(true)
+    expect(TAROT_CARD_DEFINITIONS.filter((card) => card.arcana === 'major')).toHaveLength(22)
+    for (const suit of ['wands', 'cups', 'swords', 'pentacles']) {
+      expect(TAROT_CARD_DEFINITIONS.filter(
+        (card) => card.arcana === 'minor' && card.suit === suit,
+      )).toHaveLength(14)
     }
     expect(TAROT_THREAD_DEFINITIONS).toHaveLength(9)
+    expect(new Set(TAROT_THREAD_DEFINITIONS.map(({ id }) => id)).size).toBe(9)
   })
 
-  it('provides authored topic meanings for every card, orientation and topic', () => {
-    const topics = ['career', 'relationship', 'personal-growth', 'decision'] as const
+  it('只有 156 组按实际方向读取的独立牌义，无场景扩展或指令模板', () => {
+    const cores = new Set<string>()
     for (const card of TAROT_CARD_DEFINITIONS) {
-      expect(card.domainMeanings.map((meaning) => meaning.category)).toEqual(topics)
-      expect(new Set(card.domainMeanings.map((meaning) => meaning.category)).size).toBe(4)
+      expect(card.contentVersion).toBe(TAROT_CONTENT_VERSION)
+      expect(getTarotCardDefinition(card.id)).toBe(card)
+      expect(card).not.toHaveProperty('career')
+      expect(card).not.toHaveProperty('domainMeanings')
       for (const orientation of ['upright', 'reversed'] as const) {
-        const general = resolveMeaningBlock(card, 'general', orientation)
-        expect(general).toBe(card[orientation])
-        for (const topic of topics) {
-          const meaning = resolveMeaningBlock(card, topic, orientation)
-          expect(meaning).toBeDefined()
-          expect(meaning).not.toBe(general)
-          expect(meaning?.core.trim().length).toBeGreaterThan(10)
-          expect(meaning?.imbalance.trim().length).toBeGreaterThan(10)
-          expect(meaning?.practice.trim().length).toBeGreaterThan(10)
-          expect(meaning?.reflectionQuestion).toMatch(/[？?]$/u)
-          expect(meaning?.threads.length).toBeGreaterThan(0)
-        }
+        const meaning = card[orientation]
+        expect(resolveMeaningBlock(card, orientation)).toBe(meaning)
+        expect(Object.keys(meaning).sort()).toEqual([
+          'core', 'expressions', 'imbalance', 'tension', 'threads',
+        ])
+        expect(meaning.core.trim().length).toBeGreaterThan(10)
+        expect(meaning.imbalance.trim().length).toBeGreaterThan(10)
+        for (const thread of meaning.threads) expect(meaningThreadLabel(thread)).toMatch(/\S/u)
+        cores.add(meaning.core.trim())
       }
     }
+    expect(cores.size).toBe(156)
   })
 
-  it('opens all five topics and hides any topic missing a card or direction', () => {
-    expect(getAvailableQuestionCategories(TAROT_CARD_DEFINITIONS)).toEqual([
-      'general',
-      'career',
-      'relationship',
-      'personal-growth',
-      'decision',
-    ])
-    const incomplete = TAROT_CARD_DEFINITIONS.map((card, index) =>
-      index === 0 ? { ...card, domainMeanings: [] } : card,
-    )
-    expect(getAvailableQuestionCategories(incomplete)).toEqual(['general'])
-    expect(getAvailableQuestionCategories([])).toEqual(['general'])
-    const missingOneDirection = TAROT_CARD_DEFINITIONS.map((card, index) =>
-      index === 77
-        ? {
-            ...card,
-            domainMeanings: card.domainMeanings.map((meaning) =>
-              meaning.category === 'decision'
-                ? { ...meaning, reversed: { ...meaning.reversed, practice: '  ' } }
-                : meaning,
-            ),
-          }
-        : card,
-    )
-    expect(getAvailableQuestionCategories(missingOneDirection)).not.toContain('decision')
-    expect(getAvailableQuestionCategories(missingOneDirection)).toContain('relationship')
+  const first = TAROT_CARD_DEFINITIONS[0]!
+  const second = TAROT_CARD_DEFINITIONS[1]!
+  function issuePaths(card: unknown): string[] {
+    const cards = [card as TarotCardDefinition, ...TAROT_CARD_DEFINITIONS.slice(1)]
+    return validateTarotCardDefinitions(cards).map((issue) => issue.path)
+  }
+
+  it('拒绝缺方向、旧版、旧主题字段及重复 ID', () => {
+    expect(issuePaths({
+      ...first, reversed: undefined, id: second.id, contentVersion: 'tarot-content-v0.3',
+      career: {}, domainMeanings: [],
+    })).toEqual(expect.arrayContaining([
+      'cards[0].reversed', 'cards[0].contentVersion', 'cards[1].id',
+      'cards[0].career', 'cards[0].domainMeanings',
+    ]))
   })
 
-  it('rejects empty text, malformed threads and duplicate domain topics', () => {
-    const target = TAROT_CARD_DEFINITIONS[0]!
-    const withBlankCore = {
-      ...target,
-      upright: { ...target.upright, core: '   ' },
-    }
-    expect(validateTarotCardDefinitions([withBlankCore])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].upright.core' }),
-    )
-
-    const withBadThread = {
-      ...target,
-      reversed: {
-        ...target.reversed,
-        threads: ['not-a-thread', 'clarity', 'clarity'],
-      },
-    } as unknown as TarotCardDefinition
-    const threadIssues = validateTarotCardDefinitions([withBadThread]).map(
-      (issue) => issue.path,
-    )
-    expect(threadIssues).toContain('cards[0].reversed.threads[0]')
-    expect(threadIssues).toContain('cards[0].reversed.threads[2]')
-
-    const duplicated = {
-      ...target,
-      domainMeanings: [
-        ...target.domainMeanings,
-        ...target.domainMeanings,
-      ],
-    }
-    expect(validateTarotCardDefinitions([duplicated])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].domainMeanings[4].category' }),
-    )
-
-    const oldVersion = { ...target, contentVersion: 'tarot-content-v0.1-draft' }
-    expect(validateTarotCardDefinitions([oldVersion])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].contentVersion' }),
-    )
+  it.each([
+    [{ core: '  ' }, 'core'],
+    [{ imbalance: 'TODO 待补充' }, 'imbalance'],
+    [{ tension: '可以考虑：记录一个与建议牌位相关的具体观察。' }, 'tension'],
+    [{ tension: ' ' }, 'tension'],
+    [{ practice: '事先写好的练习' }, 'practice'],
+    [{ reflectionQuestion: '事先写好的反思问题？' }, 'reflectionQuestion'],
+    [{ expressions: ['表现一'] }, 'expressions'],
+    [{ expressions: ['甲', '乙', '丙', '丁'] }, 'expressions'],
+    [{ expressions: ['表现一', '  '] }, 'expressions[1]'],
+    [{ expressions: ['表现一', 'TBD'] }, 'expressions[1]'],
+    [{ expressions: ['表现一', ' 表现一 '] }, 'expressions[1]'],
+    [{ threads: [] }, 'threads'],
+    [{ threads: ['clarity', 'rest', 'courage', 'boundary'] }, 'threads'],
+    [{ threads: ['事业'] }, 'threads[0]'],
+    [{ threads: ['clarity', 'clarity'] }, 'threads[1]'],
+  ] as const)('拒绝无效的牌义内容 %o', (patch, field) => {
+    expect(issuePaths({ ...first, upright: { ...first.upright, ...patch } }))
+      .toContain(`cards[0].upright.${field}`)
   })
 
-  it('rejects duplicated authored text across cards, directions and topics', () => {
-    const [first, second, ...rest] = TAROT_CARD_DEFINITIONS
-    const relationshipCore = first!.domainMeanings.find(
-      (meaning) => meaning.category === 'relationship',
-    )!.upright.core
-    const duplicated = [
-      first!,
-      {
-        ...second!,
-        upright: { ...second!.upright, core: `  ${relationshipCore}\n` },
-      },
-      ...rest,
-    ]
-    expect(validateTarotCardDefinitions(duplicated)).toContainEqual(
-      expect.objectContaining({ path: 'cards[1].upright.core' }),
-    )
-    const growthPractice = first!.domainMeanings.find(
-      (meaning) => meaning.category === 'personal-growth',
-    )!.reversed.practice
-    const duplicatedTopic = TAROT_CARD_DEFINITIONS.map((card, index) =>
-      index === 1
-        ? {
-            ...card,
-            domainMeanings: card.domainMeanings.map((meaning) =>
-              meaning.category === 'decision'
-                ? {
-                    ...meaning,
-                    reversed: { ...meaning.reversed, practice: growthPractice },
-                  }
-                : meaning,
-            ),
-          }
-        : card,
-    )
-    expect(validateTarotCardDefinitions(duplicatedTopic)).toContainEqual(
-      expect.objectContaining({
-        path: 'cards[1].domainMeanings[3].reversed.practice',
-      }),
-    )
-  })
-
-  it('rejects placeholder markers and retired fallback templates in meanings', () => {
-    const target = TAROT_CARD_DEFINITIONS[0]!
-    const withPlaceholder = {
-      ...target,
-      upright: { ...target.upright, practice: 'TODO 待补充' },
-    }
-    expect(validateTarotCardDefinitions([withPlaceholder])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].upright.practice' }),
-    )
-    const withRetiredCopy = {
-      ...target,
-      reversed: {
-        ...target.reversed,
-        practice: '可以考虑：记录一个与建议牌位相关的具体观察。',
-      },
-    }
-    expect(validateTarotCardDefinitions([withRetiredCopy])).toContainEqual(
-      expect.objectContaining({ path: 'cards[0].reversed.practice' }),
-    )
+  it('检测正逆位或跨牌复制的文案，忽略首尾空白', () => {
+    expect(issuePaths({ ...first, reversed: first.upright })).toContain('cards[0].reversed.core')
+    expect(issuePaths({ ...first, reversed: { ...first.reversed, core: `  ${second.upright.core}\n` } }))
+      .toContain('cards[1].upright.core')
   })
 })
 
-describe('tarot content metadata and spread', () => {
-  it('exposes new metadata and disclaimer without legacy templates', () => {
-    expect(TAROT_CONTENT_METADATA.schemaVersion).toBe('tarot-schema-v1')
-    expect(TAROT_CONTENT_METADATA.contentVersion).toBe('tarot-content-v0.3')
+describe('牌库元数据与牌阵', () => {
+  it('更新内容与结构版本，保留编辑稿声明和统一结果标题', () => {
+    expect(TAROT_CONTENT_METADATA.schemaVersion).toBe('tarot-schema-v2')
+    expect(TAROT_CONTENT_METADATA.contentVersion).toBe('tarot-content-v0.4')
     expect(TAROT_CONTENT_METADATA.status).toBe('editorial-draft')
+    expect(TAROT_READING_COPY.title).toBe('命运的低语')
     expect(TAROT_DISCLAIMER).toContain('自我探索')
     expect(TAROT_DISCLAIMER).toContain('不能替代')
   })
 
-  it('registers exactly the horizontal three-card spread', () => {
+  it('仍只注册原有的横向三牌阵', () => {
     expect(AVAILABLE_SPREADS).toEqual([THREE_CARD_SPREAD])
     expect(validateSpreadDefinition(THREE_CARD_SPREAD)).toEqual([])
-    expect(THREE_CARD_SPREAD.positions.map((position) => position.id)).toEqual([
-      'situation',
-      'obstacle',
-      'advice',
-    ])
-    expect(THREE_CARD_SPREAD.revealOrder).toEqual([
-      'situation',
-      'obstacle',
-      'advice',
-    ])
+    const order = ['situation', 'obstacle', 'advice']
+    expect(THREE_CARD_SPREAD.positions.map((position) => position.id)).toEqual(order)
+    expect(THREE_CARD_SPREAD.revealOrder).toEqual(order)
     expect(THREE_CARD_SPREAD.cardCount).toBe(3)
     expect(THREE_CARD_SPREAD.layout).toBe('horizontal')
   })

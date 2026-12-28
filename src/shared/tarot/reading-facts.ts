@@ -1,11 +1,10 @@
 import type {
   CardReading,
   DrawnCard,
-  QuestionCategory,
   SpreadDefinition,
   TarotCardDefinition,
 } from '@/domain/tarot'
-import { getAvailableQuestionCategories } from '../../domain/tarot/meaning'
+import { resolveMeaningBlock } from '../../domain/tarot/meaning'
 
 /**
  * 服务端未来只接收、本地在完整校验后只投影这三个事实。
@@ -18,7 +17,6 @@ export const READING_FACT_KEYS = ['positionId', 'cardId', 'orientation'] as cons
 export interface ReadingFactsValidationOptions {
   readonly cards: readonly TarotCardDefinition[]
   readonly spread: SpreadDefinition
-  readonly category: QuestionCategory
   readonly contentVersion: string
 }
 
@@ -69,7 +67,7 @@ export function validateReadingFacts(
   value: unknown,
   options: ReadingFactsValidationOptions,
 ): ReadingFactsValidationResult {
-  const { cards, spread, category, contentVersion } = options
+  const { cards, spread, contentVersion } = options
   if (
     !Array.isArray(value) ||
     !Array.isArray(spread.positions) ||
@@ -120,11 +118,9 @@ export function validateReadingFacts(
     if (!card || card.contentVersion !== contentVersion) {
       return missingContent('抽牌对应的牌义内容不存在')
     }
-  }
-
-  const available = getAvailableQuestionCategories(cards).includes(category)
-  if (!available) {
-    return missingContent('当前主题的牌义内容尚未完整开放')
+    if (!resolveMeaningBlock(card, fact.orientation)) {
+      return missingContent('抽牌对应方向的基础牌义不存在')
+    }
   }
 
   return { ok: true, facts }
@@ -191,4 +187,3 @@ export function validateReadingResultFacts(
   }
   return { ok: true }
 }
-

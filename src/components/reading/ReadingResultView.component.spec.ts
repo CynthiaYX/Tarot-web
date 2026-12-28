@@ -58,9 +58,9 @@ function createResult(overrides: Partial<ReadingResult> = {}): ReadingResult {
     reflectionQuestions: ['如果没有人评价，我会怎么选？'],
     disclaimer: TAROT_DISCLAIMER,
     versionMetadata: {
-      schemaVersion: 'tarot-schema-v1',
-      contentVersion: 'tarot-content-v0.3',
-      engineVersion: 'tarot-engine-v2',
+      schemaVersion: 'tarot-schema-v2',
+      contentVersion: 'tarot-content-v0.4',
+      engineVersion: 'tarot-engine-v3',
     },
     ...overrides,
   }

@@ -42,44 +42,16 @@ home: {
     boundaryTitle: '一次面向自己的观察',
     boundaryCopy:
       '一个清楚、属于自己的问题，会让接下来的牌面更像一面整理思路的镜子。',
-    categoryPrompt: '你想从哪个方向开始？',
     questionLabel: '写下此刻想探索的问题',
     questionPlaceholder: '最近发生了什么？你卡在哪儿了？用自己的话写几句就好。',
-    examplePrompt: '可以从这些问题开始',
+    examplePrompt: '不知道怎么问？看看示例',
+    replacePrompt: '用这条示例替换你写下的问题吗？',
+    replaceConfirm: '替换草稿',
     suggestionPrefix: '可以改为：',
     submit: '开始探索',
     submitting: '正在保存…',
     disclaimer: TAROT_DISCLAIMER,
-    categories: [
-      {
-        value: 'relationship',
-        label: '关系',
-        example: '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？',
-      },
-      {
-        value: 'career',
-        label: '事业',
-        example: '手上两个项目都在赶进度，我怎么跟主管商量先做哪个？',
-      },
-      {
-        value: 'personal-growth',
-        label: '成长',
-        example: '每次聊完天，我都会反复想自己有没有说错话。怎么才能放松点？',
-      },
-      {
-        value: 'decision',
-        label: '选择',
-        example: '我想搬得离公司近些，又舍不得现在的街坊。怎么想清楚再决定？',
-      },
-      {
-        value: 'general',
-        label: '综合',
-        example: '好不容易空出一个周末，我却闲不下来。我在着急什么？',
-      },
-    ],
     errors: {
-      category: '请选择一个探索主题。',
-      categoryUnavailable: '这个探索主题的专属牌义还没有完整开放，请选择当前可用的主题。',
       empty: '请先写下一个想探索的问题。',
       tooLong: (max: number) => `问题请控制在 ${max} 个字符以内。`,
       navigation: '牌局已保存，但页面暂时无法打开，请从首页继续。',
@@ -130,11 +102,12 @@ home: {
     eyebrow: 'YOUR READING',
     questionLabel: '本次问题',
     factsTitle: '牌面与固定牌义',
-    fixedMeaningLabel: '固定牌义',
-    moreMeaningLabel: '查看失度、实践与反思',
-    meaningImbalanceLabel: '失度时',
-    meaningPracticeLabel: '实践提示',
-    meaningReflectionLabel: '反思问题',
+    fixedMeaningLabel: '以下是牌本身的含义，不是针对你问题的解读。',
+    moreMeaningLabel: '查看表现与失衡',
+    meaningCoreLabel: '核心含义',
+    meaningExpressionsLabel: '可能的表现',
+    meaningImbalanceLabel: '容易失衡之处',
+    missingMeaning: '本局牌义资料不完整，请刷新页面后再试。',
     cardsTitle: '逐牌解读',
     synthesisTitle: '综合解读',
     actionsTitle: '可以尝试',
@@ -154,17 +127,20 @@ home: {
     },
   },
   ai: {
-    aiNoticeIntro: '保持勾选时，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 ',
+    aiNoticeIntro: '保持勾选时，进入解牌结果页会自动将问题和三张牌的信息发送给 ',
+    reauthorizeIntro: '勾选并点击「用原牌重新解读」后才会将问题和原来的三张牌的信息发送给 ',
+    reauthorizeAction: '用原牌重新解读',
+    reauthorizeConsent: '同意用本局原牌重新生成 AI 解读（可能再次计费）',
     consentLabel: '本局启用 AI 自动解读',
     privacyDetailsLabel: '隐私详情',
     aiRetentionLabel: '数据留存说明',
     sendingFacts:
-      '发送内容包括问题、主题，以及三张牌的牌位、牌名、正逆位和对应主题与正逆位的固定牌义；不会发送牌堆顺序、完整牌局快照、设备标识或历史记录。',
+      '浏览器向本站提交问题、三张牌的牌位、牌 ID、正逆位及必要的牌阵和版本信息。本站补充牌名、牌位说明及对应方向的固定牌义后交给 AI。不会发送灵感标签、浏览过的示例、牌堆顺序、完整牌局快照、设备标识或历史记录。填入并提交的示例文字属于问题正文。',
     aiNoticePrivacy:
       '请勿填写敏感信息或未成年人信息，取消勾选仍可查看本地牌面与固定牌义。',
     deepSeekPolicy: '查看 DeepSeek 开放平台隐私政策（新窗口打开）',
     turnstilePrivacyNote:
-      '启用 AI 解读后，本站会在离开提问页时通过 Cloudflare Turnstile 的不可见模式进行后台安全验证。Cloudflare 会处理浏览器与网络等技术信息以区分自动流量；验证不读取问题、牌面或解读内容。',
+      '启用 AI 解读后，本站会在离开提问页或请求解读时通过 Cloudflare Turnstile 的不可见模式进行后台安全验证。Cloudflare 会处理浏览器与网络等技术信息以区分自动流量；验证不读取问题、牌面或解读内容。',
     turnstilePrivacyPolicy: '查看 Cloudflare Turnstile 隐私附录（新窗口打开）',
     aiStorageNote:
       'AI 解读随这局牌保存在当前浏览器，刷新页面可复用；新开或清除牌局时一并删除。',
@@ -179,10 +155,7 @@ home: {
     disclosureIntro: '确认后，本次请求会通过本站同源接口交给以下服务商处理：',
     providerLabel: '实际接收服务商',
     questionLabel: '将发送的问题',
-    categoryLabel: '探索主题',
     cardsLabel: '将发送的三张牌',
-    dataNote:
-      '只发送上述问题、主题，以及三张牌的牌位、牌名、正逆位和对应主题与正逆位的固定牌义；不会发送牌堆顺序、完整牌局快照、设备标识或历史记录。',
     privacyNote:
       '如果问题中包含姓名、单位或其他可识别信息，建议先取消并移除后再重新提问。',
     storageNote:
@@ -214,7 +187,7 @@ home: {
       budget: 'AI 解读额度暂时受限。本地牌面与固定牌义仍可查看，请稍后再试。',
       disabled: 'AI 自动解读当前未开放或暂不可用。本地牌面与固定牌义仍可查看。',
       invalidInput: 'AI 解读服务未能接受这次请求。本地牌面与固定牌义仍可查看，请重新检查问题后再试。',
-      version: '当前牌局与 AI 解读服务的版本不一致。本地牌面与固定牌义仍可查看，建议重新开始一次牌局。',
+      version: '当前牌局与 AI 解读服务的版本不一致。本地牌面与固定牌义仍可查看，请刷新页面后再试。',
       tooLarge: '本次请求内容超出限制，未能发送。本地牌面与固定牌义仍可查看。',
       upstream: 'AI 解读服务暂时出现问题。本地牌面与固定牌义仍可查看，你可以稍后再试。',
       invalidResponse:
@@ -267,7 +240,7 @@ home: {
   },
   errors: {
     snapshotCorrupted: '上次活动牌局快照已损坏，已安全清除，请重新开始。',
-    versionOutdated: '牌义内容已更新，旧版牌局不能沿用，已清除，请重新开始。',
+    versionOutdated: '本地牌局版本与当前应用不兼容，原记录已保留。请刷新页面或使用兼容版本继续。',
     interpretationPending: '旧版牌局正在恢复为牌面记录。',
     storageUnavailable: '本地存储暂时不可用，请稍后重试。',
     noActiveSession: '当前没有可以恢复的活动牌局。',

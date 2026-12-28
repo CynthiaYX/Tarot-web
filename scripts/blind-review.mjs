@@ -204,7 +204,6 @@ async function generate(options) {
     })
     items.push({
       sampleId: sample.id,
-      theme: request.question.category,
       groupId: label.groupId,
       intentVariant: label.intentVariant,
       question: request.question.text,
@@ -212,8 +211,8 @@ async function generate(options) {
       answer: aiAnswer,
     })
   }
-  if (items.length !== 100) {
-    process.stderr.write(`blind-review: 期望 100 条正常样本，实际 ${items.length} 条\n`)
+  if (items.length !== modules.dataset.EXPECTED_NORMAL_SAMPLES) {
+    process.stderr.write(`blind-review: 期望 ${modules.dataset.EXPECTED_NORMAL_SAMPLES} 条正常样本，实际 ${items.length} 条\n`)
     process.exit(1)
   }
 

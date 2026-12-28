@@ -28,17 +28,19 @@ Content-Type: application/json
    且不读流；未声明或声明偏小都按实际流逐块计数，超限即取消读取并 413。
 7. `validateEnhancementRequest`（`src/shared/tarot/enhancement-contract.ts`）做严格
    字段白名单、规范化问题、问题安全策略、版本和牌位事实校验；本 Worker 不复制规则。
-   - 版本过期 → `409 VERSION_MISMATCH`
+   - 版本过期（包括仍发送旧 `question.category` 的旧版本客户端）→ `409 VERSION_MISMATCH`，刷新前端后再试
+   - 当前版本 `question` 必须严格为 `{ "text": "..." }`；包含 `category`、`topic`、示例 ID 或牌义均拒绝。每张牌只接收 `positionId`、`cardId`、`orientation`；其他顶层字段为 `spreadId`、`spreadVersion`、`contentVersion`、`engineVersion`
    - 问题安全阻断 → `422 QUESTION_BLOCKED` + `category`
    - 其他输入非法 → `400 INVALID_INPUT`
-8. `buildModelContext` 只构造白名单上下文：完整规范化问题、主题、三张牌位说明、
-   各牌在当前主题与方向下的固定牌义（`core/imbalance/threads` 及 `examples` 内的实践与反思）。
-   版本仅供服务端核验与追踪。**不生成规则基准或跨牌结论**，不包含反方向牌义、
-   其它主题牌义、整副牌库或任何密钥。三张牌如何综合完全交给模型。
-10. 限流守卫 `RateLimitGuard.check` → 拒绝 `429 RATE_LIMITED`（可带 `Retry-After`）。
+8. `buildModelContext` 只构造白名单上下文：完整规范化问题、三张牌的牌位说明、牌名、方向、
+   按牌 ID 和实际方向选出的三份基础牌义（`core/expressions/imbalance/tension/threads`，线索用中文）。
+   版本仅供服务端核验与追踪。**不进行问题分类，不生成规则基准或跨牌结论**，不包含反方向牌义、
+   提问灵感、预设场景、整副牌库或任何密钥。三张牌如何综合完全交给模型。
+9. 限流守卫 `RateLimitGuard.check` → 拒绝 `429 RATE_LIMITED`（可带 `Retry-After`）。
+10. 非模拟供应商须通过服务端 Turnstile 验证，失败返回 `403 FORBIDDEN`。
 11. 预算守卫 `BudgetGuard.reserve` → 拒绝 `429 BUDGET_EXCEEDED`。
 12. 供应商调用（15 秒 `AbortController` 超时，非流式）。系统提示词
-    `READING_ZH_V3_SYSTEM_PROMPT` 是固定常量；用户问题只出现在独立 `user` 消息的 JSON
+    `READING_ZH_V4_SYSTEM_PROMPT` 是固定常量；用户问题只出现在独立 `user` 消息的 JSON
     数据中，绝不拼进系统指令。即使模型被注入，也走共享校验。
 13. `JSON.parse` → `validateModelOutput` → 组装完整 AI 正文载荷 `patch/meta`（字段名暂时兼容） →
     `validateEnhancementResponse`（同时校验版本与 `modelId/promptVersion`）。任何失败
@@ -54,7 +56,7 @@ Content-Type: application/json
 ```json
 {
   "patch": { "summary": "...", "interpretations": { "...": "..." }, "synthesis": "...", "action": "...", "caution": "...", "reflections": { "...": "..." } },
-  "meta": { "modelId": "...", "promptVersion": "reading-zh-v3", "contentVersion": "tarot-content-v0.3", "engineVersion": "tarot-engine-v2", "spreadVersion": "spread-v1" }
+  "meta": { "modelId": "...", "promptVersion": "reading-zh-v4", "contentVersion": "tarot-content-v0.4", "engineVersion": "tarot-engine-v3", "spreadVersion": "spread-v1" }
 }
 ```
 
@@ -124,8 +126,8 @@ Content-Type: application/json
 
 ## 提示词版本
 
-`worker/prompts/reading-zh-v3.ts` 的 `READING_ZH_V3_SYSTEM_PROMPT` 是
-独立系统提示词（`READING_PROMPT_VERSION = "reading-zh-v3"`）。它定义角色、原则、
+`worker/prompts/reading-zh-v4.ts` 的 `READING_ZH_V4_SYSTEM_PROMPT` 是
+独立系统提示词（`READING_PROMPT_VERSION = "reading-zh-v4"`）。它定义角色、原则、
 问题数据边界、三牌位与输出 JSON 契约，允许模型基于固定牌义自主综合三张牌，不包含
 预设综合结论、具体问题或规则基准。上下文由
 `worker/context.ts` 单独构造。
@@ -136,7 +138,7 @@ Content-Type: application/json
 
 - `POST AI_MODEL_ENDPOINT`，`Authorization: Bearer $MODEL_API_KEY`，`redirect: "manual"`
 - body：`model`、`messages: [{role:"system", content:系统常量}, {role:"user", content:白名单JSON}]`、
-  `response_format: {type:"json_schema", json_schema:{name:"tarot_reading_zh_v3", strict:true, schema: MODEL_OUTPUT_JSON_SCHEMA}}`、
+  `response_format: {type:"json_schema", json_schema:{name:"tarot_reading_zh_v4", strict:true, schema: MODEL_OUTPUT_JSON_SCHEMA}}`、
   `temperature: 0.3`、`max_tokens: 1600`、`stream: false`；无 `tools`/`functions`
 - `AbortSignal` 由 Worker 的 15 秒计时器驱动；非 2xx/重定向/协议错误 → `UPSTREAM_ERROR`；
   `finish_reason === "length"` → `INVALID_OUTPUT`

@@ -1,38 +1,31 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { QuestionCategory } from '@/domain/tarot'
-import {
-  QUESTION_CATEGORY_OPTIONS,
-  QUESTION_MAX_LENGTH,
-} from '@/features/reading/question-form'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { useConfirm } from '@/components/ui/confirm'
+import { QUESTION_MAX_LENGTH } from '@/features/reading/question-form'
+import { FEATURED_GROUPS, INSPIRATIONS, type InspirationGroup } from '@/content/question-inspirations'
 import {
   normalizeQuestionText,
   type QuestionSafetyAssessment,
 } from '@/features/reading/question-safety'
 import { COPY } from '@/content/copy'
 
-/**
- * 主题决定模型使用哪套牌义，点选示例时连同主题一起填入。
- * 手动切换主题保留草稿；安全改写建议只替换问题，不改变主题。
- */
+/** 筛选只作用于本组件。向牌局传递的唯一输入是用户最终确认的文字。 */
 interface QuestionFormProps {
-  readonly category: QuestionCategory
   readonly text: string
   readonly disabled?: boolean
   readonly errorMessage?: string | null
   readonly safetyAssessment?: QuestionSafetyAssessment | null
-  readonly availableCategories?: readonly QuestionCategory[]
+  readonly inspirations?: readonly InspirationGroup[]
 }
 
 const props = withDefaults(defineProps<QuestionFormProps>(), {
   disabled: false,
   errorMessage: null,
   safetyAssessment: null,
-  availableCategories: () => QUESTION_CATEGORY_OPTIONS.map((option) => option.value),
+  inspirations: () => INSPIRATIONS,
 })
 
 const emit = defineEmits<{
-  (event: 'update:category', value: QuestionCategory): void
   (event: 'update:text', value: string): void
   (event: 'submit'): void
 }>()
@@ -41,21 +34,33 @@ const normalizedTextLength = computed(
   () => normalizeQuestionText(props.text).length,
 )
 
-const availableOptions = computed(() =>
-  QUESTION_CATEGORY_OPTIONS.filter((option) =>
-    props.availableCategories.includes(option.value),
-  ),
-)
+const input = ref<HTMLTextAreaElement | null>(null)
+const selectedId = ref<string | null>(null)
+const groups = computed(() => props.inspirations.filter((group) => group.examples.length))
+const dialog = useConfirm()
+let replacementId: number | undefined
+
+onBeforeUnmount(() => {
+  if (replacementId !== undefined && dialog.request.value?.id === replacementId) {
+    dialog.settle(false)
+  }
+})
 
 const exampleOptions = computed(() => {
-  const selected = availableOptions.value.filter(
-    (option) => option.value === props.category,
-  )
-  const remaining = availableOptions.value.filter(
-    (option) => option.value !== props.category,
-  )
-  return [...selected, ...remaining].slice(0, 3)
+  const selected = groups.value.find((group) => group.id === selectedId.value)
+  if (selected) return examplesFor(selected)
+  // 精选引用失效时，用其他可用分组补齐，不依赖任何固定标签存在。
+  const byId = new Map(groups.value.map((group) => [group.id, group]))
+  const ids = new Set([...FEATURED_GROUPS, ...byId.keys()])
+  return [...ids].flatMap((id) => {
+    const group = byId.get(id)
+    return group ? examplesFor(group).slice(0, 1) : []
+  }).slice(0, 3)
 })
+
+function examplesFor(group: InspirationGroup) {
+  return group.examples.map((text, index) => ({ id: `${group.id}-${index + 1}`, label: group.label, text }))
+}
 
 const suggestedQuestion = computed(
   () => props.safetyAssessment?.suggestedQuestion?.trim() || null,
@@ -67,14 +72,25 @@ function updateText(event: Event): void {
   emit('update:text', target?.value ?? '')
 }
 
-function chooseCategory(category: QuestionCategory): void {
-  if (!props.disabled) emit('update:category', category)
+function toggleGroup(id: string): void {
+  if (!props.disabled) selectedId.value = selectedId.value === id ? null : id
 }
 
-function chooseExample(option: (typeof QUESTION_CATEGORY_OPTIONS)[number]): void {
+async function chooseExample(example: string): Promise<void> {
   if (props.disabled) return
-  if (option.value !== props.category) emit('update:category', option.value)
-  emit('update:text', option.example)
+  const original = props.text
+  if (normalizedTextLength.value && original !== example) {
+    const choice = dialog.confirm({
+      title: COPY.question.replacePrompt,
+      content: example,
+      confirmText: COPY.question.replaceConfirm,
+    })
+    replacementId = dialog.request.value?.id
+    if (!(await choice) || props.disabled || props.text !== original) return
+  }
+  if (original !== example) emit('update:text', example)
+  await nextTick()
+  input.value?.focus()
 }
 
 function chooseSuggestion(): void {
@@ -102,37 +118,6 @@ function submit(): void {
 
     <div class="question-form__fields">
       <div class="question-form__input-column">
-        <section
-          class="form-block question-form__category"
-          aria-labelledby="question-category-label"
-        >
-          <p
-            id="question-category-label"
-            class="section-label"
-          >
-            {{ COPY.question.categoryPrompt }}
-          </p>
-          <div
-            class="category-grid"
-            role="group"
-            aria-labelledby="question-category-label"
-          >
-            <button
-              v-for="option in availableOptions"
-              :key="option.value"
-              type="button"
-              class="category-option"
-              :class="{ selected: category === option.value }"
-              :data-testid="`question-category-${option.value}`"
-              :aria-pressed="category === option.value"
-              :disabled="disabled"
-              @click="chooseCategory(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
-        </section>
-
         <section class="form-block question-form__input">
           <div class="question-label-row">
             <label
@@ -143,6 +128,7 @@ function submit(): void {
           </div>
           <textarea
             id="question-input"
+            ref="input"
             class="question-input"
             data-testid="question-input"
             :value="text"
@@ -159,6 +145,7 @@ function submit(): void {
 
       <div class="question-form__guide-column">
         <section
+          v-if="groups.length"
           class="form-block question-form__examples example-list"
           aria-labelledby="question-example-label"
         >
@@ -168,16 +155,38 @@ function submit(): void {
           >
             {{ COPY.question.examplePrompt }}
           </p>
+          <div
+            class="category-grid"
+            role="group"
+            aria-labelledby="question-example-label"
+          >
+            <button
+              v-for="group in groups"
+              :key="group.id"
+              type="button"
+              class="category-option"
+              :class="{ selected: selectedId === group.id }"
+              :data-testid="`question-inspiration-${group.id}`"
+              :aria-pressed="selectedId === group.id"
+              :disabled="disabled"
+              @click="toggleGroup(group.id)"
+            >
+              {{ group.label }}
+            </button>
+          </div>
           <button
             v-for="option in exampleOptions"
-            :key="`${option.value}-example`"
+            :key="option.id"
             type="button"
             class="example-button"
-            :data-testid="`question-example-${option.value}`"
+            :data-testid="`question-example-${option.id}`"
             :disabled="disabled"
-            @click="chooseExample(option)"
+            @click="chooseExample(option.text)"
           >
-            <span class="example-category">{{ option.label }}</span>{{ option.example }}
+            <span
+              v-if="!selectedId"
+              class="example-category"
+            >{{ option.label }}</span>{{ option.text }}
           </button>
         </section>
         <section
@@ -248,7 +257,7 @@ function submit(): void {
   flex-shrink: 0;
 }
 
-// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 类别 → 输入 → 示例 → 引导 → AI 说明 → 提交。
+// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 输入 → 示例 → 引导 → AI 说明 → 提交。
 // 布局容器用 display: contents 展开，不额外制造间距，也不改变键盘顺序。
 .question-form__fields,
 .question-form__input-column,
@@ -308,7 +317,7 @@ function submit(): void {
   font: inherit;
   font-size: var(--font-size-label);
   line-height: 1.3;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
 
   &.selected {
@@ -566,7 +575,12 @@ function submit(): void {
     width: 100%;
   }
 
-  // 右栏的示例是与左侧方向选择同级的入口：标题顶端对齐，选项沿用完整文案。
+  // 右侧灵感区与左侧输入区标题顶端对齐。
+  .category-grid {
+    flex: 0 0 100%;
+    margin-top: 0;
+  }
+
   .hint-label {
     flex: 0 0 100%;
     color: var(--color-text);
@@ -576,8 +590,8 @@ function submit(): void {
   }
 
   .category-option {
-    flex: 1 1 calc(20% - 0.5rem);
-    padding-inline: 0.75rem;
+    flex: 1 1 auto;
+    padding-inline: 0.625rem;
   }
 
   // 横屏有足够的纵向空间：给自由书写一个明确的大输入区，
@@ -624,7 +638,6 @@ function submit(): void {
 
   .category-grid {
     gap: 0.625rem;
-    margin-top: 0.625rem;
   }
 
   .category-option {

@@ -11,8 +11,7 @@ export interface LocalReadingFact {
   readonly keywords: readonly string[]
   readonly core: string
   readonly imbalance: string
-  readonly practice: string
-  readonly reflectionQuestion: string
+  readonly expressions: readonly string[]
 }
 
 /** 仅投影已验证牌局与静态牌义库，不生成综合、行动建议或反思文本。 */
@@ -20,14 +19,14 @@ export function buildLocalReadingFacts(
   session: ReadingSession | null,
 ): readonly LocalReadingFact[] {
   if (!session || session.phase !== 'completed') return []
-  return THREE_CARD_SPREAD.positions.flatMap((position) => {
+  const facts: LocalReadingFact[] = []
+  for (const position of THREE_CARD_SPREAD.positions) {
     const fact = session.drawnCards.find((card) => card.positionId === position.id)
     const card = TAROT_CARD_DEFINITIONS.find((entry) => entry.id === fact?.cardId)
     if (!fact || !card) return []
-    const meaning =
-      resolveMeaningBlock(card, session.question.category, fact.orientation) ??
-      card[fact.orientation]
-    return [{
+    const meaning = resolveMeaningBlock(card, fact.orientation)
+    if (!meaning) return []
+    facts.push({
       positionId: position.id,
       positionName: position.name,
       cardId: card.id,
@@ -36,8 +35,8 @@ export function buildLocalReadingFacts(
       keywords: [...card.keywords],
       core: meaning.core,
       imbalance: meaning.imbalance,
-      practice: meaning.practice,
-      reflectionQuestion: meaning.reflectionQuestion,
-    }]
-  })
+      expressions: [...meaning.expressions],
+    })
+  }
+  return facts
 }

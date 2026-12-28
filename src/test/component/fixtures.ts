@@ -42,7 +42,7 @@ export function createReadySession(
     schemaVersion: TAROT_SCHEMA_VERSION,
     contentVersion: TAROT_CONTENT_VERSION,
     engineVersion: TAROT_ENGINE_VERSION,
-    question: { category: 'general', text: question },
+    question: { text: question },
     spread: THREE_CARD_SPREAD,
     cardIds: COMPONENT_CARD_IDS,
     now: () => COMPONENT_NOW,

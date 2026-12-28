@@ -32,7 +32,7 @@ export const ENHANCEMENT_TEST_PATCH: EnhancementTextPatch = {
 export const ENHANCEMENT_TEST_MODEL_ID = 'model-test'
 
 export const SAMPLE_ENHANCEMENT_REQUEST: EnhancementRequest = {
-  question: { category: 'career', text: '我该怎样向主管争取更多反馈？' },
+  question: { text: '我该怎样向主管争取更多反馈？' },
   spreadId: THREE_CARD_SPREAD.id,
   spreadVersion: THREE_CARD_SPREAD.version,
   contentVersion: TAROT_CONTENT_VERSION,

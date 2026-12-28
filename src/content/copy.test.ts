@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { COPY, TAROT_DISCLAIMER } from './copy'
 import { TAROT_DISCLAIMER as SOURCE_DISCLAIMER } from './tarot/metadata'
+import { FEATURED_GROUPS, INSPIRATIONS } from './question-inspirations'
 
 describe('用户可见固定文案', () => {
   it('集中维护业务文档 §11 的关键文案', () => {
@@ -25,21 +26,13 @@ describe('用户可见固定文案', () => {
     expect(COPY.result.backHome).toBe('返回首页')
   })
 
-  it('五个问题主题与顺序保持稳定', () => {
-    expect(COPY.question.categories.map((item) => item.label)).toEqual([
-      '关系',
-      '事业',
-      '成长',
-      '选择',
-      '综合',
-    ])
-    expect(COPY.question.categories.map((item) => item.value)).toEqual([
-      'relationship',
-      'career',
-      'personal-growth',
-      'decision',
-      'general',
-    ])
+  it('灵感配置无重复分组或例句，精选为不同分组', () => {
+    const ids = INSPIRATIONS.map((item) => item.id)
+    const examples = INSPIRATIONS.flatMap((item) => item.examples)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(new Set(examples).size).toBe(examples.length)
+    expect(new Set(FEATURED_GROUPS).size).toBe(FEATURED_GROUPS.length)
+    expect(COPY.question).not.toHaveProperty('categories')
   })
 
   it('免责声明只有一个来源，不在 copy 模块里另写一份', () => {
@@ -65,7 +58,7 @@ describe('用户可见固定文案', () => {
   it('提问页说明 AI 自动解读的授权条件、隐私提醒与本地固定牌义保护', () => {
     expect(COPY.ai.consentLabel).toBe('本局启用 AI 自动解读')
     expect(`${COPY.ai.aiNoticeIntro}DeepSeek。`).toBe(
-      '保持勾选时，进入解牌结果页时会自动将问题、主题和三张牌的信息发送给 DeepSeek。',
+      '保持勾选时，进入解牌结果页会自动将问题和三张牌的信息发送给 DeepSeek。',
     )
     expect(COPY.ai.aiNoticePrivacy).toBe(
       '请勿填写敏感信息或未成年人信息，取消勾选仍可查看本地牌面与固定牌义。',
@@ -96,22 +89,17 @@ describe('用户可见固定文案', () => {
     expect(COPY.ai.retryHint).toContain('费用')
   })
 
-  it('AI 隐私披露：服务商、问题主题三牌与固定牌义、浏览器复用、可取消但不承诺撤销上游费用', () => {
+  it('AI 隐私披露：区分本站接收字段、服务端添加的牌义和不发送的灵感信息', () => {
     expect(COPY.ai.providerLabel).toBe('实际接收服务商')
     expect(COPY.ai.questionLabel).toBe('将发送的问题')
-    expect(COPY.ai.categoryLabel).toBe('探索主题')
+    expect(COPY.ai).not.toHaveProperty('categoryLabel')
     expect(COPY.ai.cardsLabel).toBe('将发送的三张牌')
     expect(COPY.ai.retentionLabel).toBe('数据发送说明')
     expect(COPY.ai.disclosureIntro).toContain('服务商处理')
-    expect(COPY.ai.dataNote).toContain('问题、主题')
-    expect(COPY.ai.dataNote).toContain('三张牌的牌位、牌名、正逆位')
-    expect(COPY.ai.dataNote).toContain('对应主题与正逆位的固定牌义')
-    expect(COPY.ai.dataNote).toContain('不会发送牌堆顺序、完整牌局快照、设备标识或历史记录')
-    // 发送内容说明必须覆盖 Worker 实际携带的固定牌义字段，不能只列牌名与方向。
-    expect(COPY.ai.sendingFacts).toContain('问题、主题')
-    expect(COPY.ai.sendingFacts).toContain('三张牌的牌位、牌名、正逆位')
-    expect(COPY.ai.sendingFacts).toContain('对应主题与正逆位的固定牌义')
-    expect(COPY.ai.sendingFacts).toContain('不会发送牌堆顺序、完整牌局快照、设备标识或历史记录')
+    expect(COPY.ai.sendingFacts).toContain('问题、三张牌的牌位、牌 ID、正逆位及必要的牌阵和版本信息')
+    expect(COPY.ai.sendingFacts).toContain('本站补充牌名、牌位说明及对应方向的固定牌义')
+    expect(COPY.ai.sendingFacts).toContain('不会发送灵感标签、浏览过的示例、牌堆顺序、完整牌局快照、设备标识或历史记录')
+    expect(COPY.ai.sendingFacts).toContain('填入并提交的示例文字属于问题正文')
     expect(COPY.ai.sendingFacts).not.toContain('只发送')
     expect(COPY.ai.privacyNote).toContain('姓名、单位或其他可识别信息')
     expect(COPY.ai.privacyNote).toContain('先取消')

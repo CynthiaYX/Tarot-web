@@ -6,7 +6,7 @@ import { createSessionFromQuestion, createSessionId } from './session-factory'
 describe('reading session factory', () => {
   it('accepts injected time and id dependencies and creates a ready session', () => {
     const session = createSessionFromQuestion(
-      { category: 'career', text: '  我想整理工作方向。 ' },
+      { text: '  我想整理工作方向。 ' },
       {
         now: () => '2026-08-27T08:00:00.000Z',
         createSessionId: () => 'session-fixed',
@@ -15,7 +15,7 @@ describe('reading session factory', () => {
 
     expect(session.sessionId).toBe('session-fixed')
     expect(session.phase).toBe('ready')
-    expect(session.question.text).toBe('我想整理工作方向。')
+    expect(session.question).toEqual({ text: '我想整理工作方向。' })
     expect(session.spreadId).toBe(THREE_CARD_SPREAD.id)
     expect(session.deckOrder).toEqual([])
     expect(session.drawnCards).toEqual([])
@@ -33,4 +33,3 @@ describe('reading session factory', () => {
     expect(first).toMatch(/^session-/)
   })
 })
-

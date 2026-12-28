@@ -1,10 +1,14 @@
 import {
   ReadingSessionValidationError,
   migrateReadingSessionSnapshot,
+  upgradeLegacySession,
   validateReadingSessionSnapshot,
   type ReadingSession,
   type ReadingSessionValidationContext,
 } from '@/domain/tarot'
+import { LEGACY_AI_CACHE_KEY, LocalAiReadingCacheRepository } from '@/features/reading/ai-reading-cache'
+import { createLocalStoragePort, type SyncStoragePort } from './storage-port'
+export { createLocalStoragePort, type SyncStoragePort } from './storage-port'
 
 /**
  * 活动牌局仓储（localStorage 版）。
@@ -20,18 +24,13 @@ import {
  *
  * 任何失败路径都不会删除已有的合法快照（业务文档 10 章）。
  */
-export const ACTIVE_SESSION_STORAGE_KEY = 'tarot.active-session.v1' as const
+export const LEGACY_SESSION_STORAGE_KEY = 'tarot.active-session.v1' as const
+export const ACTIVE_SESSION_STORAGE_KEY = 'tarot.active-session.v2' as const
 
 export interface ActiveSessionRepository {
   load(): ReadingSession | null
   save(session: ReadingSession): void
   clear(): void
-}
-
-export interface SyncStoragePort {
-  getStorageSync<T = unknown>(key: string): T
-  setStorageSync(key: string, value: unknown): void
-  removeStorageSync(key: string): void
 }
 
 export type ActiveSessionRepositoryErrorCode =
@@ -66,29 +65,8 @@ function describeError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
 }
 
-/**
- * 构造 `localStorage` 端口。
- *
- * 全局访问留在方法体内（不在此处读取 `window.localStorage`）：地址本身不可用
- * （隐私模式、被策略禁用的 iframe）时会抛 `ReferenceError` 或 `SecurityError`，
- * 由仓储的 `try/catch` 归类成 `READ_FAILED` / `WRITE_FAILED` / `CLEAR_FAILED`。
- */
-export function createLocalStoragePort(): SyncStoragePort {
-  return {
-    getStorageSync: <T = unknown>(key: string): T =>
-      // `getItem` 只会返回 string 或 null，与端口泛型无关；
-      // 缺失时的 null 在 load() 里被判为空槽，不会被当成数据。
-      localStorage.getItem(key) as T,
-    setStorageSync: (key: string, value: unknown): void => {
-      localStorage.setItem(key, String(value))
-    },
-    removeStorageSync: (key: string): void => {
-      localStorage.removeItem(key)
-    },
-  }
-}
-
 export class LocalActiveSessionRepository implements ActiveSessionRepository {
+  private incompatible = false
   constructor(
     private readonly context: ReadingSessionValidationContext,
     private readonly storage: SyncStoragePort = createLocalStoragePort(),
@@ -96,8 +74,13 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
 
   load(): ReadingSession | null {
     let raw: unknown
+    let key: string = ACTIVE_SESSION_STORAGE_KEY
     try {
-      raw = this.storage.getStorageSync(ACTIVE_SESSION_STORAGE_KEY)
+      raw = this.storage.getStorageSync(key)
+      if (raw == null || raw === '') {
+        key = LEGACY_SESSION_STORAGE_KEY
+        raw = this.storage.getStorageSync(key)
+      }
     } catch (error) {
       throw new ActiveSessionRepositoryError(
         'READ_FAILED',
@@ -107,6 +90,7 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
 
     // 矩阵第 1 行：null / undefined / '' 是空槽，返回 null 且不提示。
     if (raw === null || raw === undefined || raw === '') {
+      this.incompatible = false
       return null
     }
 
@@ -115,6 +99,7 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
       return this.discardInvalidSnapshot(
         'invalid-shape',
         '活动牌局快照必须是 JSON 字符串',
+        key,
       )
     }
 
@@ -126,11 +111,29 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
       return this.discardInvalidSnapshot(
         'invalid-json',
         '活动牌局快照不是有效的 JSON',
+        key,
       )
     }
 
     // 旧规则正文在验证前剥离，有效牌局保留；损坏的事实仍按原矩阵清除。
     try {
+      if (key === LEGACY_SESSION_STORAGE_KEY) {
+        const { session, legacyCategory } = upgradeLegacySession(parsed, this.context)
+        try {
+          new LocalAiReadingCacheRepository(this.storage).migrateLegacy(session, legacyCategory)
+          const serialized = JSON.stringify(session)
+          this.storage.setStorageSync(ACTIVE_SESSION_STORAGE_KEY, serialized)
+          if (this.storage.getStorageSync(ACTIVE_SESSION_STORAGE_KEY) !== serialized) {
+            throw new Error('新版牌局未保存')
+          }
+          // 先确认新记录可读，再清除旧键；中断后始终优先读取新版。
+          this.clearLegacy()
+          this.incompatible = false
+          return session
+        } catch (error) {
+          throw new ActiveSessionRepositoryError('WRITE_FAILED', `迁移活动牌局失败：${describeError(error, '本地存储不可用')}`)
+        }
+      }
       const migrated = migrateReadingSessionSnapshot(parsed)
       const session = validateReadingSessionSnapshot(migrated.value, this.context)
       if (migrated.changed) {
@@ -143,16 +146,24 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
           )
         }
       }
+      this.incompatible = false
       return session
     } catch (error) {
       if (error instanceof ReadingSessionValidationError) {
-        return this.discardInvalidSnapshot(error.reason, error.message)
+        if (error.reason === 'invalid-version') {
+          this.incompatible = true
+          throw new InvalidActiveSessionSnapshotError(error.reason, error.message)
+        }
+        return this.discardInvalidSnapshot(error.reason, error.message, key)
       }
       throw error
     }
   }
 
   save(session: ReadingSession): void {
+    if (this.incompatible) {
+      throw new InvalidActiveSessionSnapshotError('invalid-version', '不能覆盖不兼容的活动牌局')
+    }
     // 写第一步：先校验，失败不触碰存储（旧快照原样保留）。
     try {
       validateReadingSessionSnapshot(session, this.context)
@@ -176,6 +187,8 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
 
     // 写第三步：落盘，`QuotaExceededError` 归为 WRITE_FAILED。
     try {
+      // 新版快照已存在时，替换前清理中断迁移可能遗留的旧键。
+      if (this.storage.getStorageSync(ACTIVE_SESSION_STORAGE_KEY) != null) this.clearLegacy()
       this.storage.setStorageSync(ACTIVE_SESSION_STORAGE_KEY, serialized)
     } catch (error) {
       throw new ActiveSessionRepositoryError(
@@ -185,9 +198,18 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
     }
   }
 
+  private clearLegacy(): void {
+    if (this.storage.getStorageSync(LEGACY_SESSION_STORAGE_KEY) != null) {
+      this.storage.removeStorageSync(LEGACY_SESSION_STORAGE_KEY)
+      this.storage.removeStorageSync(LEGACY_AI_CACHE_KEY)
+    }
+  }
+
   clear(): void {
     try {
+      this.clearLegacy()
       this.storage.removeStorageSync(ACTIVE_SESSION_STORAGE_KEY)
+      this.incompatible = false
     } catch (error) {
       throw new ActiveSessionRepositoryError(
         'CLEAR_FAILED',
@@ -206,9 +228,10 @@ export class LocalActiveSessionRepository implements ActiveSessionRepository {
   private discardInvalidSnapshot(
     reason: ReadingSessionValidationError['reason'],
     message: string,
+    key: string,
   ): never {
     try {
-      this.storage.removeStorageSync(ACTIVE_SESSION_STORAGE_KEY)
+      this.storage.removeStorageSync(key)
     } catch (error) {
       throw new ActiveSessionRepositoryError(
         'CLEAR_FAILED',

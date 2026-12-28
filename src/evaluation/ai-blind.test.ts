@@ -21,7 +21,6 @@ const CARD_SET = [
 function makeItems(): BlindSourceItem[] {
   return (['a', 'b'] as const).map((variant) => ({
     sampleId: `synthetic-${variant}`,
-    theme: '合成主题',
     groupId: 'synthetic-group',
     intentVariant: variant,
     question: variant === 'a' ? '合成问题一：如何开始？' : '合成问题二：如何停下来？',
@@ -95,6 +94,7 @@ describe('匿名 AI 单来源评分表：去标识、同牌双问配对与空白
     expect(serialized).not.toContain('synthetic-a')
     expect(serialized).not.toContain('synthetic-b')
     expect(serialized).not.toContain('synthetic-group')
+    expect(serialized).not.toContain('"theme"')
     expect(serialized).not.toContain('sourceByResponseId')
     expect(serialized).not.toContain('"ai"')
     expect(serialized).not.toContain('"rule"')

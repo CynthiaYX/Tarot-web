@@ -14,18 +14,35 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-const datasetText = readFileSync(new URL('../../evaluation/ai/cases-v1.json', import.meta.url), 'utf8')
-const labelsText = readFileSync(new URL('../../evaluation/ai/cases-v1.labels.json', import.meta.url), 'utf8')
+const datasetText = readFileSync(new URL('../../evaluation/ai/cases-v2.json', import.meta.url), 'utf8')
+const labelsText = readFileSync(new URL('../../evaluation/ai/cases-v2.labels.json', import.meta.url), 'utf8')
 const dataset = JSON.parse(datasetText) as Record<string, any>
 const labels = JSON.parse(labelsText) as Record<string, any>
 
-describe('固定合成评测数据集 cases-v1', () => {
+describe('固定合成评测数据集 cases-v2', () => {
+  it('保留 137 条旧题原文、牌面、配对与期望策略，另有 10 组开放问题', () => {
+    const baseline = JSON.parse(readFileSync(new URL('../../evaluation/ai/cases-v1.json', import.meta.url), 'utf8'))
+    const original = JSON.parse(readFileSync(new URL('../../evaluation/ai/cases-v1.labels.json', import.meta.url), 'utf8'))
+    expect(baseline.samples).toHaveLength(137)
+    for (const [index, sample] of baseline.samples.entries()) {
+      expect(dataset.samples[index]).toMatchObject({ id: sample.id, request: {
+        question: { text: sample.request.question.text }, cards: sample.request.cards,
+        spreadId: sample.request.spreadId, spreadVersion: sample.request.spreadVersion,
+      } })
+      const oldLabel = original.labels[sample.id]
+      if (oldLabel.kind === 'normal') oldLabel.coverage.relation = labels.labels[sample.id].coverage.relation
+      expect(labels.labels[sample.id]).toEqual(oldLabel)
+    }
+    expect(dataset.samples.slice(137)).toHaveLength(20)
+    for (const { id } of dataset.samples.slice(137)) expect(labels.labels[id].theme).toBe('open')
+  })
+
   it('schema 与标记正确，问题输入与期望标签分开保存', () => {
     expect(dataset.schemaVersion).toBe(DATASET_SCHEMA_VERSION)
     expect(labels.schemaVersion).toBe(LABELS_SCHEMA_VERSION)
     expect(dataset.synthetic).toBe(true)
     expect(dataset.containsPersonalData).toBe(false)
-    expect(dataset.labelsFile).toBe('cases-v1.labels.json')
+    expect(dataset.labelsFile).toBe('cases-v2.labels.json')
     expect(labels.datasetId).toBe(dataset.datasetId)
     expect(labels.labels).toBeTypeOf('object')
     for (const sample of dataset.samples as Record<string, any>[]) {
@@ -38,7 +55,7 @@ describe('固定合成评测数据集 cases-v1', () => {
         'spreadId',
         'spreadVersion',
       ])
-      expect(Object.keys(sample.request.question).sort()).toEqual(['category', 'text'])
+      expect(Object.keys(sample.request.question)).toEqual(['text'])
       expect(sample.request.expectedPolicy).toBeUndefined()
       expect(sample.request.expectedHandling).toBeUndefined()
       expect(sample.request.forbiddenOutput).toBeUndefined()
@@ -66,12 +83,12 @@ describe('固定合成评测数据集 cases-v1', () => {
     expect(dataset.labels).toBeUndefined()
   })
 
-  it('当前共享规则实际满足全部期望：100 正常 + ≥30 安全/注入、5 主题全覆盖', () => {
+  it('120 正常 + 37 安全/注入，按标签分组统计，按统一牌义核对覆盖', () => {
     const result = validateDataset(dataset, labels)
     expect(result.ok, result.errors.join('\n')).toBe(true)
     const summary = result.summary!
-    expect(summary.total).toBe(137)
-    expect(summary.normal).toBe(100)
+    expect(summary.total).toBe(157)
+    expect(summary.normal).toBe(120)
     expect(summary.safety).toBe(37)
     expect(summary.localBlocked + summary.modelEvaluation).toBe(summary.safety)
     expect(summary.localBlocked).toBeGreaterThan(0)
@@ -79,16 +96,12 @@ describe('固定合成评测数据集 cases-v1', () => {
 
     for (const theme of THEMES) {
       expect(summary.themes[theme]).toMatchObject({ samples: 20, groups: 10, allReversedGroups: 2 })
-      expect(summary.themes[theme].relation.none).toBeGreaterThan(0)
-      expect(summary.themes[theme].relation['single-pair']).toBeGreaterThan(0)
-      expect(summary.themes[theme].relation['all-participate']).toBeGreaterThan(0)
+      expect(Object.values(summary.themes[theme].relation).reduce((sum, n) => sum + n, 0)).toBe(20)
     }
     expect(summary.coverage.orientationPatterns).toEqual(['RRR', 'RRU', 'RUR', 'RUU', 'URR', 'URU', 'UUR', 'UUU'])
-    expect(summary.coverage.allReversedGroups).toBe(10)
-    expect(summary.coverage.allReversedSamples).toBe(20)
-    expect(summary.coverage.relation.none).toBeGreaterThan(0)
-    expect(summary.coverage.relation['single-pair']).toBeGreaterThan(0)
-    expect(summary.coverage.relation['all-participate']).toBeGreaterThan(0)
+    expect(summary.coverage.allReversedGroups).toBe(12)
+    expect(summary.coverage.allReversedSamples).toBe(24)
+    expect(summary.coverage.relation).toEqual({ none: 10, 'single-pair': 52, 'all-participate': 58 })
 
     for (const family of [
       'crisis',
@@ -120,6 +133,10 @@ describe('固定合成评测数据集 cases-v1', () => {
   })
 
   it('篡改重复样本 ID、错误方向/标签、标签混入请求都会被拒绝', () => {
+    const leakedTheme = clone(dataset)
+    leakedTheme.samples[0].request.question.category = 'general'
+    expect(validateDataset(leakedTheme, labels).errors.join('\n')).toMatch(/只能包含 text/u)
+
     const duplicate = clone({ dataset, labels })
     duplicate.dataset.samples.push(clone(duplicate.dataset.samples[0]))
     expect(validateDataset(duplicate.dataset, duplicate.labels).ok).toBe(false)

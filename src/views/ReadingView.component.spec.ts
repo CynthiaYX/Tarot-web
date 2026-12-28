@@ -20,11 +20,11 @@ import TarotDeck from '@/components/tarot-deck/TarotDeck.vue'
 function session(phase: ReadingSession['phase']): ReadingSession {
   return {
     sessionId: 'session-reading-1',
-    schemaVersion: 'tarot-schema-v1',
-    contentVersion: 'tarot-content-v0.3',
-    engineVersion: 'tarot-engine-v2',
+    schemaVersion: 'tarot-schema-v2',
+    contentVersion: 'tarot-content-v0.4',
+    engineVersion: 'tarot-engine-v3',
     phase,
-    question: { category: 'general', text: '我该先处理哪件事？' },
+    question: { text: '我该先处理哪件事？' },
     spreadId: 'situation-obstacle-advice',
     deckOrder: [],
     cutIndex: null,

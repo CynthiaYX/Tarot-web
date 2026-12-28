@@ -23,6 +23,23 @@ export async function readStoredSession(page: Page): Promise<ReadingSession | nu
   }, ACTIVE_SESSION_STORAGE_KEY)
 }
 
+export async function expectLocalFacts(page: Page): Promise<void> {
+  const facts = page.getByTestId('reading-facts')
+  await expect(facts).toBeVisible()
+  await expect(page.getByTestId('reading-result')).toHaveCount(0)
+  await expect(facts.locator('.fact-card')).toHaveCount(3)
+  for (const position of READING_POSITIONS) {
+    const card = facts.getByTestId(`result-card-${position}`)
+    await expect(card).toBeVisible()
+    await expect(card.locator('.fact-meaning')).toHaveText(/：\s*\S+/)
+  }
+  const stored = await readStoredSession(page)
+  expect(stored?.phase).toBe('completed')
+  expect(stored?.result).toBeNull()
+  expect(stored?.question).toEqual({ text: stored?.question.text })
+  await expect(facts.getByTestId('result-question')).toHaveText(stored!.question.text)
+}
+
 export async function waitForReadingPhase(page: Page, label: string): Promise<void> {
   await expect(page.getByTestId('reading-phase')).toContainText(label, { timeout: 10_000 })
 }

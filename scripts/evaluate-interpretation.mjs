@@ -12,7 +12,7 @@ const HELP = `
   npm run eval:ai -- --dataset <cases.json> --output <result.json> [选项]
 
 选项：
-  --dataset <path>       固定数据集（默认 evaluation/ai/cases-v1.json）
+  --dataset <path>       固定数据集（默认 evaluation/ai/cases-v2.json）
   --labels <path>        期望标签文件（默认取数据集 labelsFile 同目录文件）
   --output <path>        自动结果 JSON（默认 evaluation/ai/.local/offline-result.json；不含原始回答）
   --raw-dir <path>       可选；只允许 Git 忽略目录（如 evaluation/ai/.local/raw），保存原始匿名回答供盲评
@@ -40,7 +40,7 @@ function fail(message, code = 2) {
 
 function parseArgs(argv) {
   const options = {
-    dataset: 'evaluation/ai/cases-v1.json',
+    dataset: 'evaluation/ai/cases-v2.json',
     output: 'evaluation/ai/.local/offline-result.json',
     scenario: 'ok',
   }
