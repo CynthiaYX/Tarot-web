@@ -13,6 +13,10 @@ interface ImportMetaEnv {
   readonly VITE_AI_PROVIDER_NAME?: string
   /** 服务商留存/数据处理说明，必填；展示在发送前披露中。 */
   readonly VITE_AI_PROVIDER_RETENTION?: string
+  /** 公开构建开关：仅 'true' 开启最小使用统计，默认关闭。 */
+  readonly VITE_ANALYTICS_ENABLED?: string
+  /** 公开构建开关：仅 'true' 开启站内解读评价，默认关闭。 */
+  readonly VITE_FEEDBACK_ENABLED?: string
 }
 
 interface ImportMeta {

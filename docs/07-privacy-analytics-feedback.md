@@ -1,0 +1,56 @@
+# 最小使用统计与站内解读评价
+
+> 状态：代码与测试已落地；默认构建与服务端都关闭（fail-closed）。上线前需替换占位 Cloudflare 资源并完成真实验收。
+
+## 1. 开关与默认行为
+
+| 层 | 变量 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 前端构建 | `VITE_ANALYTICS_ENABLED` | 关闭 | 严格等于 `true` 才注入统计能力、显示同意条与入口 |
+| 前端构建 | `VITE_FEEDBACK_ENABLED` | 关闭 | 严格等于 `true` 才在完整 AI 正文展示后显示评价 |
+| Worker | `ANALYTICS_ENABLED` | `false` | 关闭时批量接口直接返回 `DISABLED`，不读取 D1 |
+| Worker | `FEEDBACK_ENABLED` | `false` | 关闭时反馈接口直接返回 `DISABLED`，不读取 D1 |
+
+开关彼此独立：只开反馈时没有统计同意条，也不发送任何统计；只开统计时没有评价。`wrangler.jsonc` 当前两个服务端开关均为 `false`，D1 与两个限流绑定是占位资源，关闭状态下不会被访问。
+
+## 2. 隐私边界
+
+- **不采集**问题文本、牌面/牌阵、解读正文、邮箱或账号、设备指纹、IP、User-Agent、完整 URL。
+- 统计只发送事件名、随机匿名 ID、访问 ID、日期与少量计数（已抽牌数 3 等）与版本字段；`sessionId` 只在浏览器内部作为关联键，不上送。
+- 统计首次需要用户在首页或提问页明确选择；未选择/拒绝/撤回时不挂活动监听、不写行为状态、不发请求。页脚「隐私与统计」入口在首页、提问页、牌局页与结果页始终可撤回或重新允许（仅在开关开启时渲染）。
+- 评价与统计同意无关：只有结果页完整显示 AI 正文后才出现；安全阻断、加载失败、主动中断、纯本地牌面都不出现。服务端只保存随机评价凭据、三档评价与所选原因，不保存原文。
+- 本地状态只存当前牌局的轨迹/草稿与同意选择；清局、换题或撤回同意会清理对应内存/持久状态。服务端原始去重记录按 8 天窗口清理，只保留按日汇总的计数与评价聚合。
+
+## 3. 事件与接口
+
+- 统计批量接口：`POST /api/v1/analytics/batch`（同源）。15 个事件：`visit_started`、`question_opened`、`visit_confirmed_new_session`、`visit_completed_new_session`、`question_confirmed`、`reading_started`、`cards_drawn`、`reading_completed`、`ai_selected`、`ai_result_shown`、`ai_technical_failure`、`first_completed`、`first_return_visit`、`first_return_confirmed`、`same_day_extra_completed`。同局里程碑与事件凭据幂等去重；`ai_technical_failure` 只统计服务/校验类技术失败，安全验证失败（`FORBIDDEN`）、安全阻断、主动中断、离线与本地存储故障不计入。
+- 反馈接口：`POST /api/v1/feedback`。`action: 'rate'` 首次提交三档评价（`helpful` / `partly_helpful` / `not_helpful`）；`action: 'reasons'` 在评价确认后 24 小时内一次提交 1–3 个对应原因，可跳过。请求只带随机 `feedbackId` 与评价字段，不携带问题、牌面或解读。
+- 原因分正向/负向标签，按评价档位由共享契约过滤；基础评价失败只允许用同一凭据重试原选择；原因提交失败保留勾选。
+- 限流：统计 30 次/分钟、反馈 10 次/分钟（`wrangler.jsonc` 的 `ratelimits`）。
+
+## 4. 上线步骤
+
+1. 创建 D1 数据库并替换 `wrangler.jsonc` 中 `d1_databases[0].database_id` 的占位 UUID：
+
+   ```powershell
+   npx wrangler d1 create tarot-web-product
+   npx wrangler d1 migrations apply tarot-web-product --remote
+   ```
+
+   `database_name` 可按实际账号修改；`migrations/0001_product.sql` 是唯一迁移，已含全部表、约束与索引。
+
+2. 在 Cloudflare 账号创建两个独立限流命名空间，替换 `ANALYTICS_RATE_LIMITER`、`FEEDBACK_RATE_LIMITER` 的占位 `namespace_id`（当前 826714396 / 826714397 仅为格式占位，不代表已创建资源）。
+
+3. 需要启用哪一项，就把 `wrangler.jsonc` 中对应的服务端变量改为 `"true"`。正式发布脚本会从同一份配置推导前端 `VITE_*` 开关；直接执行 `npm run build` 时仍需自行在构建环境设置对应的 `VITE_*` 为 `true`。两者缺一不可：前端关闭时界面与请求都不出现；服务端关闭时接口拒绝。
+
+4. 部署后验收：
+   - 关闭态：页面无同意条/评价，`POST` 两个接口返回 `DISABLED`。
+   - 统计开启：未选择时无请求与监听；允许后完成一局能在周报 SQL 看到计数；拒绝与撤回后不再发送；换题清掉旧局轨迹。
+   - 反馈开启：仅 AI 正文 `ready` 后出现；提交评价与原因成功；拒绝网络后重试不重复计数；24 小时后不能再补原因。
+
+## 5. 相关代码与命令
+
+- 契约与清洗：`src/shared/product/contract.ts`、`src/features/product/`
+- 组件：`src/components/product/ProductPrivacy.vue`、`ReadingFeedback.vue`
+- Worker：`worker/product.ts`、`worker/d1.ts`、`migrations/0001_product.sql`、只读周报 `scripts/reports/product-weekly.sql`
+- 测试：`npm run test:unit`、`npm run test:component`、`npm run test:worker`、`npm run type-check`

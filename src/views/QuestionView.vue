@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { prewarmTurnstile } from '@/adapters/ai/turnstile-prewarm'
 import { useReadingStore } from '@/stores/reading'
@@ -8,9 +8,11 @@ import { createSessionFromQuestion } from '@/features/reading/session-factory'
 import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
+import ProductPrivacy from '@/components/product/ProductPrivacy.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { useConfirm } from '@/components/ui/confirm'
 import { COPY } from '@/content/copy'
+import { getProductRuntime } from '@/features/product/runtime'
 import {
   normalizeEnhancementConfig,
   readEnhancementConfigFromEnv,
@@ -39,6 +41,7 @@ const router = useRouter()
 const route = useRoute()
 const readingStore = useReadingStore()
 const dialog = useConfirm()
+const productRuntime = getProductRuntime()
 const props = defineProps<{
   /** 测试可注入公开的 AI 披露配置；默认读取 VITE_AI_* 构建变量。 */
   aiConfig?: EnhancementEntryConfig | null
@@ -52,6 +55,11 @@ const aiConfig = computed<EnhancementEntryConfig | null>(() =>
 
 const aiConsent = ref(Boolean(aiConfig.value))
 watch(aiConfig, () => { aiConsent.value = false })
+
+onMounted(() => {
+  productRuntime.observeActivity()
+  productRuntime.questionOpened()
+})
 
 onBeforeRouteLeave(() => {
   if (
@@ -129,11 +137,17 @@ async function submit(): Promise<void> {
     }, aiConfig.value && aiConsent.value
       ? { aiDisclosureVersion: READING_AI_DISCLOSURE_VERSION }
       : {})
+    const previousSessionId = readingStore.currentSession?.sessionId ?? null
     if (readingStore.hasActiveSession) {
       readingStore.replaceSession(nextSession, { confirmed: true })
     } else {
       readingStore.commitSession(nextSession)
     }
+    productRuntime.sessionReplaced(
+      previousSessionId,
+      nextSession.sessionId,
+      nextSession.aiDisclosureVersion === READING_AI_DISCLOSURE_VERSION,
+    )
 
     // 即使跳转失败，重新提交也会新建一局，不能沿用上次授权。
     aiConsent.value = false
@@ -157,6 +171,7 @@ async function submit(): Promise<void> {
 <template>
   <section class="question-page">
     <QuestionForm
+      class="question-page__form"
       :text="text"
       :disabled="isSubmitting"
       :error-message="errorMessage"
@@ -208,6 +223,7 @@ async function submit(): Promise<void> {
         />
       </template>
     </QuestionForm>
+    <ProductPrivacy class="question-page__privacy" />
   </section>
 </template>
 
@@ -222,6 +238,10 @@ async function submit(): Promise<void> {
   max-width: 720px;
   margin: 0 auto;
   padding: 0.25rem 0 0.5rem;
+}
+
+.question-page__privacy {
+  --privacy-prompt-max-width: 560px;
 }
 
 .question-page__heading {
@@ -279,11 +299,19 @@ async function submit(): Promise<void> {
 
 @media (min-width: 1024px) and (orientation: landscape) {
   .question-page {
-    justify-content: center;
     max-width: 1200px;
     min-height: 100vh;
     min-height: 100dvh;
     padding: 2rem var(--page-gutter);
+  }
+
+  .question-page__form {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+
+  .question-page__privacy {
+    --privacy-prompt-max-width: none;
   }
 
   .question-page__heading {

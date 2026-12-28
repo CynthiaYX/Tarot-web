@@ -9,6 +9,8 @@ import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
 import ReadingEnhancementStatus from '@/components/reading/ReadingEnhancementStatus.vue'
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import LocalFactsView from '@/components/reading/LocalFactsView.vue'
+import ReadingFeedback from '@/components/product/ReadingFeedback.vue'
+import ProductPrivacy from '@/components/product/ProductPrivacy.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import { useConfirm } from '@/components/ui/confirm'
 import { warnToast, useToast } from '@/components/ui/toast'
@@ -31,6 +33,7 @@ import { useCardAssets } from '@/features/reading/use-card-assets'
 import { buildLocalReadingFacts } from '@/features/reading/local-facts'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
+import { getProductRuntime } from '@/features/product/runtime'
 import { COPY } from '@/content/copy'
 import { READING_AI_DISCLOSURE_VERSION, type CardId, type ReadingSession } from '@/domain/tarot'
 import {
@@ -66,6 +69,7 @@ const props = defineProps<{
 const router = useRouter()
 const dialog = useConfirm()
 const readingStore = useReadingStore()
+const productRuntime = getProductRuntime()
 const { currentSession, recoveryMessage, recoveryStatus } = storeToRefs(readingStore)
 const toast = useToast()
 
@@ -117,6 +121,34 @@ const enhancement = useReadingEnhancement({
 })
 const { displayedResult, blockedAssessment: aiBlockedAssessment } = enhancement
 const enhancementState = enhancement.state
+
+// 只有本页新鲜请求完整显示（loading → ready）才算 AI 结果展示；同局缓存恢复不触发。
+// 技术失败只统计服务/校验类错误；安全阻断、主动中断、离线与本地存储故障不算。
+const TECHNICAL_AI_FAILURE_CODES = new Set([
+  'UPSTREAM_ERROR',
+  'TIMEOUT',
+  'CLIENT_TIMEOUT',
+  'INVALID_OUTPUT',
+  'INVALID_RESPONSE',
+  'INTERNAL_ERROR',
+  'RATE_LIMITED',
+  'BUDGET_EXCEEDED',
+  'UNKNOWN',
+])
+watch(
+  () => enhancementState.state,
+  (next, previous) => {
+    const sessionId = completedSession.value?.sessionId ?? null
+    if (next === 'ready' && previous === 'loading') {
+      productRuntime.aiResultShown(sessionId)
+    } else if (
+      next === 'unavailable' &&
+      TECHNICAL_AI_FAILURE_CODES.has(enhancementState.failure?.code ?? '')
+    ) {
+      productRuntime.aiFailure(sessionId)
+    }
+  },
+)
 
 
 const resultCardIds = computed<readonly CardId[]>(() =>
@@ -392,6 +424,13 @@ onMounted(() => {
             @retry="enhancement.retry()"
           />
         </template>
+        <template #feedback>
+          <ReadingFeedback
+            v-if="productRuntime.feedback && displayedResult"
+            :session-id="completedSession?.sessionId ?? ''"
+            :service="productRuntime.feedback"
+          />
+        </template>
       </ReadingResultView>
       <LocalFactsView
         v-if="!questionBlocked && !aiBlockedAssessment && !displayedResult"
@@ -482,6 +521,7 @@ onMounted(() => {
       :message="recoveryMessage"
       :status="recoveryStatus"
     />
+    <ProductPrivacy :prompt="false" />
   </section>
 </template>
 

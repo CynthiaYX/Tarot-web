@@ -4,6 +4,8 @@ import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import TarotDeck from '@/components/tarot-deck/TarotDeck.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import ProductPrivacy from '@/components/product/ProductPrivacy.vue'
+import { getProductRuntime } from '@/features/product/runtime'
 import { TAROT_CARD_DEFINITIONS, THREE_CARD_SPREAD } from '@/content/tarot'
 import {
   ReadingFlow,
@@ -32,6 +34,7 @@ import type { ReadingPhase, ReadingSession } from '@/domain/tarot'
  * - 落位事件之后再尝试进入翻牌，重复/迟到的落位事件不会重试失败的翻牌转换。
  */
 const readingStore = useReadingStore()
+const productRuntime = getProductRuntime()
 const { currentSession, recoveryMessage, recoveryStatus } = storeToRefs(readingStore)
 const router = useRouter()
 const animationMode = useAnimationMode()
@@ -244,6 +247,8 @@ onMounted(async () => {
     return
   }
 
+  productRuntime.observeActivity()
+  productRuntime.readingStarted(currentSession.value?.sessionId ?? null)
   createFlowForSession()
   await runFlowAction(startRevealIfPlaced)
 })
@@ -450,11 +455,17 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
+    <ProductPrivacy
+      :prompt="false"
+      class="reading-page__privacy"
+    />
   </div>
 </template>
 
 <style scoped lang="scss">
 .page {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
   background: transparent;
@@ -462,6 +473,7 @@ onBeforeUnmount(() => {
 }
 
 .page-scroll {
+  flex: 1 0 auto;
   box-sizing: border-box;
   width: 100%;
 }
@@ -752,10 +764,10 @@ onBeforeUnmount(() => {
 
   .page-scroll {
     display: flex;
-    flex: 1 1 auto;
+    // 主区始终保留「视口减关闭态页脚」的高度，避免详情展开改变主区居中线。
+    flex: 0 0 auto;
+    min-height: calc(100dvh - 3.5rem);
     align-items: center;
-    min-height: 100vh;
-    min-height: 100dvh;
   }
 
   .content {

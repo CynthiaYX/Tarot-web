@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useReadingStore } from '@/stores/reading'
 import {
@@ -11,6 +11,8 @@ import { useAnimationMode } from '@/features/reading/use-animation-mode'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
 import HomeOracleVisual from '@/components/home/HomeOracleVisual.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
+import ProductPrivacy from '@/components/product/ProductPrivacy.vue'
+import { getProductRuntime } from '@/features/product/runtime'
 import puckWhispersUrl from '@/assets/puck-whispers.png'
 import {
   normalizeEnhancementConfig,
@@ -31,6 +33,7 @@ import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
  */
 const router = useRouter()
 const readingStore = useReadingStore()
+const productRuntime = getProductRuntime()
 const props = defineProps<{
   /** 测试可注入公开的 AI 披露配置；默认读取 VITE_AI_* 构建变量。 */
   aiConfig?: EnhancementEntryConfig | null
@@ -78,6 +81,10 @@ const unconsentedAiConfig = computed(() => {
     return null
   }
   return config
+})
+
+onMounted(() => {
+  productRuntime.observeActivity()
 })
 
 function setCtaEngaged(engaged: boolean): void {
@@ -233,12 +240,15 @@ async function onStartNew(): Promise<void> {
         </p>
       </div>
     </div>
+    <ProductPrivacy class="home-page__privacy" />
   </section>
 </template>
 
 <style scoped lang="scss">
 .home-page {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100%;
   isolation: isolate;
 }
@@ -254,6 +264,13 @@ async function onStartNew(): Promise<void> {
   max-width: 720px;
   margin: 0 auto;
   padding: 1.5rem 0 1.5rem;
+}
+
+.home-page__privacy {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding-bottom: 0.5rem;
 }
 
 .home-view__copy {
@@ -516,16 +533,26 @@ async function onStartNew(): Promise<void> {
 }
 
 @media (min-width: 1024px) and (orientation: landscape) {
+  .home-page {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
   .home-view {
     display: grid;
+    flex: 1 0 auto;
     grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
     align-content: center;
     align-items: center;
     column-gap: clamp(2rem, 3vw, 4.5rem);
     row-gap: clamp(0.9rem, 1.6vh, 1.25rem);
-    min-height: 100dvh;
     max-width: 1200px;
     padding: 2rem var(--page-gutter);
+  }
+
+  .home-page__privacy {
+    max-width: 1200px;
+    padding: 0 var(--page-gutter) 0.5rem;
   }
 
   .home-view__copy {
@@ -626,7 +653,8 @@ async function onStartNew(): Promise<void> {
 }
 
 @media (min-width: 1024px) and (max-width: 1399px) and (orientation: landscape) {
-  .home-view {
+  .home-view,
+  .home-page__privacy {
     padding-inline: clamp(2.5rem, 7vw, 5rem);
   }
 }
@@ -647,6 +675,10 @@ async function onStartNew(): Promise<void> {
     row-gap: 1rem;
     max-width: 1440px;
     padding: 2.25rem var(--page-gutter);
+  }
+
+  .home-page__privacy {
+    max-width: 1440px;
   }
 
   .home-view__copy--lead {
@@ -742,7 +774,6 @@ async function onStartNew(): Promise<void> {
 @media (min-width: 1024px) and (orientation: landscape) and (max-height: 700px) {
   .home-view {
     row-gap: 0.72rem;
-    min-height: 100dvh;
     padding-block: 1.25rem;
   }
 

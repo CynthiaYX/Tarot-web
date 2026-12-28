@@ -236,6 +236,11 @@ function assetFor(cardId: CardId): CardAssetState {
       </section>
     </div>
 
+    <!-- 站内评价由 ResultView 注入；只有完整 AI 正文已显示时出现。 -->
+    <div class="reading-result__feedback">
+      <slot name="feedback" />
+    </div>
+
     <!-- 操作按钮走正常文档流，桌面排在两栏之后，手机紧接在解读之后。 -->
     <footer
       class="result-controls"
@@ -285,6 +290,15 @@ function assetFor(cardId: CardId): CardAssetState {
 .reading-result__primary,
 .reading-result__secondary {
   display: contents;
+}
+
+.reading-result__feedback {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.reading-result__feedback:empty {
+  display: none;
 }
 
 .result-question {

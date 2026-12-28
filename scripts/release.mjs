@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { auditWebArtifacts } from './audit-web-artifacts.mjs'
 
@@ -15,11 +16,16 @@ function run(args, env) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
+const { vars } = JSON.parse(
+  readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'),
+)
 const buildEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^(?:VITE_|CLOUDFLARE_|CF_|MODEL_|AI_|TURNSTILE_)/i.test(key),
 ))
 run([process.env.npm_execpath, 'run', 'build'], {
   ...buildEnv,
+  VITE_ANALYTICS_ENABLED: String(vars?.ANALYTICS_ENABLED === 'true'),
+  VITE_FEEDBACK_ENABLED: String(vars?.FEEDBACK_ENABLED === 'true'),
   VITE_BASE_PATH: '/',
   VITE_AI_ENABLED: String(enabled),
   VITE_TURNSTILE_SITE_KEY: enabled ? '0x4AAAAAAG3OmIm2FgfgbFdf' : '',

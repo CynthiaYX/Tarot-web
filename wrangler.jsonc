@@ -15,13 +15,34 @@
     "AI_ENABLED": "false",
     "AI_PROVIDER": "deepseek",
     "AI_MODEL_ID": "deepseek-flash",
-    "AI_PROVIDER_HARD_BUDGET_CONFIGURED": "false"
+    "AI_PROVIDER_HARD_BUDGET_CONFIGURED": "false",
+    "ANALYTICS_ENABLED": "true",
+    "FEEDBACK_ENABLED": "true",
+    "APP_RELEASE_VERSION": "0.1.0"
   },
+  "d1_databases": [
+    {
+      "binding": "PRODUCT_DB",
+      "database_name": "tarot-web-product",
+      "database_id": "93bf2418-2e9c-4bba-892c-590a3561a153",
+      "migrations_dir": "migrations"
+    }
+  ],
   "ratelimits": [
     {
       "name": "AI_RATE_LIMITER",
       "namespace_id": "826714395",
       "simple": { "limit": 3, "period": 60 }
+    },
+    {
+      "name": "ANALYTICS_RATE_LIMITER",
+      "namespace_id": "826714396",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "FEEDBACK_RATE_LIMITER",
+      "namespace_id": "826714397",
+      "simple": { "limit": 10, "period": 60 }
     }
   ]
 }

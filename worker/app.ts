@@ -49,6 +49,7 @@ import {
 } from './logger'
 import { READING_ZH_V5_SYSTEM_PROMPT } from './prompts'
 import { createModelProvider, type FetchLike } from './providers'
+import { ANALYTICS_PATH, FEEDBACK_PATH, handleProductRequest } from './product'
 
 export const INTERPRETATIONS_PATH = '/api/v1/interpretations'
 
@@ -400,6 +401,11 @@ export function createWorker(deps: WorkerDeps = {}) {
         } catch {
           return finish(failure('INTERNAL_ERROR'))
         }
+      }
+
+      // 产品统计与反馈不进入 AI 指标日志；处理函数自行保证 no-store 与稳定错误码。
+      if (pathname === ANALYTICS_PATH || pathname === FEEDBACK_PATH) {
+        return (await handleProductRequest(request, env, pathname)) ?? failure('NOT_FOUND').response
       }
 
       if (isApiPath(pathname)) {

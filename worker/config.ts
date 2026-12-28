@@ -32,6 +32,12 @@ export interface AssetsBinding {
 
 export interface WorkerEnv {
   readonly APP_ENV?: string
+  readonly APP_RELEASE_VERSION?: string
+  readonly ANALYTICS_ENABLED?: string
+  readonly FEEDBACK_ENABLED?: string
+  readonly PRODUCT_DB?: import('./d1').D1Database
+  readonly ANALYTICS_RATE_LIMITER?: RateLimiterBinding
+  readonly FEEDBACK_RATE_LIMITER?: RateLimiterBinding
   readonly AI_ENABLED?: string
   readonly AI_PROVIDER?: string
   readonly AI_MODEL_ID?: string

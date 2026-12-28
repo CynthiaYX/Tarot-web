@@ -83,6 +83,7 @@ npm run assets:all        # fetch + build + overview
 | [`worker/README.md`](worker/README.md) | **AI Worker 运行与真供应商接入**：请求链路、严格契约、假供应商、变量/Secret、限流/预算边界与日志字段。 | 启用 AI 或排查 API 前读。 |
 | [`docs/03-ai-interpretation-plan.md`](docs/03-ai-interpretation-plan.md) | **现行 AI 解牌方案**：模型自主综合、固定牌义元数据、v4 授权与自动请求、缓存、失败语义、绝对质量门槛与未验证边界。 | 了解或改动 AI 解牌前先读。 |
 | [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **验收、发布就绪边界与回滚**：现行链路自检范围、绝对质量门槛、真实启用前检查与已执行的离线自检记录。 | 上线评审前读；没有真实评测的结论不要写成已完成。 |
+| [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md) | **最小使用统计与站内解读评价**：默认关闭、隐私边界、事件与接口、D1/限流配置、上线与验收步骤。 | 启用统计或反馈前读。 |
 
 ## 技术栈（定版，详见架构文档）
 
@@ -100,7 +101,7 @@ npm run assets:all        # fetch + build + overview
 
 所有版本号逐项钉死、不做 semver 浮动；每个选择的取舍理由写在架构文档第 2 章。
 
-首版范围（历史迁移基线，现行 AI 解牌见 [`docs/03`](docs/03-ai-interpretation-plan.md)）：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付、埋点。首版本地规则解牌形态已退役；现行解牌由模型自主综合，无规则基准，AI 失败只提示不可用并手动重试。
+首版范围（历史迁移基线，现行 AI 解牌见 [`docs/03`](docs/03-ai-interpretation-plan.md)）：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付。可选的最小匿名统计与站内解读评价默认关闭，见 [`docs/07`](docs/07-privacy-analytics-feedback.md)。首版本地规则解牌形态已退役；现行解牌由模型自主综合，无规则基准，AI 失败只提示不可用并手动重试。
 
 ## 部署
 
@@ -184,3 +185,5 @@ wrangler.jsonc        Cloudflare Workers 配置
 ## 隐私
 
 浏览器 `localStorage` 的 `tarot.active-session.v2` 保存牌局事实与问题；`tarot.ai-reading-cache.v5` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 4 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、三张牌的牌位/牌名/方向及实际方向下的固定牌义元数据（核心含义、可能表现、失衡方式、辨析与语义线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。
+
+最小匿名统计默认关闭，仅在构建与服务端开关都为 `true` 且用户在首页/提问页明确允许后才发送汇总事件；不采集问题、牌面、解读正文、邮箱、设备指纹、IP、User-Agent 或完整 URL。站内解读评价独立于统计同意，只在完整 AI 正文显示后出现，只保存随机评价凭据、三档评价与所选原因。用户可随时在「隐私与统计」入口拒绝或撤回。详见 [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md)。
