@@ -36,7 +36,10 @@ describe('ProductPrivacy', () => {
     const runtime = makeRuntime()
     const wrapper = mount(ProductPrivacy, { props: { runtime } })
     expect(runtime.consent.choice.value).toBeNull()
-    expect(wrapper.get('[data-testid="product-consent-prompt"]').text()).toContain(COPY.product.consent.prompt)
+    const prompt = wrapper.get('[data-testid="product-consent-prompt"]')
+    expect(prompt.text()).toContain(COPY.product.consent.prompt)
+    expect(prompt.attributes('data-nosnippet')).toBe('')
+    expect(prompt.find('p').text()).toBe(COPY.product.consent.prompt)
     expect(wrapper.find('[data-testid="product-consent-status"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="product-consent-allow"]').trigger('click')

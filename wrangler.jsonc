@@ -7,7 +7,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*"]
+    "run_worker_first": ["/api", "/api/*", "/admin", "/admin/*"]
   },
   "vars": {
     "APP_ENV": "production",
@@ -18,7 +18,11 @@
     "AI_PROVIDER_HARD_BUDGET_CONFIGURED": "false",
     "ANALYTICS_ENABLED": "true",
     "FEEDBACK_ENABLED": "true",
-    "APP_RELEASE_VERSION": "0.1.0"
+    "APP_RELEASE_VERSION": "0.1.0",
+    "ADMIN_HOSTNAME": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "ACCESS_ALLOWED_EMAILS": ""
   },
   "d1_databases": [
     {

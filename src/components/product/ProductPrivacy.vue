@@ -78,6 +78,7 @@ async function closeDetails(): Promise<void> {
       v-if="showPrompt"
       class="product-privacy__prompt"
       data-testid="product-consent-prompt"
+      data-nosnippet
     >
       <p class="product-privacy__text">
         {{ copy.prompt }}

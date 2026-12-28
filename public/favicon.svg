@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+  <title>皮球的塔罗悄悄话</title>
+  <desc>深紫色圆角徽章里，一只灰紫色小猫皮球捧着绘有金色星光的塔罗牌。</desc>
+  <defs>
+    <linearGradient id="bg" x1="96" y1="28" x2="420" y2="490" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#321e4c"/>
+      <stop offset="0.52" stop-color="#1a112b"/>
+      <stop offset="1" stop-color="#0f0a1b"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.38" r="0.62">
+      <stop offset="0" stop-color="#b477df" stop-opacity="0.44"/>
+      <stop offset="0.55" stop-color="#6c3d99" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#6c3d99" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldStroke" x1="100" y1="40" x2="420" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe9a6"/>
+      <stop offset="0.5" stop-color="#d19b44"/>
+      <stop offset="1" stop-color="#f9dc8b"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="176" y1="116" x2="336" y2="362" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e2dcef"/>
+      <stop offset="0.5" stop-color="#b6a7cf"/>
+      <stop offset="1" stop-color="#83709f"/>
+    </linearGradient>
+    <linearGradient id="paw" x1="148" y1="320" x2="364" y2="362" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ded5ed"/>
+      <stop offset="1" stop-color="#9b88b8"/>
+    </linearGradient>
+    <linearGradient id="ear" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#efbccb"/>
+      <stop offset="1" stop-color="#a65f89"/>
+    </linearGradient>
+    <linearGradient id="eyeGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffeb9f"/>
+      <stop offset="0.55" stop-color="#f4c15a"/>
+      <stop offset="1" stop-color="#d88d2e"/>
+    </linearGradient>
+    <linearGradient id="card" x1="188" y1="308" x2="326" y2="470" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6b3798"/>
+      <stop offset="0.5" stop-color="#422168"/>
+      <stop offset="1" stop-color="#27133f"/>
+    </linearGradient>
+    <radialGradient id="star" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fffbe1"/>
+      <stop offset="0.55" stop-color="#ffe08a"/>
+      <stop offset="1" stop-color="#e7a63f"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="squircle">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <circle cx="256" cy="212" r="218" fill="url(#halo)"/>
+
+    <g fill="#f5d789">
+      <circle cx="99" cy="103" r="2.5" opacity="0.78"/>
+      <circle cx="413" cy="92" r="2" opacity="0.62"/>
+      <circle cx="70" cy="300" r="2" opacity="0.55"/>
+      <circle cx="445" cy="272" r="2.3" opacity="0.62"/>
+      <circle cx="120" cy="420" r="1.8" opacity="0.42"/>
+      <circle cx="394" cy="424" r="2" opacity="0.48"/>
+      <path d="M256 66 Q258 75 267 78 Q258 81 256 90 Q254 81 245 78 Q254 75 256 66 Z" opacity="0.82"/>
+      <path d="M89 164 Q91 174 101 177 Q91 180 89 190 Q87 180 77 177 Q87 174 89 164 Z" opacity="0.86"/>
+      <path d="M433 141 Q435 151 445 154 Q435 157 433 167 Q431 157 421 154 Q431 151 433 141 Z" opacity="0.72"/>
+    </g>
+
+    <g id="puck">
+      <path
+        d="M256 354 C211 356 159 345 132 318 C109 295 100 259 101 224 C102 191 108 160 114 135 C117 122 126 119 137 125 L187 151 C209 143 232 139 256 139 C280 139 303 143 325 151 L375 125 C386 119 395 122 398 135 C404 160 410 191 411 224 C412 259 403 295 380 318 C353 345 301 356 256 354 Z"
+        fill="url(#fur)"
+        stroke="#281738"
+        stroke-width="10"
+        stroke-linejoin="round"
+      />
+      <path d="M133 150 Q130 161 128 180 L169 162 Z" fill="url(#ear)"/>
+      <path d="M379 150 Q382 161 384 180 L343 162 Z" fill="url(#ear)"/>
+      <g fill="none" stroke="#6f5a90" stroke-width="6" stroke-linecap="round" opacity="0.5">
+        <path d="M190 159 Q186 170 188 181"/>
+        <path d="M170 165 Q165 175 167 186"/>
+        <path d="M322 159 Q326 170 324 181"/>
+        <path d="M342 165 Q347 175 345 186"/>
+      </g>
+
+      <path d="M256 157 L262 171 L277 177 L262 183 L256 197 L250 183 L235 177 L250 171 Z" fill="#ffe39a" filter="url(#glow)"/>
+
+      <g stroke="#291834" stroke-width="8" stroke-linejoin="round">
+        <path d="M149 223 Q182 193 222 224 Q187 253 149 223 Z" fill="url(#eyeGold)"/>
+        <path d="M363 223 Q330 193 290 224 Q325 253 363 223 Z" fill="url(#eyeGold)"/>
+      </g>
+      <g fill="#24132d">
+        <ellipse cx="188" cy="225" rx="10.5" ry="21"/>
+        <ellipse cx="324" cy="225" rx="10.5" ry="21"/>
+      </g>
+      <g fill="#fffdf2">
+        <circle cx="184" cy="215" r="5"/>
+        <circle cx="320" cy="215" r="5"/>
+        <circle cx="193" cy="235" r="2.3" opacity="0.82"/>
+        <circle cx="329" cy="235" r="2.3" opacity="0.82"/>
+      </g>
+
+      <path d="M244 263 Q256 257 268 263 Q266 276 256 280 Q246 276 244 263 Z" fill="#e896ac" stroke="#321d41" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M256 280 L256 289 M256 289 Q245 300 232 291 M256 289 Q267 300 280 291" fill="none" stroke="#3b264c" stroke-width="6" stroke-linecap="round"/>
+
+      <g fill="none" stroke="#f7d889" stroke-width="6" stroke-linecap="round">
+        <path d="M140 278 L78 266"/>
+        <path d="M140 291 L74 296"/>
+        <path d="M148 303 L90 322"/>
+        <path d="M372 278 L434 266"/>
+        <path d="M372 291 L438 296"/>
+        <path d="M364 303 L422 322"/>
+      </g>
+    </g>
+
+    <g id="tarot-card">
+      <rect x="176" y="308" width="160" height="162" rx="25" fill="#0d0816" opacity="0.4" transform="translate(0 6)"/>
+      <rect x="176" y="308" width="160" height="162" rx="25" fill="url(#card)" stroke="url(#goldStroke)" stroke-width="12"/>
+      <rect x="191" y="323" width="130" height="132" rx="14" fill="none" stroke="#f4d58a" stroke-width="4" opacity="0.55"/>
+      <g fill="#ffe7a3" opacity="0.9">
+        <circle cx="212" cy="346" r="3"/>
+        <circle cx="301" cy="358" r="2.7"/>
+        <circle cx="295" cy="429" r="3"/>
+        <circle cx="216" cy="434" r="2.6"/>
+      </g>
+      <path d="M256 345 Q260 380 294 391 Q260 402 256 437 Q252 402 218 391 Q252 380 256 345 Z" fill="url(#star)" filter="url(#glow)"/>
+    </g>
+
+    <g fill="url(#paw)" stroke="#281738" stroke-width="8" stroke-linejoin="round">
+      <path d="M146 337 C151 320 177 317 189 328 C199 337 195 352 180 357 L157 361 C144 362 139 350 146 337 Z"/>
+      <path d="M366 337 C361 320 335 317 323 328 C313 337 317 352 332 357 L355 361 C368 362 373 350 366 337 Z"/>
+    </g>
+    <g fill="none" stroke="#685486" stroke-width="4" stroke-linecap="round" opacity="0.7">
+      <path d="M162 337 Q160 345 157 351"/>
+      <path d="M175 331 Q173 340 170 347"/>
+      <path d="M350 337 Q352 345 355 351"/>
+      <path d="M337 331 Q339 340 342 347"/>
+    </g>
+  </g>
+
+  <rect id="badge-border" x="22" y="22" width="468" height="468" rx="98" fill="none" stroke="url(#goldStroke)" stroke-width="10"/>
+</svg>

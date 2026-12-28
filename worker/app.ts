@@ -50,6 +50,7 @@ import {
 import { READING_ZH_V5_SYSTEM_PROMPT } from './prompts'
 import { createModelProvider, type FetchLike } from './providers'
 import { ANALYTICS_PATH, FEEDBACK_PATH, handleProductRequest } from './product'
+import { handleAdminRequest, isAdminPath } from './admin'
 
 export const INTERPRETATIONS_PATH = '/api/v1/interpretations'
 
@@ -406,6 +407,14 @@ export function createWorker(deps: WorkerDeps = {}) {
       // 产品统计与反馈不进入 AI 指标日志；处理函数自行保证 no-store 与稳定错误码。
       if (pathname === ANALYTICS_PATH || pathname === FEEDBACK_PATH) {
         return (await handleProductRequest(request, env, pathname)) ?? failure('NOT_FOUND').response
+      }
+
+      // 私有运营看板独立鉴权，不进入 AI 指标日志或公开静态资源回退。
+      if (isAdminPath(pathname)) {
+        return await handleAdminRequest(request, env, {
+          ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
+          now: () => new Date(now()),
+        })
       }
 
       if (isApiPath(pathname)) {

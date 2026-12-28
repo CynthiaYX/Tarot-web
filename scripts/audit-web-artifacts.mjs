@@ -87,7 +87,7 @@ const FORBIDDEN_TEXT_RULES = [
     // 前端误引用了服务端模块，或构建把服务端配置内联进了浏览器包。
     name: 'worker-private-config',
     pattern:
-      /\b(?:TURNSTILE_SECRET_KEY|MODEL_API_KEY|AI_MODEL_ENDPOINT|AI_PROVIDER_HARD_BUDGET_CONFIGURED|AI_RATE_LIMITER|AI_FAKE_SCENARIO|AI_FAKE_RESPONSE_JSON|AI_FAKE_DELAY_MS)\b/gu,
+      /\b(?:TURNSTILE_SECRET_KEY|MODEL_API_KEY|AI_MODEL_ENDPOINT|AI_PROVIDER_HARD_BUDGET_CONFIGURED|AI_RATE_LIMITER|AI_FAKE_SCENARIO|AI_FAKE_RESPONSE_JSON|AI_FAKE_DELAY_MS|ADMIN_HOSTNAME|ACCESS_TEAM_DOMAIN|ACCESS_AUD|ACCESS_ALLOWED_EMAILS)\b/gu,
   },
   {
     // 系统提示词与供应商适配器只属于 Worker；静态产物中不应出现提示词或供应商专有标记。
@@ -101,6 +101,13 @@ const FORBIDDEN_TEXT_RULES = [
 const REQUIRED_INDEX_HTML_SNIPPETS = [
   { name: 'index-html-mount-point', snippet: '<div id="app">' },
   { name: 'index-html-module-script', snippet: '/assets/' },
+]
+
+/** 独立管理入口也必须是挂载点完整的构建产物，并明确禁止搜索引擎收录。 */
+const REQUIRED_ADMIN_INDEX_HTML_SNIPPETS = [
+  { name: 'admin-index-html-mount-point', snippet: '<div id="app">' },
+  { name: 'admin-index-html-module-script', snippet: '/assets/' },
+  { name: 'admin-index-html-noindex', snippet: 'name="robots" content="noindex' },
 ]
 
 function isTextArtifact(path) {
@@ -194,6 +201,40 @@ async function auditIndexHtml(root, issues) {
   }
 }
 
+async function auditAdminIndexHtml(root, issues) {
+  const path = join(root, 'admin', 'index.html')
+  let html
+  try {
+    const details = await stat(path)
+    if (!details.isFile()) {
+      issues.push({
+        file: relative(process.cwd(), path),
+        rule: 'admin-index-html-not-file',
+        context: '',
+      })
+      return
+    }
+    html = await readFile(path, 'utf8')
+  } catch {
+    issues.push({
+      file: relative(process.cwd(), path),
+      rule: 'admin-index-html-missing',
+      context: '',
+    })
+    return
+  }
+
+  for (const check of REQUIRED_ADMIN_INDEX_HTML_SNIPPETS) {
+    if (!html.includes(check.snippet)) {
+      issues.push({
+        file: relative(process.cwd(), path),
+        rule: check.name,
+        context: `expected to contain ${check.snippet}`,
+      })
+    }
+  }
+}
+
 export async function auditWebArtifacts({
   distRoot = resolve(process.cwd(), 'dist'),
 } = {}) {
@@ -210,6 +251,7 @@ export async function auditWebArtifacts({
       })
     }
     await auditIndexHtml(distRoot, issues)
+    await auditAdminIndexHtml(distRoot, issues)
   }
 
   return { ok: issues.length === 0, issues }

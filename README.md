@@ -84,6 +84,7 @@ npm run assets:all        # fetch + build + overview
 | [`docs/03-ai-interpretation-plan.md`](docs/03-ai-interpretation-plan.md) | **现行 AI 解牌方案**：模型自主综合、固定牌义元数据、v4 授权与自动请求、缓存、失败语义、绝对质量门槛与未验证边界。 | 了解或改动 AI 解牌前先读。 |
 | [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **验收、发布就绪边界与回滚**：现行链路自检范围、绝对质量门槛、真实启用前检查与已执行的离线自检记录。 | 上线评审前读；没有真实评测的结论不要写成已完成。 |
 | [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md) | **最小使用统计与站内解读评价**：默认关闭、隐私边界、事件与接口、D1/限流配置、上线与验收步骤。 | 启用统计或反馈前读。 |
+| [`docs/08-admin-analytics.md`](docs/08-admin-analytics.md) | **私有只读运营看板**：Cloudflare Access 配置、只读 API、统计口径、部署与验收。 | 配置管理员访问或核对指标时读。 |
 
 ## 技术栈（定版，详见架构文档）
 

@@ -51,6 +51,11 @@ export interface WorkerEnv {
   readonly AI_FAKE_RESPONSE_JSON?: string
   readonly AI_FAKE_DELAY_MS?: string
   readonly ASSETS?: AssetsBinding
+  /** 私有运营看板：四项全部配置后才允许访问，缺项或空值一律拒绝。 */
+  readonly ADMIN_HOSTNAME?: string
+  readonly ACCESS_TEAM_DOMAIN?: string
+  readonly ACCESS_AUD?: string
+  readonly ACCESS_ALLOWED_EMAILS?: string
 }
 
 export const FAKE_SCENARIOS = [
