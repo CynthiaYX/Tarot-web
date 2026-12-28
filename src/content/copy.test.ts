@@ -13,12 +13,12 @@ describe('用户可见固定文案', () => {
     expect(COPY.home.intro).toBe(
       '有什么心事，想说给皮球听？写下你的问题，翻开塔罗牌，找找藏在画里的小小暗示。',
     )
-    expect(COPY.home.start).toBe('开始一次新探索')
+    expect(COPY.home.start).toBe('写下我的问题')
     expect(COPY.home.continue).toBe('继续上次')
     expect(COPY.home.viewResult).toBe('查看上次结果')
     expect(COPY.question.eyebrow).toBe('STEP 01 · QUESTION')
     expect(COPY.question.title).toBe('先把问题交还给自己')
-    expect(COPY.question.submit).toBe('开始探索')
+    expect(COPY.question.submit).toBe('去洗牌')
     expect(COPY.reading.eyebrow).toBe('STEP 02 · READING FLOW')
     expect(COPY.reading.empty).toBe('当前没有可以恢复的活动牌局。')
     expect(COPY.result.eyebrow).toBe('YOUR READING')
@@ -58,7 +58,7 @@ describe('用户可见固定文案', () => {
   it('提问页说明 AI 自动解读的授权条件、隐私提醒与本地固定牌义保护', () => {
     expect(COPY.ai.consentLabel).toBe('本局启用 AI 自动解读')
     expect(`${COPY.ai.aiNoticeIntro}DeepSeek。`).toBe(
-      '保持勾选时，进入解牌结果页会自动将问题和三张牌的信息发送给 DeepSeek。',
+      '勾选后，进入解牌结果页会自动将问题和三张牌的信息发送给 DeepSeek。',
     )
     expect(COPY.ai.aiNoticePrivacy).toBe(
       '请勿填写敏感信息或未成年人信息，取消勾选仍可查看本地牌面与固定牌义。',

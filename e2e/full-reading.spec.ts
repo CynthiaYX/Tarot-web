@@ -17,6 +17,7 @@ test.describe('步骤 9 · 全新开局到结果页', () => {
     const input = page.getByTestId('question-input')
     const filters = page.getByTestId(/^question-inspiration-/)
     const examples = page.getByTestId(/^question-example-/)
+    await page.locator('.example-disclosure__summary').click()
     const featured = ['relationship', 'career', 'decision'].map((id) => `question-example-${id}-1`)
     const ids = () => examples.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-testid')))
     await expect(filters).toHaveCount(5)

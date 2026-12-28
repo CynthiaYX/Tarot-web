@@ -141,54 +141,102 @@ function submit(): void {
             @input="updateText"
           />
         </section>
+
+        <div
+          v-if="$slots['ai-notice']"
+          class="question-form__ai"
+        >
+          <slot name="ai-notice" />
+        </div>
+
+        <section class="form-block question-form__actions form-actions">
+          <slot name="notices" />
+          <div
+            v-if="errorMessage"
+            id="question-form-error"
+            class="form-message error-message"
+            role="alert"
+            aria-live="polite"
+          >
+            <p class="error-text">{{ errorMessage }}</p>
+            <button
+              v-if="suggestedQuestion"
+              type="button"
+              class="suggestion-button"
+              data-testid="question-suggestion"
+              :disabled="disabled"
+              @click="chooseSuggestion"
+            >
+              {{ COPY.question.suggestionPrefix }}{{ suggestedQuestion }}
+            </button>
+          </div>
+
+          <button
+            class="primary-button submit-button"
+            type="submit"
+            data-testid="question-submit"
+            :disabled="disabled"
+          >
+            {{ disabled ? COPY.question.submitting : COPY.question.submit }}
+          </button>
+        </section>
       </div>
 
       <div class="question-form__guide-column">
-        <section
+        <details
           v-if="groups.length"
-          class="form-block question-form__examples example-list"
-          aria-labelledby="question-example-label"
+          class="form-block question-form__examples example-list example-disclosure"
         >
-          <p
+          <summary
             id="question-example-label"
-            class="hint-label"
+            class="example-disclosure__summary"
           >
-            {{ COPY.question.examplePrompt }}
-          </p>
-          <div
-            class="category-grid"
-            role="group"
-            aria-labelledby="question-example-label"
-          >
-            <button
-              v-for="group in groups"
-              :key="group.id"
-              type="button"
-              class="category-option"
-              :class="{ selected: selectedId === group.id }"
-              :data-testid="`question-inspiration-${group.id}`"
-              :aria-pressed="selectedId === group.id"
-              :disabled="disabled"
-              @click="toggleGroup(group.id)"
+            <span>{{ COPY.question.examplePrompt }}</span>
+            <span
+              class="example-disclosure__hint example-disclosure__hint--open"
+              aria-hidden="true"
+            >{{ COPY.question.exampleHint }}</span>
+            <span
+              class="example-disclosure__hint example-disclosure__hint--close"
+              aria-hidden="true"
+            >{{ COPY.question.exampleCloseHint }}</span>
+          </summary>
+          <div class="example-disclosure__body">
+            <div
+              class="category-grid"
+              role="group"
+              aria-labelledby="question-example-label"
             >
-              {{ group.label }}
+              <button
+                v-for="group in groups"
+                :key="group.id"
+                type="button"
+                class="category-option"
+                :class="{ selected: selectedId === group.id }"
+                :data-testid="`question-inspiration-${group.id}`"
+                :aria-pressed="selectedId === group.id"
+                :disabled="disabled"
+                @click="toggleGroup(group.id)"
+              >
+                {{ group.label }}
+              </button>
+            </div>
+            <button
+              v-for="option in exampleOptions"
+              :key="option.id"
+              type="button"
+              class="example-button"
+              :data-testid="`question-example-${option.id}`"
+              :disabled="disabled"
+              @click="chooseExample(option.text)"
+            >
+              <span
+                v-if="!selectedId"
+                class="example-category"
+              >{{ option.label }}</span>{{ option.text }}
             </button>
           </div>
-          <button
-            v-for="option in exampleOptions"
-            :key="option.id"
-            type="button"
-            class="example-button"
-            :data-testid="`question-example-${option.id}`"
-            :disabled="disabled"
-            @click="chooseExample(option.text)"
-          >
-            <span
-              v-if="!selectedId"
-              class="example-category"
-            >{{ option.label }}</span>{{ option.text }}
-          </button>
-        </section>
+        </details>
         <section
           v-if="$slots.guidance"
           class="form-block question-form__guidance"
@@ -196,45 +244,6 @@ function submit(): void {
           <slot name="guidance" />
         </section>
       </div>
-
-      <div
-        v-if="$slots['ai-notice']"
-        class="question-form__ai"
-      >
-        <slot name="ai-notice" />
-      </div>
-
-      <section class="form-block question-form__actions form-actions">
-        <slot name="notices" />
-        <div
-          v-if="errorMessage"
-          id="question-form-error"
-          class="form-message error-message"
-          role="alert"
-          aria-live="polite"
-        >
-          <p class="error-text">{{ errorMessage }}</p>
-          <button
-            v-if="suggestedQuestion"
-            type="button"
-            class="suggestion-button"
-            data-testid="question-suggestion"
-            :disabled="disabled"
-            @click="chooseSuggestion"
-          >
-            {{ COPY.question.suggestionPrefix }}{{ suggestedQuestion }}
-          </button>
-        </div>
-
-        <button
-          class="primary-button submit-button"
-          type="submit"
-          data-testid="question-submit"
-          :disabled="disabled"
-        >
-          {{ disabled ? COPY.question.submitting : COPY.question.submit }}
-        </button>
-      </section>
     </div>
   </form>
 </template>
@@ -257,7 +266,7 @@ function submit(): void {
   flex-shrink: 0;
 }
 
-// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 输入 → 示例 → 引导 → AI 说明 → 提交。
+// 手机与竖屏保持自然的单列 DOM 顺序：标题 → 输入 → AI 选择 → 提交 → 参考示例 → 引导。
 // 布局容器用 display: contents 展开，不额外制造间距，也不改变键盘顺序。
 .question-form__fields,
 .question-form__input-column,
@@ -389,6 +398,54 @@ function submit(): void {
   line-height: 1.5;
 }
 
+.example-disclosure {
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.125rem;
+}
+
+.example-disclosure__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: var(--touch-target);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  line-height: 1.5;
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.example-disclosure__hint {
+  flex: none;
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.example-disclosure__hint--close,
+.example-disclosure[open] .example-disclosure__hint--open {
+  display: none;
+}
+
+.example-disclosure[open] .example-disclosure__hint--close {
+  display: inline;
+}
+
+.example-disclosure__body {
+  padding-top: 0.5rem;
+}
+
 .example-category {
   margin-inline-end: 0.5em;
   color: var(--color-accent);
@@ -516,77 +573,25 @@ function submit(): void {
   .question-form__input-column {
     grid-column: 1;
     grid-row: 1;
-    gap: 1rem;
+    gap: 0.875rem;
   }
 
   .question-form__guide-column {
     grid-column: 2;
     grid-row: 1;
-    gap: 1.25rem;
-  }
-
-  .question-form__actions {
-    grid-column: 1;
-    grid-row: 2;
-    align-self: start;
-  }
-
-  // 右下角与提交区并存：AI 说明不挤占左栏操作，也不遮挡表单内容。
-  .question-form__ai {
-    grid-column: 2;
-    grid-row: 2;
-    align-self: start;
-  }
-
-  // 收起时两栏共用弹性中行；展开后恢复两行，避免隐私长文把提交按钮推到底部。
-  .question-form__fields:has(.question-form__ai details:not([open])) {
-    grid-template-rows: auto 1fr auto;
-
-    .question-form__input-column {
-      grid-row: 1 / 3;
-      align-self: stretch;
-    }
-
-    .question-form__input {
-      display: flex;
-      flex-direction: column;
-      flex-grow: 1;
-    }
-
-    .question-input {
-      flex-grow: 1;
-    }
-
-    .question-form__actions {
-      grid-row: 3;
-    }
-
-    .question-form__ai {
-      grid-row: 2 / 4;
-      align-self: end;
-    }
+    gap: 1rem;
   }
 
   .question-form__examples {
-    display: flex;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    gap: 0.5rem;
     width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 0.25rem 0.875rem;
+    background: rgba(33, 22, 44, 0.38);
   }
 
-  // 右侧灵感区与左侧输入区标题顶端对齐。
   .category-grid {
-    flex: 0 0 100%;
-    margin-top: 0;
-  }
-
-  .hint-label {
-    flex: 0 0 100%;
-    color: var(--color-text);
-    font-size: var(--font-size-label);
-    font-weight: 600;
-    line-height: 1.5;
+    margin-top: 0.25rem;
   }
 
   .category-option {
@@ -594,17 +599,14 @@ function submit(): void {
     padding-inline: 0.625rem;
   }
 
-  // 横屏有足够的纵向空间：给自由书写一个明确的大输入区，
-  // 不让表单看起来像一条窄评论框；手机上仍保持 7.5rem 的紧凑高度。
   .question-input {
-    min-height: 14rem;
+    min-height: 11rem;
   }
 
   // 桌面把示例从窄条改成右栏的圆角选项，长句在选项内部自然换行。
   .example-button {
-    flex: 0 0 100%;
     width: 100%;
-    margin-top: 0;
+    margin-top: 0.5rem;
     padding: 0.5rem 1rem;
     border-radius: 1rem;
     font-size: var(--font-size-sm);
@@ -629,7 +631,7 @@ function submit(): void {
   }
 
   .question-form__guide-column {
-    gap: 1.5rem;
+    gap: 1.25rem;
   }
 
   .section-label {
@@ -646,14 +648,14 @@ function submit(): void {
   }
 
   .question-input {
-    min-height: 15rem;
+    min-height: 13rem;
     margin-top: 0.625rem;
     padding: 1rem 1.125rem;
     font-size: 1.0625rem;
     line-height: 1.75;
   }
 
-  .hint-label {
+  .example-disclosure__summary {
     font-size: var(--font-size-base);
   }
 

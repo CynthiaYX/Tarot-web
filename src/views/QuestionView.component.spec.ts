@@ -65,7 +65,7 @@ describe('QuestionView', () => {
     expect(wrapper.text()).not.toContain('塔罗仅用于自我探索与行动启发')
     expect(wrapper.text()).not.toContain('不能替代医疗、法律、投资、财务或其他专业意见')
     expect(wrapper.find('[aria-pressed="true"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('开始探索')
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('去洗牌')
   })
 
   it.each(['idle', 'empty', 'restored'] as const)(
@@ -89,7 +89,7 @@ describe('QuestionView', () => {
 
     expect(wrapper.get('[data-testid="recovery-notice"]').text()).toContain(recoveryMessage)
     expect(wrapper.text().indexOf(recoveryMessage)).toBeLessThan(
-      wrapper.text().indexOf('开始探索'),
+      wrapper.text().indexOf('去洗牌'),
     )
   })
 
@@ -118,7 +118,7 @@ describe('QuestionView', () => {
   it('submits only example text without restoring AI consent or selecting a group', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    await consent.setValue(false)
+    expect(consent.element.checked).toBe(false)
     await wrapper.get('[data-testid="question-example-relationship-1"]').trigger('click')
 
     const text = '我们最近总约不到一起，我想多见几面，怎么开口才不像在催？'
@@ -154,16 +154,18 @@ describe('QuestionView', () => {
     },
   )
 
-  it('shows two summary sentences; AI is checked by default and authorized for this session on submit', async () => {
+  it('shows the local summary first; AI is opt-in and authorized for this session on submit', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
 
     const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
+    const typeSummary = wrapper.get('[data-testid="reading-type-summary"]')
     const summaries = notice.findAll('.ai-notice__copy')
     expect(summaries.map((summary) => summary.text())).toEqual([
       `${COPY.ai.aiNoticeIntro}${AI_TEST_CONFIG.providerName}。`,
       COPY.ai.aiNoticePrivacy,
     ])
+    expect(typeSummary.text()).toBe(COPY.question.localSummary)
     const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
     expect(details.element.open).toBe(false)
     expect(details.get('summary').text()).toBe(COPY.ai.privacyDetailsLabel)
@@ -179,11 +181,17 @@ describe('QuestionView', () => {
     expect(details.findAll('a').every((link) => link.attributes('target') === '_blank')).toBe(true)
     expect(details.findAll('a').every((link) => link.attributes('rel') === 'noopener noreferrer')).toBe(true)
     expect(wrapper.text().indexOf(notice.text())).toBeLessThan(
-      wrapper.text().indexOf('开始探索'),
+      wrapper.text().indexOf('去洗牌'),
     )
 
     const consent = notice.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(true)
+    expect(consent.element.checked).toBe(false)
+    await consent.setValue(true)
+    expect(typeSummary.text()).toBe(COPY.question.aiSummary(AI_TEST_CONFIG.providerName))
+    expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
+      `${COPY.ai.aiNoticeIntro}${AI_TEST_CONFIG.providerName}。`,
+      COPY.ai.aiNoticePrivacy,
+    ])
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
@@ -194,12 +202,10 @@ describe('QuestionView', () => {
     expect(consent.element.checked).toBe(false)
   })
 
-  it('submits a local-only session without AI authorization when the default check is removed', async () => {
+  it('submits a local-only session without AI authorization unless the user opts in', async () => {
     const { wrapper, pinia } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
-    expect(consent.element.checked).toBe(true)
-    await consent.setValue(false)
     expect(consent.element.checked).toBe(false)
 
     await enterQuestion(wrapper)
@@ -215,6 +221,8 @@ describe('QuestionView', () => {
     const { wrapper, pinia, router } = await mountPage({}, { aiConfig: AI_TEST_CONFIG })
     const readingStore = useReadingStore(pinia)
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
+    expect(consent.element.checked).toBe(false)
+    await consent.setValue(true)
     expect(consent.element.checked).toBe(true)
     await consent.setValue(false)
 
@@ -240,19 +248,23 @@ describe('QuestionView', () => {
       aiConfig: { ...AI_TEST_CONFIG, providerName: fullProviderName },
     })
     const notice = wrapper.get('[data-testid="ai-disclosure-notice"]')
+    const typeSummary = wrapper.get('[data-testid="reading-type-summary"]')
     const consent = wrapper.get<HTMLInputElement>('[data-testid="ai-consent"]')
     const details = notice.get<HTMLDetailsElement>('[data-testid="ai-privacy-details"]')
 
-    expect(consent.element.checked).toBe(true)
+    expect(consent.element.checked).toBe(false)
     expect(notice.findAll('.ai-notice__copy').map((summary) => summary.text())).toEqual([
       `${COPY.ai.aiNoticeIntro}DeepSeek。`,
       COPY.ai.aiNoticePrivacy,
     ])
+    expect(typeSummary.text()).toBe(COPY.question.localSummary)
     expect(details.element.open).toBe(false)
     expect(details.get('[data-testid="ai-provider-name"]').text()).toBe(fullProviderName)
     expect(details.get('[data-testid="ai-provider-retention"]').text()).toBe(
       AI_TEST_CONFIG.providerRetention,
     )
+    await consent.setValue(true)
+    expect(typeSummary.text()).toBe(COPY.question.aiSummary(fullProviderName))
 
     await details.get('summary').trigger('click')
     expect(details.element.open).toBe(true)
@@ -269,6 +281,7 @@ describe('QuestionView', () => {
       `${COPY.ai.aiNoticeIntro}DeepSeek。`,
       COPY.ai.aiNoticePrivacy,
     ])
+    expect(typeSummary.text()).toBe(COPY.question.localSummary)
   })
 
   it('shows no AI disclosure and records no AI marker when the feature is disabled', async () => {
@@ -295,7 +308,7 @@ describe('QuestionView', () => {
       '原记录已保留',
     )
     expect(wrapper.text().indexOf(COPY.errors.versionOutdated)).toBeLessThan(
-      wrapper.text().indexOf('开始探索'),
+      wrapper.text().indexOf('去洗牌'),
     )
   })
 
@@ -316,7 +329,7 @@ describe('QuestionView', () => {
       }),
     )
     expect(router.currentRoute.value.path).toBe(READING_ROUTES.session)
-    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('开始探索')
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('去洗牌')
   })
 
   it('replaces an existing session with explicit confirmation and no prompt', async () => {
@@ -327,6 +340,7 @@ describe('QuestionView', () => {
     expect(wrapper.text()).not.toContain('提交新问题后会直接替换')
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
+    settleConfirm(true)
     await flushPromises()
 
     expect(readingStore.replaceSession).toHaveBeenCalledWith(
@@ -349,6 +363,7 @@ describe('QuestionView', () => {
       wrapper.get('form').trigger('submit'),
       wrapper.get('form').trigger('submit'),
     ])
+    settleConfirm(true)
     await flushPromises()
 
     expect(replace).toHaveBeenCalledTimes(1)
@@ -370,6 +385,47 @@ describe('QuestionView', () => {
     expect(wrapper.text()).toContain('牌局已保存，但页面暂时无法打开，请从首页继续。')
   })
 
+  it('keeps the original session when replacement is cancelled, then confirms an edited question', async () => {
+    const original = session('selecting', null, '保留这个问题')
+    const { wrapper, router, pinia } = await mountPage({ session: original })
+    const readingStore = useReadingStore(pinia)
+    const input = wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]')
+
+    await enterQuestion(wrapper, '换一个问题')
+    await wrapper.get('form').trigger('submit')
+    settleConfirm(false)
+    await flushPromises()
+    expect(readingStore.session).toEqual(original)
+    expect(readingStore.replaceSession).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe(READING_ROUTES.question)
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('去洗牌')
+
+    await input.setValue('取消后改了问题')
+    await wrapper.get('form').trigger('submit')
+    settleConfirm(true)
+    await flushPromises()
+    expect(readingStore.replaceSession).toHaveBeenCalledTimes(1)
+    expect(readingStore.replaceSession).toHaveBeenCalledWith(
+      expect.objectContaining({ question: { text: '取消后改了问题' } }),
+      { confirmed: true },
+    )
+    expect(input.element.value).toBe('取消后改了问题')
+    expect(wrapper.get('[data-testid="question-submit"]').text()).toBe('去洗牌')
+  })
+
+  it('starts a blank draft for a new exploration while keeping the recoverable session', async () => {
+    const original = session('selecting', null, '保留这个问题')
+    const { wrapper, pinia } = await mountWebComponent(QuestionView, {
+      initialRoute: '/question?mode=new',
+      initialState: { reading: { session: original } },
+    })
+
+    expect(
+      wrapper.get<HTMLTextAreaElement>('[data-testid="question-input"]').element.value,
+    ).toBe('')
+    expect(useReadingStore(pinia).session).toEqual(original)
+  })
+
   it('keeps the existing session when replacement storage fails', async () => {
     const original = session('selecting', null, '保留这个问题')
     const { wrapper, router, pinia } = await mountPage({ session: original })
@@ -380,6 +436,7 @@ describe('QuestionView', () => {
 
     await enterQuestion(wrapper)
     await wrapper.get('form').trigger('submit')
+    settleConfirm(true)
     await flushPromises()
 
     expect(readingStore.session).toEqual(original)

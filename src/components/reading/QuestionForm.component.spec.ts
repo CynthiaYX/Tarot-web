@@ -11,7 +11,7 @@ const filters = '[data-testid^="question-inspiration-"]'
 const options = '[data-testid^="question-example-"]'
 
 describe('QuestionForm', () => {
-  it('keeps input before optional examples, guidance, notices and submission', () => {
+  it('groups input, AI choice, error and submit before collapsed optional examples', () => {
     const wrapper = mount(QuestionForm, {
       props: { text: '', errorMessage: '请先填写问题' },
       slots: {
@@ -20,12 +20,13 @@ describe('QuestionForm', () => {
       },
     })
     let previous = -1
-    for (const label of ['页面标题', '写下此刻想探索的问题', '不知道怎么问？看看示例',
-      '提问说明', 'AI 说明', '当前牌局提醒', '请先填写问题', '开始探索']) {
+    for (const label of ['页面标题', '写下此刻想探索的问题', 'AI 说明',
+      '当前牌局提醒', '请先填写问题', '去洗牌', '不知道怎么问？', '提问说明']) {
       const index = wrapper.text().indexOf(label)
       expect(index, label).toBeGreaterThan(previous)
       previous = index
     }
+    expect(wrapper.get('.example-disclosure').attributes('open')).toBeUndefined()
   })
 
   it.each(INSPIRATIONS)('filters $label locally, fills only text and toggles back', async (group) => {

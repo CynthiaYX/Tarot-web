@@ -10,6 +10,7 @@ import ReadingEnhancementStatus from '@/components/reading/ReadingEnhancementSta
 import ReadingResultView from '@/components/reading/ReadingResultView.vue'
 import LocalFactsView from '@/components/reading/LocalFactsView.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import { useConfirm } from '@/components/ui/confirm'
 import { warnToast, useToast } from '@/components/ui/toast'
 import {
   createBrowserReadingEnhancer,
@@ -44,7 +45,8 @@ import {
  *
  *   - 取当前活动牌局的三牌事实与问题文本，AI 正文只存于独立缓存；
  *   - 注入牌面适配器并处理单张重试（00 §4.10 的失败文案）；
- *   - 「重新开始」清局 → `/question`；「清除本次」清局 → `/`；
+ *   - 「换个问题」清局 → `/question`；「回首页，保留本次」不清局；
+ *   - 「清除本次记录」二次确认后清局 → `/`，取消或失败时保留牌局；
  *   - 清局失败保留牌局，导航失败给出「旧牌局已清除……」并留在兜底块。
  *
  * 计划里明确了适配器注入的边界：生产走 composable 内部的运行时适配器，
@@ -62,6 +64,7 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+const dialog = useConfirm()
 const readingStore = useReadingStore()
 const { currentSession, recoveryMessage, recoveryStatus } = storeToRefs(readingStore)
 const toast = useToast()
@@ -187,8 +190,30 @@ function onRestart(): void {
   void leaveTo(READING_ROUTES.question, RESTART_CLEAR_FAILED)
 }
 
-function onDismiss(): void {
-  void leaveTo(READING_ROUTES.home, CLEAR_FAILED)
+async function onDismiss(): Promise<void> {
+  if (busy.value) return
+  if (readingStore.currentSession) {
+    const confirmed = await dialog.confirm({
+      title: COPY.result.clearConfirmTitle,
+      content: COPY.result.clearConfirmContent,
+      confirmText: COPY.result.clearConfirm,
+    })
+    if (!confirmed) return
+  }
+  await leaveTo(READING_ROUTES.home, CLEAR_FAILED)
+}
+
+async function onKeepHome(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  actionMessage.value = null
+  try {
+    await router.replace(READING_ROUTES.home)
+  } catch {
+    actionMessage.value = COPY.home.navigationFailed
+  } finally {
+    busy.value = false
+  }
 }
 
 async function onFallbackHome(): Promise<void> {
@@ -298,7 +323,7 @@ onMounted(() => {
             :disabled="busy"
             @click="onDismiss"
           >
-            {{ COPY.result.clear }}
+            {{ COPY.result.clearAndHome }}
           </button>
         </div>
       </div>
@@ -317,14 +342,45 @@ onMounted(() => {
         >
           {{ COPY.ai.blockedNote }}
         </p>
+        <div class="result-view__actions">
+          <button
+            class="result-view__button"
+            type="button"
+            data-testid="result-restart"
+            :disabled="busy"
+            @click="onRestart"
+          >
+            {{ COPY.result.restart }}
+          </button>
+          <button
+            class="result-view__button result-view__button--secondary"
+            type="button"
+            data-testid="result-keep-home"
+            :disabled="busy"
+            @click="onKeepHome"
+          >
+            {{ COPY.result.homeKeep }}
+          </button>
+          <button
+            class="result-view__button result-view__button--secondary"
+            type="button"
+            data-testid="result-clear"
+            :disabled="busy"
+            @click="onDismiss"
+          >
+            {{ COPY.result.clearAndHome }}
+          </button>
+        </div>
       </div>
       <ReadingResultView
         v-if="!questionBlocked && !aiBlockedAssessment && displayedResult"
         :result="displayedResult"
         :assets="assetsByCardId"
         :question="questionText"
+        synthesis-first
         @restart="onRestart"
         @clear="onDismiss"
+        @home-keep="onKeepHome"
         @asset-retry="onAssetRetry"
       >
         <template #enhancement>
@@ -344,6 +400,7 @@ onMounted(() => {
         :question="questionText"
         @restart="onRestart"
         @clear="onDismiss"
+        @home-keep="onKeepHome"
         @asset-retry="onAssetRetry"
       >
         <template #enhancement>

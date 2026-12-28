@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useReadingStore } from '@/stores/reading'
 import {
   READING_PHASE_LABELS,
@@ -26,9 +26,8 @@ import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
  * 三处行为对应 00 §7 的入口约束：
  *
  *   - 「继续上次」按恢复出的阶段走 `routeForContinue`（question / reading / result）；
- *   - 「开始一次新探索」在**不做二次确认**的前提下清掉旧牌局，再进 `/question`；
- *     清局失败必须停在首页并说明，绝不能带着旧牌局进提问页；
- *   - 清局成功但跳转失败时，提示「旧牌局已清除」，避免用户以为还能继续。
+ *   - 有牌局时突出「继续上次 / 查看上次结果」，换个问题只进入空白草稿页；
+ *   - 进入提问页和写草稿都不会清除旧牌局，只有用户提交并确认替换后才写入新局。
  */
 const router = useRouter()
 const readingStore = useReadingStore()
@@ -58,6 +57,9 @@ const isCompleted = computed(() => readingStore.currentSession?.phase === 'compl
 const continueLabel = computed(() =>
   isCompleted.value ? COPY.home.viewResult : COPY.home.continue,
 )
+const startLabel = computed(() =>
+  hasActiveSession.value ? COPY.home.newExploration : COPY.home.start,
+)
 const showRecoveryNote = computed(
   () =>
     readingStore.recoveryStatus === 'invalid-cleared' ||
@@ -78,7 +80,11 @@ const unconsentedAiConfig = computed(() => {
   return config
 })
 
-async function goTo(route: string): Promise<boolean> {
+function setCtaEngaged(engaged: boolean): void {
+  ctaEngaged.value = engaged
+}
+
+async function goTo(route: RouteLocationRaw): Promise<boolean> {
   try {
     await router.push(route)
     return true
@@ -100,26 +106,13 @@ async function onStartNew(): Promise<void> {
   if (busy.value) return
   busy.value = true
   navigationMessage.value = null
-
-  const hadSession = hasActiveSession.value
-  if (hadSession) {
-    try {
-      readingStore.clearActiveSession()
-    } catch {
-      // 清局失败：留在首页，旧牌局仍在本地 —— 明确告知，不跳转。
-      navigationMessage.value =
-        readingStore.recoveryMessage ?? COPY.home.clearFailed
-      busy.value = false
-      return
-    }
-  }
-
-  const opened = await goTo(READING_ROUTES.question)
+  const destination = hasActiveSession.value
+    ? { path: READING_ROUTES.question, query: { mode: 'new' } }
+    : READING_ROUTES.question
+  const opened = await goTo(destination)
   busy.value = false
   if (!opened) {
-    navigationMessage.value = hadSession
-      ? COPY.home.startAfterClearFailed
-      : COPY.home.navigationFailed
+    navigationMessage.value = COPY.home.navigationFailed
   }
 }
 </script>
@@ -171,6 +164,7 @@ async function onStartNew(): Promise<void> {
             >{{ phrase }}</span>
           </span>
         </p>
+        <p class="home-view__flow">{{ COPY.home.flow }}</p>
 
         <RecoveryNotice
           :message="readingStore.recoveryMessage"
@@ -186,10 +180,14 @@ async function onStartNew(): Promise<void> {
           <p class="home-view__session-phase">{{ activePhaseLabel }}</p>
           <p class="home-view__session-question">{{ questionText }}</p>
           <button
-            class="home-view__button home-view__button--ghost"
+            class="home-view__button home-view__button--primary"
             type="button"
             data-testid="home-continue"
             :disabled="busy"
+            @pointerenter="ctaEngaged = true"
+            @pointerleave="ctaEngaged = false"
+            @focus="ctaEngaged = true"
+            @blur="ctaEngaged = false"
             @click="onContinue"
           >
             {{ continueLabel }}
@@ -204,17 +202,18 @@ async function onStartNew(): Promise<void> {
         />
 
         <button
-          class="home-view__button home-view__button--primary"
+          class="home-view__button"
+          :class="hasActiveSession ? 'home-view__button--ghost' : 'home-view__button--primary'"
           type="button"
           data-testid="home-start"
           :disabled="busy"
-          @pointerenter="ctaEngaged = true"
-          @pointerleave="ctaEngaged = false"
-          @focus="ctaEngaged = true"
-          @blur="ctaEngaged = false"
+          @pointerenter="setCtaEngaged(!hasActiveSession)"
+          @pointerleave="setCtaEngaged(false)"
+          @focus="setCtaEngaged(!hasActiveSession)"
+          @blur="setCtaEngaged(false)"
           @click="onStartNew"
         >
-          {{ COPY.home.start }}
+          {{ startLabel }}
         </button>
 
         <p
@@ -334,6 +333,14 @@ async function onStartNew(): Promise<void> {
 
 .home-view__intro-sentence {
   display: block;
+}
+
+.home-view__flow {
+  margin: 0;
+  color: var(--color-accent);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.04em;
+  line-height: 1.6;
 }
 
 .home-view__oracle {
@@ -707,6 +714,11 @@ async function onStartNew(): Promise<void> {
       var(--color-surface);
   }
 
+  .home-view__session .home-view__button--primary {
+    align-self: stretch;
+    width: 100%;
+  }
+
   .home-view__session-title {
     font-size: var(--font-size-base);
   }
@@ -718,16 +730,6 @@ async function onStartNew(): Promise<void> {
   .home-view__session-question {
     font-size: var(--font-size-base);
     line-height: 1.6;
-  }
-
-  .home-view__session .home-view__button--ghost {
-    align-self: flex-start;
-    width: auto;
-    min-width: 8.75rem;
-    min-height: var(--touch-target);
-    padding: 0.5rem 1rem;
-    border-color: var(--color-border);
-    font-size: var(--font-size-sm);
   }
 
   .home-view__warning,

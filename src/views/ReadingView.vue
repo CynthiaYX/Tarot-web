@@ -343,8 +343,18 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-else-if="currentPhase === 'selecting'">
-              <p class="control-hint control-count">{{ COPY.reading.controls.selectingCount(selectedCount) }}</p>
-              <p class="control-subhint">{{ COPY.reading.controls.selectingHint }}</p>
+              <p
+                class="control-hint control-count"
+                role="status"
+                aria-live="polite"
+              >
+                {{ COPY.reading.controls.selectingCount(selectedCount) }}
+              </p>
+              <p class="control-subhint">
+                {{ selectedCount === 2
+                  ? COPY.reading.controls.lastCardHint
+                  : COPY.reading.controls.selectingHint }}
+              </p>
             </template>
 
             <p

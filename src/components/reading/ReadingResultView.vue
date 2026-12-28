@@ -22,6 +22,7 @@ interface ReadingResultViewProps {
   readonly result: ReadingResult
   readonly assets: Readonly<Record<string, CardAssetState>>
   readonly question?: string
+  readonly synthesisFirst?: boolean
 }
 
 const props = defineProps<ReadingResultViewProps>()
@@ -29,6 +30,7 @@ const props = defineProps<ReadingResultViewProps>()
 const emit = defineEmits<{
   restart: []
   clear: []
+  homeKeep: []
   assetRetry: [cardId: CardId]
 }>()
 
@@ -91,6 +93,19 @@ function assetFor(cardId: CardId): CardAssetState {
       </header>
 
       <section
+        v-if="props.synthesisFirst"
+        class="result-block result-block--synthesis"
+        data-block="synthesis"
+      >
+        <h2 class="section-title">
+          {{ COPY.result.synthesisTitle }}
+        </h2>
+        <p class="section-copy">
+          {{ props.result.synthesis }}
+        </p>
+      </section>
+
+      <section
         class="result-block"
         data-block="cards"
       >
@@ -136,6 +151,7 @@ function assetFor(cardId: CardId): CardAssetState {
 
     <div class="reading-result__secondary">
       <section
+        v-if="!props.synthesisFirst"
         class="result-block"
         data-block="synthesis"
       >
@@ -217,6 +233,14 @@ function assetFor(cardId: CardId): CardAssetState {
         @click="emit('restart')"
       >
         {{ COPY.result.restart }}
+      </button>
+      <button
+        class="result-button result-button--ghost"
+        type="button"
+        data-testid="result-keep-home"
+        @click="emit('homeKeep')"
+      >
+        {{ COPY.result.homeKeep }}
       </button>
       <button
         class="result-button result-button--ghost"

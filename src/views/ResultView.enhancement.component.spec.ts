@@ -5,6 +5,7 @@ import ResultView from '@/views/ResultView.vue'
 import { COPY } from '@/content/copy'
 import { TAROT_CARD_DEFINITIONS, TAROT_DISCLAIMER } from '@/content/tarot'
 import { dismissToast } from '@/components/ui/toast'
+import { settleConfirm } from '@/components/ui/confirm'
 import { useReadingStore } from '@/stores/reading'
 import { HARNESS_ROUTES, mountWebComponent } from '@/test/component/harness'
 import { createCompletedSession } from '@/test/component/fixtures'
@@ -510,6 +511,7 @@ describe('ResultView · 逐局 AI 解读', () => {
       throw new Error('storage blocked')
     })
     await mounted.wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushView()
     expect(call.signal.aborted).toBe(false)
     expect(mounted.wrapper.find('[data-testid="result-message"]').text()).toBe(COPY.result.errors.clearFailed)
@@ -524,6 +526,7 @@ describe('ResultView · 逐局 AI 解读', () => {
       mounted.readingStore.$patch({ session: null })
     })
     await mounted.wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushView()
     expect(mounted.readingStore.currentSession).toBeNull()
     expect(mounted.wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)
@@ -542,6 +545,7 @@ describe('ResultView · 逐局 AI 解读', () => {
       mounted.readingStore.$patch({ session: null })
     })
     await mounted.wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushView()
     expect(call.signal.aborted).toBe(true)
     expect(mounted.readingStore.currentSession).toBeNull()

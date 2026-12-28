@@ -177,9 +177,9 @@ async function expectMobileLayout(page: Page, slug: (typeof PAGES)[number]['slug
     const ordered = await Promise.all(
       [
         ['输入框', '.question-input'],
+        ['提交按钮', '.question-form__actions'],
         ['示例问题', '.question-form__examples'],
         ['自我观察边界', '.question-page__boundary'],
-        ['提交按钮', '.question-form__actions'],
       ].map(async ([name, selector]) => ({ name, box: await boxOf(page.locator(selector)) })),
     )
     expectTopOrder(ordered)

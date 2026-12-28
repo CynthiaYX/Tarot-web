@@ -8,6 +8,7 @@ import {
 } from '@/adapters/assets/card-assets'
 import { createCardAssetManifest } from '@/content/tarot'
 import { dismissToast, useToast } from '@/components/ui/toast'
+import { settleConfirm } from '@/components/ui/confirm'
 import { useReadingStore } from '@/stores/reading'
 import { HARNESS_ROUTES, mountWebComponent } from '@/test/component/harness'
 import {
@@ -115,6 +116,7 @@ describe('ResultView', () => {
     mockClearSuccess(readingStore)
 
     await wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushPromises()
 
     expect(readingStore.clearActiveSession).toHaveBeenCalledTimes(1)
@@ -134,6 +136,7 @@ describe('ResultView', () => {
     )
 
     await wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushPromises()
     expect(wrapper.get('[data-testid="result-message"]').text()).toBe(
       CLEAR_FAILED,
@@ -141,6 +144,24 @@ describe('ResultView', () => {
 
     expect(replace).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="reading-facts"]').exists()).toBe(true)
+  })
+
+  it('取消清除会保留牌局；保留本次只返回首页且不清局', async () => {
+    const { wrapper, replace, readingStore } = await mountResultView()
+    mockClearSuccess(readingStore)
+
+    await wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(false)
+    await flushPromises()
+    expect(readingStore.clearActiveSession).not.toHaveBeenCalled()
+    expect(readingStore.currentSession).not.toBeNull()
+    expect(replace).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="result-keep-home"]').trigger('click')
+    await flushPromises()
+    expect(readingStore.clearActiveSession).not.toHaveBeenCalled()
+    expect(readingStore.currentSession).not.toBeNull()
+    expect(replace).toHaveBeenCalledWith('/')
   })
 
   it('清局成功但跳转失败：给出兜底文案与返回首页入口', async () => {

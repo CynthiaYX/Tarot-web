@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { COPY } from '@/content/copy'
+import { settleConfirm } from '@/components/ui/confirm'
 import { useReadingStore } from '@/stores/reading'
 import { mountWebComponent } from '@/test/component/harness'
 import {
@@ -98,6 +99,7 @@ describe('安全边界组件接线（02）', () => {
     )
 
     await failed.wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushPromises()
     expect(failed.wrapper.get('[data-testid="result-message"]').text()).toBe(
       COPY.result.errors.clearFailed,
@@ -130,6 +132,7 @@ describe('安全边界组件接线（02）', () => {
     ).toBe(false)
 
     await cleared.wrapper.get('[data-testid="result-clear"]').trigger('click')
+    settleConfirm(true)
     await flushPromises()
     expect(clearedStore.clearActiveSession).toHaveBeenCalledTimes(1)
     expect(replace).toHaveBeenCalledWith('/')

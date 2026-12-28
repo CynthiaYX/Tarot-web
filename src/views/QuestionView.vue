@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { prewarmTurnstile } from '@/adapters/ai/turnstile-prewarm'
 import { useReadingStore } from '@/stores/reading'
 import { validateQuestionDraft } from '@/features/reading/question-form'
@@ -9,6 +9,7 @@ import { READING_ROUTES } from '@/features/reading/routes'
 import QuestionForm from '@/components/reading/QuestionForm.vue'
 import AiDisclosureNotice from '@/components/reading/AiDisclosureNotice.vue'
 import RecoveryNotice from '@/components/ui/RecoveryNotice.vue'
+import { useConfirm } from '@/components/ui/confirm'
 import { COPY } from '@/content/copy'
 import {
   normalizeEnhancementConfig,
@@ -26,7 +27,8 @@ import {
  * 提交路径与参考实现一致：
  *
  *   - 没有活动牌局 → `commitSession`；
- *   - 已有活动牌局 → `replaceSession(next, { confirmed: true })`，不弹二次确认；
+ *   - 已有活动牌局 → 用户确认替换后再 `replaceSession(next, { confirmed: true })`；
+ *   - 进入提问页和编辑草稿都不清局，取消或保存失败时保留旧局和草稿；
  *   - 保存成功后 `router.replace('/reading')`，失败则留在本页并保留输入。
  *
  * 安全边界只在这里做提交校验；输入时不再跑一遍安全判定，避免「提示已消失
@@ -34,7 +36,9 @@ import {
  * 承担，属于输入层提示，不是安全判定。
  */
 const router = useRouter()
+const route = useRoute()
 const readingStore = useReadingStore()
+const dialog = useConfirm()
 const props = defineProps<{
   /** 测试可注入公开的 AI 披露配置；默认读取 VITE_AI_* 构建变量。 */
   aiConfig?: EnhancementEntryConfig | null
@@ -46,7 +50,7 @@ const aiConfig = computed<EnhancementEntryConfig | null>(() =>
     : normalizeEnhancementConfig(props.aiConfig),
 )
 
-const aiConsent = ref(Boolean(aiConfig.value))
+const aiConsent = ref(false)
 watch(aiConfig, () => { aiConsent.value = false })
 
 onBeforeRouteLeave(() => {
@@ -58,7 +62,12 @@ onBeforeRouteLeave(() => {
   }
 })
 
-const text = ref('')
+const activeAtOpen = readingStore.currentSession
+const text = ref(
+  activeAtOpen && route.query.mode !== 'new'
+    ? activeAtOpen.question.text
+    : '',
+)
 const isSubmitting = ref(false)
 const errorMessage = ref<string | null>(null)
 const safetyAssessment = ref<QuestionSafetyAssessment | null>(null)
@@ -89,16 +98,32 @@ async function submit(): Promise<void> {
   if (isSubmitting.value) return
 
   errorMessage.value = null
-  const validation = validateQuestionDraft(text.value)
+  const submittedText = text.value
+  const validation = validateQuestionDraft(submittedText)
   safetyAssessment.value = validation.assessment
 
   if (!validation.ok) {
     errorMessage.value = validation.error
+    // 空提交或校验失败时把焦点送回问题字段，提示紧邻输入区。
+    document.getElementById('question-input')?.focus()
     return
   }
 
   isSubmitting.value = true
   try {
+    const existing = readingStore.currentSession
+    if (
+      existing &&
+      (existing.phase !== 'question' || existing.question.text !== validation.normalizedText)
+    ) {
+      const confirmed = await dialog.confirm({
+        title: COPY.question.replaceSessionTitle,
+        content: COPY.question.replaceSessionContent,
+        confirmText: COPY.question.replaceSessionConfirm,
+      })
+      if (!confirmed || text.value !== submittedText) return
+    }
+
     const nextSession = createSessionFromQuestion({
       text: validation.normalizedText,
     }, aiConfig.value && aiConsent.value
@@ -155,11 +180,18 @@ async function submit(): Promise<void> {
         </aside>
       </template>
 
-      <template
-        v-if="recoveryErrorMessage"
-        #notices
-      >
+      <template #notices>
+        <p
+          id="question-reading-type"
+          class="question-page__type"
+          data-testid="reading-type-summary"
+        >
+          {{ aiConfig && aiConsent
+            ? COPY.question.aiSummary(aiConfig.providerName)
+            : COPY.question.localSummary }}
+        </p>
         <RecoveryNotice
+          v-if="recoveryErrorMessage"
           :message="recoveryErrorMessage"
           :status="readingStore.recoveryStatus"
         />
@@ -234,6 +266,14 @@ async function submit(): Promise<void> {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.7;
+  text-wrap: pretty;
+}
+
+.question-page__type {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.65;
   text-wrap: pretty;
 }
 

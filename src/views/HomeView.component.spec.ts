@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { mountWebComponent } from '@/test/component/harness'
+import { useReadingStore } from '@/stores/reading'
 import {
   getBrowserStubs,
   REDUCED_MOTION_QUERY,
@@ -16,8 +17,8 @@ import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers
  *
  * 关注三件事，且只对这三件事做断言：
  *
- *   1. 没有牌局时不出牌局卡，只留「开始一次新探索」；
- *   2. 有牌局时按阶段给出「继续上次 / 查看上次结果」，并跳到对应页面；
+ *   1. 没有牌局时不出牌局卡，只留「写下我的问题」；
+ *   2. 有牌局时突出「继续上次 / 查看上次结果」，换个问题不清旧局；
  *   3. 恢复提示会显示，且损坏清除后多一句安抚文案。
  */
 function session(
@@ -70,7 +71,7 @@ describe('HomeView', () => {
       initialState: { reading: { session: null, recoveryStatus: 'empty', recoveryMessage: null } },
     })
 
-    expect(wrapper.get('[data-testid="home-start"]').text()).toContain('开始一次新探索')
+    expect(wrapper.get('[data-testid="home-start"]').text()).toBe('写下我的问题')
     expect(wrapper.find('[data-testid="home-continue"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-navigation-message"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-oracle-default"]').exists()).toBe(true)
@@ -94,6 +95,30 @@ describe('HomeView', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.path).toBe('/reading')
+  })
+
+  it('有牌局时换个问题只进入空白草稿，不提前清除可恢复的牌局', async () => {
+    const { wrapper, router, pinia } = await mountWebComponent(HomeView, {
+      initialRoute: '/',
+      initialState: {
+        reading: {
+          session: session('selecting'),
+          recoveryStatus: 'restored',
+          recoveryMessage: null,
+        },
+      },
+    })
+    const readingStore = useReadingStore(pinia)
+
+    expect(wrapper.get('[data-testid="home-start"]').text()).toBe('换个问题')
+    expect(wrapper.get('[data-testid="home-continue"]').classes()).toContain(
+      'home-view__button--primary',
+    )
+    await wrapper.get('[data-testid="home-start"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/question?mode=new')
+    expect(readingStore.currentSession?.sessionId).toBe('session-home-1')
   })
 
   it('已完成的牌局提供「查看上次结果」并跳到 /result', async () => {

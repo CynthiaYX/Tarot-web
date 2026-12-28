@@ -10,9 +10,12 @@ interface CardAssetViewProps {
   readonly cardName: string
   readonly orientation: Orientation
   readonly asset: CardAssetState
+  readonly showCaption?: boolean
 }
 
-const props = defineProps<CardAssetViewProps>()
+const props = withDefaults(defineProps<CardAssetViewProps>(), {
+  showCaption: true,
+})
 
 const faceFramingStyle = computed(() => {
   const framing = getCardFaceFraming(props.cardId)
@@ -37,6 +40,13 @@ function statusLabel(asset: CardAssetState): string {
   if (asset.failureReason === 'unconfigured') return COPY.cardAsset.unconfigured
   return COPY.cardAsset.unavailable
 }
+
+const canRetry = computed(() =>
+  Boolean(
+    props.asset.retryable &&
+      (props.asset.status === 'failed' || props.asset.status === 'fallback'),
+  ),
+)
 </script>
 
 <template>
@@ -58,11 +68,16 @@ function statusLabel(asset: CardAssetState): string {
         draggable="false"
       >
     </div>
-    <div class="card-asset-caption">
-      <span class="card-asset-name">{{ props.cardName }}</span>
-      <span class="card-asset-orientation">
-        {{ orientationLabel(props.orientation) }}
-      </span>
+    <div
+      v-if="props.showCaption || statusLabel(props.asset) || canRetry"
+      class="card-asset-caption"
+    >
+      <template v-if="props.showCaption">
+        <span class="card-asset-name">{{ props.cardName }}</span>
+        <span class="card-asset-orientation">
+          {{ orientationLabel(props.orientation) }}
+        </span>
+      </template>
       <span
         v-if="statusLabel(props.asset)"
         class="card-asset-status"
@@ -71,10 +86,7 @@ function statusLabel(asset: CardAssetState): string {
         {{ statusLabel(props.asset) }}
       </span>
       <button
-        v-if="
-          props.asset.retryable &&
-            (props.asset.status === 'failed' || props.asset.status === 'fallback')
-        "
+        v-if="canRetry"
         type="button"
         class="card-asset-retry"
         data-testid="asset-retry"
