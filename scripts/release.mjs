@@ -41,5 +41,5 @@ process.stdout.write('Web artifact audit passed.\n')
 const args = ['node_modules/wrangler/bin/wrangler.js', 'deploy', '--config', 'wrangler.jsonc',
   '--var', `AI_ENABLED:${enabled}`, '--var', `AI_PROVIDER_HARD_BUDGET_CONFIGURED:${enabled}`]
 if (action === 'dry') args.push('--dry-run', '--outdir=.wrangler/dry-run')
-else args.push('--strict', '--message', enabled ? 'Public opt-in DeepSeek trial' : 'Rules only; AI disabled')
+else args.push('--message', enabled ? 'Public opt-in DeepSeek trial' : 'Rules only; AI disabled')
 run(args, { ...process.env, WRANGLER_SEND_METRICS: 'false' })

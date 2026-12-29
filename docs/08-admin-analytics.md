@@ -1,6 +1,6 @@
 # 私有只读运营看板
 
-> 状态：代码、只读查询与组件测试已落地；尚未代替管理员完成 Cloudflare Access 配置或生产部署。当前四项管理变量为空时，所有管理页面和接口 fail-closed 返回 `503 NOT_CONFIGURED`。
+> 状态：代码、只读查询与组件测试已落地，Cloudflare Access 与生产配置已填写到 `wrangler.jsonc`。四项管理变量缺失或格式无效时，所有管理页面和接口仍 fail-closed 返回 `503 NOT_CONFIGURED`。
 
 ## 1. 访问与隐私边界
 
@@ -13,7 +13,7 @@
 
 1. 在 Cloudflare Zero Trust 为实际管理域名创建 Self-hosted Access application，保护路径 `<管理域名>/admin/*`，它会覆盖看板页面 `/admin/analytics` 与管理 API `/admin/api/v1/analytics`。`/admin` 只是跳转入口，Worker 同样会自行拒绝未授权请求。若同一 Access 应用支持添加多个 destination，可再补充精确路径 `<管理域名>/admin`；不要为两条路径拆成两个 AUD 不同的应用，因为 Worker 只接受一个 `ACCESS_AUD`。建议使用与公开展示站点分离、且只对管理员开放的域名；如共用 `pi-tarot.link`，按路径保护即可。
 2. 配置 Allow 策略，只允许管理员邮箱或受控身份组。不要配置 Bypass Everyone；其他管理员身份不得绕过应用策略。Cloudflare 登录页本身由 Access 提供，应用 Worker 只接受已注入的签名断言。
-3. 填写 Worker 配置（当前 `wrangler.jsonc` 的 `vars` 中为空字符串，部署时替换）：
+3. 在 `wrangler.jsonc` 的 `vars` 中填写 Worker 配置（部署时以仓库配置为准，不要只改 Dashboard，否则下次发布会被覆盖）：
 
    | 变量 | 值 |
    | --- | --- |
@@ -22,7 +22,7 @@
    | `ACCESS_AUD` | Access application 的 Audience (AUD) 标签 |
    | `ACCESS_ALLOWED_EMAILS` | 管理员邮箱白名单，逗号或空白分隔；Worker 另行按 JWT 的小写 `email` 声明核对 |
 
-   前三项可在部署配置或 Dashboard 中设置；`ACCESS_ALLOWED_EMAILS` 含个人邮箱，优先用 Secret 注入，并移除同名空 `vars` 占位，避免配置冲突。修改后需重新部署 Worker。
+   `ACCESS_ALLOWED_EMAILS` 含个人邮箱；如不希望明文入库，可删除同名 `vars` 占位并改用 Secret 注入。修改后需重新部署 Worker。
 
 4. Worker 校验请求主机名、`Cf-Access-Jwt-Assertion` 的 RS256 签名、签发者、受众、有效期和邮箱白名单。主机不符或邮箱不在白名单返回 `403`；令牌缺失、无效或过期返回 `401`；配置不完整返回 `503`。生产环境中未登录浏览器的请求通常会先被 Access 重定向到登录页，这属于正常流程。
 
