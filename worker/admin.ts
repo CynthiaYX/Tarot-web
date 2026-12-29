@@ -98,7 +98,9 @@ export async function handleAdminRequest(
     }
     if (env.ASSETS === undefined) return adminError(503, 'NOT_CONFIGURED')
     const assetUrl = new URL(
-      pagePath(pathname) ? '/admin/index.html' : pathname,
+      // 通过目录地址读取 index.html：Cloudflare 默认会将 /admin/index.html
+      // 重定向到 /admin/，直接把重定向响应交回 ASSETS 会被误判为非 HTML。
+      pagePath(pathname) ? '/admin/' : pathname,
       url.origin,
     )
     let assetResponse: Response

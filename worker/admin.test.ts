@@ -452,7 +452,7 @@ describe('管理端 Access 身份校验', () => {
 })
 
 describe('管理页面与只读 API 路由', () => {
-  it('页面路由只映射到 /admin/index.html，返回 HTML 并覆盖安全响应头', async () => {
+  it('页面路由只请求规范目录 /admin/，返回 HTML 并覆盖安全响应头', async () => {
     const { assets, env } = routeEnv()
     const response = await requestAdmin(ADMIN_PAGE_PATH, { env })
     expect(response.status).toBe(200)
@@ -461,7 +461,7 @@ describe('管理页面与只读 API 路由', () => {
     expectAdminHeaders(response)
     expect(assets.fetch).toHaveBeenCalledTimes(1)
     const forwarded = assets.fetch.mock.calls[0]?.[0] as Request
-    expect(new URL(forwarded.url).pathname).toBe('/admin/index.html')
+    expect(new URL(forwarded.url).pathname).toBe('/admin/')
     expect(forwarded.method).toBe('GET')
 
     assets.fetch.mockClear()
@@ -471,7 +471,7 @@ describe('管理页面与只读 API 路由', () => {
     expect(assets.fetch).toHaveBeenCalledTimes(1)
     expect(
       new URL((assets.fetch.mock.calls[0]?.[0] as Request).url).pathname,
-    ).toBe('/admin/index.html')
+    ).toBe('/admin/')
 
     assets.fetch.mockClear()
     const asset = await requestAdmin('/admin/assets/app.js', { env })
@@ -489,6 +489,30 @@ describe('管理页面与只读 API 路由', () => {
     const response = await requestAdmin(ADMIN_PAGE_PATH, { env })
     await expectAdminJsonError(response, 404, 'NOT_FOUND')
     expect(assets.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('按 Cloudflare 规范目录读取页面，不把 index.html 的重定向误判为 404', async () => {
+    const fetch = vi.fn(async (request: Request): Promise<Response> => {
+      const pathname = new URL(request.url).pathname
+      if (pathname === '/admin/index.html') {
+        return new Response(null, { status: 307, headers: { Location: '/admin/' } })
+      }
+      if (pathname === '/admin/') {
+        return new Response('<!doctype html><title>Admin</title>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        })
+      }
+      return new Response(null, { status: 404 })
+    })
+    const env = adminEnv({ ASSETS: { fetch } })
+    const response = await requestAdmin(ADMIN_PAGE_PATH, { env })
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('<title>Admin</title>')
+    expectAdminHeaders(response)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(new URL((fetch.mock.calls[0]?.[0] as Request).url).pathname).toBe('/admin/')
   })
 
   it('静态资源 404 映射为 404，ASSETS 异常映射为 503 且不回显内部信息', async () => {
@@ -1044,7 +1068,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     const testDb = createSqliteTestDb()
     const assetsFetch = vi.fn(async (request: Request): Promise<Response> => {
       const pathname = new URL(request.url).pathname
-      if (pathname === '/admin/index.html' || pathname.startsWith('/admin/assets/')) {
+      if (pathname === '/admin/' || pathname.startsWith('/admin/assets/')) {
         return new Response(
           request.method === 'HEAD' ? null : '<!doctype html><title>Admin</title>',
           {
@@ -1097,7 +1121,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(assetsFetch).not.toHaveBeenCalled()
     expect(log).not.toHaveBeenCalled()
 
-    // 授权页面由 Worker 映射到 index.html，不进入 AI 日志。
+    // 授权页面由 Worker 映射到规范目录，不进入 AI 日志。
     const page = await worker.fetch(
       new Request(`${ORIGIN}${ADMIN_PAGE_PATH}`, { headers: adminHeadersInit }),
       env,
@@ -1108,7 +1132,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(assetsFetch).toHaveBeenCalledTimes(1)
     expect(
       new URL((assetsFetch.mock.calls[0]?.[0] as Request).url).pathname,
-    ).toBe('/admin/index.html')
+    ).toBe('/admin/')
     expect(log).not.toHaveBeenCalled()
     assetsFetch.mockClear()
 

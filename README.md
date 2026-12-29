@@ -85,6 +85,7 @@ npm run assets:all        # fetch + build + overview
 | [`docs/04-ai-release-readiness.md`](docs/04-ai-release-readiness.md) | **验收、发布就绪边界与回滚**：现行链路自检范围、绝对质量门槛、真实启用前检查与已执行的离线自检记录。 | 上线评审前读；没有真实评测的结论不要写成已完成。 |
 | [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md) | **最小使用统计与站内解读评价**：默认关闭、隐私边界、事件与接口、D1/限流配置、上线与验收步骤。 | 启用统计或反馈前读。 |
 | [`docs/08-admin-analytics.md`](docs/08-admin-analytics.md) | **私有只读运营看板**：Cloudflare Access 配置、只读 API、统计口径、部署与验收。 | 配置管理员访问或核对指标时读。 |
+| [`docs/09-seo-i18n-roadmap.md`](docs/09-seo-i18n-roadmap.md) | **SEO 与国际化增长路线图**：分阶段任务、前置依赖、交付物、验收与异常处理；含 URL／语言矩阵、检查命令、教程选题和复盘模板。 | 规划自然搜索流量与多语言扩展时读，按任务分批实施。 |
 
 ## 技术栈（定版，详见架构文档）
 
