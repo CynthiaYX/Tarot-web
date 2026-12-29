@@ -239,7 +239,7 @@ describe('Turnstile 服务端验证', () => {
 })
 
 describe('路由：接管 API 与私有元数据边界，静态页面保持 SPA', () => {
-  it('非 API 路径原样委托给 assets binding（含相似前缀与 POST）', async () => {
+  it('公共路径原样委托给 assets；私人流程只映射到 noindex 的规范应用壳（含相似前缀与 POST）', async () => {
     const assetsFetch = vi.fn(async (request: Request) => {
       const pathname = new URL(request.url).pathname
       return new Response(`<html><body>spa:${pathname}</body></html>`, {
@@ -249,22 +249,26 @@ describe('路由：接管 API 与私有元数据边界，静态页面保持 SPA'
     })
     const env = makeFakeEnv({ ASSETS: { fetch: assetsFetch } })
     const { worker, metrics } = setup()
-    for (const path of ['/', '/question', '/history/abc', '/api-docs', '/apix', '/apiary']) {
+    for (const path of ['/', '/history/abc', '/api-docs', '/apix', '/apiary']) {
       const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
       expect(response.status).toBe(200)
       expect(await response.text()).toContain(`spa:${path}`)
-      expect(response.headers.get('x-robots-tag')).toBe(
-        path === '/question' ? 'noindex, nofollow, noarchive' : null,
-      )
+      expect(response.headers.get('x-robots-tag')).toBeNull()
     }
-    expect(assetsFetch).toHaveBeenCalledTimes(6)
+    for (const path of ['/question', '/reading', '/result', '/question/abc', '/app', '/app.html']) {
+      const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('spa:/app')
+      expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
+    }
+    expect(assetsFetch).toHaveBeenCalledTimes(11)
     const postPage = await worker.fetch(
       new Request('https://tarot.example/question', { method: 'POST', body: 'opaque page payload' }),
       env,
     )
     expect(postPage.status).toBe(200)
     expect(postPage.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
-    expect(assetsFetch).toHaveBeenCalledTimes(7)
+    expect(assetsFetch).toHaveBeenCalledTimes(12)
     expect(metrics).toEqual([])
   })
 
@@ -287,6 +291,9 @@ describe('路由：接管 API 与私有元数据边界，静态页面保持 SPA'
       '/result',
       '/result/',
       '/result/detail',
+      '/app',
+      '/app.html',
+      '/reading?from=history',
     ]
     for (const path of privatePaths) {
       const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
@@ -294,7 +301,16 @@ describe('路由：接管 API 与私有元数据边界，静态页面保持 SPA'
       expect(response.headers.get('cache-control')).toBe('public, max-age=60')
       expect(await response.text()).toBe('spa')
     }
-    for (const path of ['/', '/questionnaire', '/reading-room', '/results', '/administrator']) {
+    for (const path of [
+      '/',
+      '/questionnaire',
+      '/reading-room',
+      '/results',
+      '/administrator',
+      '/application',
+      '/app-other',
+      '/app.htmlx',
+    ]) {
       const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
       expect(response.headers.get('x-robots-tag'), path).toBeNull()
     }

@@ -98,10 +98,22 @@ const FORBIDDEN_TEXT_RULES = [
   },
 ]
 
-/** 入口 HTML 必须含有的标记；缺了说明 SPA 挂载点被改坏。 */
-const REQUIRED_INDEX_HTML_SNIPPETS = [
-  { name: 'index-html-mount-point', snippet: '<div id="app">' },
-  { name: 'index-html-module-script', snippet: '/assets/' },
+/**
+ * 入口 HTML 必须含有的标记；缺了说明挂载点或打包后的模块脚本被改坏。
+ * 首页允许由服务端预渲染，在挂载点上附加 data-ssr-rendered 等属性；
+ * 不能因此放宽为只搜索 id="app"，否则非 div 或错误属性也会混过检查。
+ */
+const REQUIRED_INDEX_HTML_CHECKS = [
+  {
+    name: 'index-html-mount-point',
+    description: '<div id="app">（允许附加属性）',
+    matches: (html) => /<div\b[^>]*\bid="app"[^>]*>/u.test(html),
+  },
+  {
+    name: 'index-html-module-script',
+    description: '/assets/',
+    matches: (html) => html.includes('/assets/'),
+  },
 ]
 
 /** 独立管理入口也必须是挂载点完整的构建产物，并明确禁止搜索引擎收录。 */
@@ -191,12 +203,12 @@ async function auditIndexHtml(root, issues) {
     return
   }
 
-  for (const check of REQUIRED_INDEX_HTML_SNIPPETS) {
-    if (!html.includes(check.snippet)) {
+  for (const check of REQUIRED_INDEX_HTML_CHECKS) {
+    if (!check.matches(html)) {
       issues.push({
         file: relative(process.cwd(), path),
         rule: check.name,
-        context: `expected to contain ${check.snippet}`,
+        context: `expected to contain ${check.description}`,
       })
     }
   }

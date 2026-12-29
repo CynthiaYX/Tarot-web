@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { auditWebArtifacts } from './audit-web-artifacts.mjs'
+import { auditPublicSite } from './audit-public-site.mjs'
 
 // 同一个开关控制页面披露和 Worker；默认构建、发布均为关闭版。
 const [action, ...flags] = process.argv.slice(2)
@@ -37,6 +38,11 @@ run([process.env.npm_execpath, 'run', 'build'], {
 const audit = await auditWebArtifacts()
 if (!audit.ok) throw new Error(`静态产物审计失败：${audit.issues.map(i => i.rule).join(', ')}`)
 process.stdout.write('Web artifact audit passed.\n')
+const publicAudit = await auditPublicSite()
+if (!publicAudit.ok) {
+  throw new Error(`公开站点审计失败：${publicAudit.issues.map(i => i.rule).join(', ')}`)
+}
+process.stdout.write('Public site audit passed.\n')
 
 const args = ['node_modules/wrangler/bin/wrangler.js', 'deploy', '--config', 'wrangler.jsonc',
   '--var', `AI_ENABLED:${enabled}`, '--var', `AI_PROVIDER_HARD_BUDGET_CONFIGURED:${enabled}`]

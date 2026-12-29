@@ -2,6 +2,7 @@
 node_modules/
 .npm-cache/
 dist/
+dist-preview/
 dist-ai-e2e/
 dist-ai-live/
 coverage/

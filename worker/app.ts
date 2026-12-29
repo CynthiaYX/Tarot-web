@@ -111,6 +111,9 @@ function isApiPath(pathname: string): boolean {
 }
 
 function isPrivateAppPath(pathname: string): boolean {
+  // app.html 是构建产物文件名；静态资源层将 .html 规范化到 /app，内部必须
+  // 直接请求规范地址，否则浏览器会收到 307 并改变 SPA 看到的路径。
+  if (pathname === '/app' || pathname === '/app.html') return true
   return ['/question', '/reading', '/result'].some(
     (base) => pathname === base || pathname.startsWith(`${base}/`),
   )
@@ -439,9 +442,15 @@ export function createWorker(deps: WorkerDeps = {}) {
         return finish(failure('NOT_FOUND'))
       }
 
-      // 非 API：不解析 body、不 JSON 化、不套用 API 限制；原样交给静态资源 binding。
+      // 非 API：不解析 body、不 JSON 化、不套用 API 限制；公共静态页原样交给
+      // assets binding。私人 SPA 路径只映射到 noindex 的应用壳规范地址 /app，绝不回退首页，
+      // 未知公共路径由 404-page 处理，避免搜索引擎把错误网址当首页收录。
       if (env.ASSETS !== undefined) {
-        const response = await env.ASSETS.fetch(request)
+        const privateApp = isPrivateAppPath(pathname)
+        const assetRequest = privateApp && (request.method === 'GET' || request.method === 'HEAD')
+          ? new Request(new URL('/app', request.url), request)
+          : request
+        const response = await env.ASSETS.fetch(assetRequest)
         return isPrivateAppPath(pathname) ? withRobotsHeader(response) : response
       }
       const missing = new Response('Not Found', {

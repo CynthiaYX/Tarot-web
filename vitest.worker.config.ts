@@ -10,6 +10,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['worker/**/*.test.ts', 'scripts/**/*.test.mjs'],
+    exclude: ['scripts/indexnow.test.mjs', 'scripts/public-site-audit.test.mjs', 'node_modules/**'],
     restoreMocks: true,
   },
 })

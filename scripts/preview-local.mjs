@@ -3,6 +3,7 @@
  * 本地预览启动器（只绑定 127.0.0.1，不部署、不调用真实模型）。
  *
  *   node scripts/preview-local.mjs disabled   # APP_ENV=production + AI_ENABLED=false
+ *   node scripts/preview-local.mjs review     # 使用 dist-preview 的 noindex 内容审阅预览
  *   node scripts/preview-local.mjs fake       # APP_ENV=test + AI_PROVIDER=fake + AI_ENABLED=true
  *
  * 安全约束：
@@ -40,8 +41,8 @@ function fail(message) {
 }
 
 const mode = process.argv[2]
-if (mode !== 'fake' && mode !== 'disabled') {
-  fail('Usage: node scripts/preview-local.mjs <fake|disabled>')
+if (mode !== 'fake' && mode !== 'disabled' && mode !== 'review') {
+  fail('Usage: node scripts/preview-local.mjs <fake|disabled|review>')
 }
 
 const port = process.env.PREVIEW_PORT ?? '8787'
@@ -51,11 +52,13 @@ if (!/^\d{4,5}$/u.test(port) || Number(port) < 1024 || Number(port) > 65535) {
 const host = '127.0.0.1'
 const url = `http://${host}:${port}`
 const assetsDir =
-  process.env.PREVIEW_ASSETS_DIR === undefined
+  mode === 'review' || process.env.PREVIEW_ASSETS_DIR === 'dist-preview'
+    ? join(repoRoot, 'dist-preview')
+    : process.env.PREVIEW_ASSETS_DIR === undefined
     ? join(repoRoot, 'dist')
     : process.env.PREVIEW_ASSETS_DIR === 'dist-ai-e2e'
       ? join(repoRoot, 'dist-ai-e2e')
-      : fail('PREVIEW_ASSETS_DIR 只允许 dist-ai-e2e')
+      : fail('PREVIEW_ASSETS_DIR 只允许 dist-ai-e2e 或 dist-preview')
 const logFile = process.env.PREVIEW_LOG_FILE
 if (logFile) {
   const absoluteLog = resolve(logFile)
@@ -69,7 +72,7 @@ if (logFile) {
 
 /** @type {Map<string, string>} */
 const vars = new Map()
-if (mode === 'disabled') {
+if (mode === 'disabled' || mode === 'review') {
   vars.set('APP_ENV', 'production')
   vars.set('AI_ENABLED', 'false')
   vars.set('AI_PROVIDER', 'chat-completions')

@@ -101,7 +101,7 @@
 
 **首次本地测试边界：**当时没有运行真实云端部署、Cloudflare 响应头实测、Bing／Google 验证或搜索展示观察；组件回归通过不证明外部平台状态。
 
-**生产复核与修正（2026-12-29 10:24–10:31）：** 站点所有者上线提交 `0598382` 后，生产首页已是新标题，`robots.txt`、`sitemap.xml`、Bing XML 与七项品牌资源均可读取。实测同时发现两项本地此前无法暴露的问题：Google `.html` 地址被静态资产规则 307 重定向；SPA 回退让私有 URL 的 `_headers` 规则失效。已改为 Worker 边缘响应头与静态 200 代理（见 §2、§3），并在 `127.0.0.1:8790` 的 Workers 本地预览复测：公开首页无索引头，`/question`、`/question/detail`、`/reading`、`/result/demo` 与 `/administrator` 的边界正确，前三组私有页和本地未授权管理响应带 `noindex, nofollow, noarchive`；Google 原 `.html` URL 返回 200、54 字节且正文一致。修正后 `npm run build`、产物审计、955 项前端测试与 194 项 Worker 测试通过；这些仍是修正后的本地证据，**新提交上线前不能写成生产已修复**。
+**生产复核与修正（2026-12-29 10:24–10:36）：** 站点所有者上线提交 `0598382` 后，生产首页已是新标题，`robots.txt`、`sitemap.xml`、Bing XML 与七项品牌资源均可读取。实测同时发现两项本地此前无法暴露的问题：Google `.html` 地址被静态资产规则 307 重定向；SPA 回退让私有 URL 的 `_headers` 规则失效。已改为 Worker 边缘响应头与静态 200 代理（见 §2、§3），并在 `127.0.0.1:8790` 的 Workers 本地预览复测通过。修正后 `npm run build`、产物审计、955 项前端测试与 194 项 Worker 测试通过。站点所有者随后部署提交 `072ed71`；10:35 生产复核确认 Google 原 `.html` URL 无重定向、200、54 字节且正文一致，`/question`、`/question/detail`、`/reading`、`/result`、`/result/demo` 均 200 且带 `noindex, nofollow, noarchive`，`/administrator` 不加该头；`/admin` 的 401 JSON 带该头，`/admin/` 由 Cloudflare Access 在 Worker 前返回 302，仍以认证保护且不声称该重定向带头。二次提交未改动品牌资源、首页模板或抓取文件，生产入口仍为新标题。
 
 ## 8. 后续接入约定
 

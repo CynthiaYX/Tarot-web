@@ -5,11 +5,8 @@ import {
 } from '../src/seo/artifacts.ts'
 import { LOCALE_DEFINITIONS } from '../src/seo/locales.ts'
 import { renderSeoHead } from '../src/seo/metadata.ts'
-import {
-  isPublicIndexable,
-  SEO_PAGES,
-  type SeoPage,
-} from '../src/seo/pages.ts'
+import { isPublicIndexable, type SeoPage } from '../src/seo/pages.ts'
+import { getReleaseSeoPages } from '../src/seo/site-pages.ts'
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   'robots.txt': 'text/plain; charset=utf-8',
@@ -21,7 +18,24 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  * 让开发服务与构建产物都从同一份 SEO 配置生成首页头信息、robots、地图和
  * 供产物审计使用的清单。只有前台 index.html 包含元数据占位符。
  */
-export function seoVitePlugin(pages: readonly SeoPage[] = SEO_PAGES): Plugin {
+export function seoVitePlugin(
+  pages: readonly SeoPage[] = getReleaseSeoPages(),
+  options: { readonly preview?: boolean } = {},
+): Plugin {
+  if (options.preview) {
+    return {
+      name: 'tarot-seo-preview-shell',
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html) {
+          if (!html.includes(SEO_HEAD_PLACEHOLDER)) return html
+          return html
+            .replace(/<meta name="robots" content="[^"]*"\s*\/?>/u, '')
+            .replace(SEO_HEAD_PLACEHOLDER, '<meta name="robots" content="noindex, nofollow, noarchive" />')
+        },
+      },
+    }
+  }
   const artifacts = buildSeoArtifacts(pages)
   const home = pages.find(
     (page) =>

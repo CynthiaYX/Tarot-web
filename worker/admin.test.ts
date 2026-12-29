@@ -1164,8 +1164,8 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(assetsFetch).not.toHaveBeenCalled()
     expect(log).not.toHaveBeenCalled()
 
-    // 公开 SPA 路径（包括 /administrator 边界）原样交给 ASSETS，不附加管理头。
-    // /reading 是私人流程：仍交给 ASSETS，但由 Worker 附加禁止索引头。
+    // 公开路径（包括 /administrator 边界）原样交给 ASSETS，不附加管理头。
+    // /reading 是私人流程：只映射到 noindex 的应用壳，不进入公开首页或发布页。
     for (const path of ['/reading', '/administrator']) {
       assetsFetch.mockClear()
       const publicRequest = new Request(`${ORIGIN}${path}`, {
@@ -1181,7 +1181,11 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
         path === '/reading' ? 'noindex, nofollow, noarchive' : null,
       )
       expect(assetsFetch).toHaveBeenCalledTimes(1)
-      expect(assetsFetch.mock.calls[0]?.[0]).toBe(publicRequest)
+      if (path === '/reading') {
+        expect(new URL((assetsFetch.mock.calls[0]?.[0] as Request).url).pathname).toBe('/app')
+      } else {
+        expect(assetsFetch.mock.calls[0]?.[0]).toBe(publicRequest)
+      }
       expect(log).not.toHaveBeenCalled()
     }
 

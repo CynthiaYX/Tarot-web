@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "publications": [
+    {
+      "pageId": "cards-index",
+      "contentHash": "sha256:44eb0c495b987a544dae556a54ca9a27833969fecb03e0dccd8b3f56bdc2f923",
+      "metadataHash": "sha256:d53bb1f097bed3d29d66876e7f313fba30a04e85fd2311ec54e715ab330fbdfc",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-00-the-fool",
+      "contentHash": "sha256:e9b97cdc1c123d1f6120a7ed8c1b1d4f35a888e66ae18ef4c450ff301511aaf2",
+      "metadataHash": "sha256:71425a19d64caba07c28f5307d802d6121bedb750fc4884fda2996db2866f26c",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-01-the-magician",
+      "contentHash": "sha256:d2e98662f0b72a3abde4a4225a0e3dfe7f68df96ec13b34dc7d60ab4af5cd554",
+      "metadataHash": "sha256:f072dd5374b501d2a19b156f8bd7bb9f335065c136d8d32cd4c5548384be7a14",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-02-the-high-priestess",
+      "contentHash": "sha256:0bc4445f41b6dfe28ec591e51a487cdd65d477c344e87c0aad6db039a60b2f08",
+      "metadataHash": "sha256:cbaa006f0579acb8600f2cec28a9566a4f60abc0b2baa4e7414d918a2790ef68",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-03-the-empress",
+      "contentHash": "sha256:2d1698580fedabcde49419a5ae9cde24db2dc13d22cbec8c534280e887b450ce",
+      "metadataHash": "sha256:d1adc573385bdae02acfc577bbcb5acc2495b28abb948b8849c2c8ab04d28cb1",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-04-the-emperor",
+      "contentHash": "sha256:3da7e59c4247a1c3c0ce559e6c93dbcba37177bcd3273e97b4ad1c827c156788",
+      "metadataHash": "sha256:fde6625ce044436e34bcc6ad28ac09ab8eb62edfa79cdc62655c2e95d17ff456",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-05-the-hierophant",
+      "contentHash": "sha256:5f1b7e2cd41d536d65c8984be32d7aac8df31a021fc252401753e745a7877c40",
+      "metadataHash": "sha256:37715a29ac3535572068bfcf6b28b5847554f2b1509ff40d6dab8633df8ccb1c",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-06-the-lovers",
+      "contentHash": "sha256:85da1f3690bb6f575368aecee1c349612d1138e024eb1065ecc928ae4c674c26",
+      "metadataHash": "sha256:128f03c879cbc5ecb9a2f640bcb309b26354497249a53813e333f9d6eff64cd1",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-07-the-chariot",
+      "contentHash": "sha256:cec74a69d3b36e3d3435d3083ac5e182f451d6cdfb516d26d7562b3cb3102a0e",
+      "metadataHash": "sha256:bd59da4cc9e3cc01b632b6747de065d36c71760e7a50100d352fc88c00733f89",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-08-strength",
+      "contentHash": "sha256:a9d41713c53b84dfa8170afa1cb2cf7034e0669265e92e0d38a3d9e37d1db417",
+      "metadataHash": "sha256:4506e06708256d6ae49cfd3840b09420f32581a337e17df4bed72fd757651725",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-09-the-hermit",
+      "contentHash": "sha256:7d49254869951b4c8523e1f0f33e4b90b34f7fd0a0b3de75e04ec12ebd0c1579",
+      "metadataHash": "sha256:846ceb0bfb6174a5c16bcfff6d7fee388c61964c92f6fa603d750db43d1f7205",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-10-wheel-of-fortune",
+      "contentHash": "sha256:324ff931ff6c2c655ba0e2e50834c03cc11eba02ead327dec0a9425fe1b01153",
+      "metadataHash": "sha256:fee0724efd56bda1a6d8e9ec030a8210fb004769ef1a0a49e2e69f19ea874d44",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-11-justice",
+      "contentHash": "sha256:edd1c786e6104766ffb72c660e058cf8c7805adae23c235b383bea71b5e3fde9",
+      "metadataHash": "sha256:44e0f87c3a9a0806547b95ce08693567391d235b8e4e81c2b26fc924730f7dda",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-12-the-hanged-man",
+      "contentHash": "sha256:a617ae9f7525b5d9cf3a7b1c1517965ab091eb6a86d362538c161ac233c10102",
+      "metadataHash": "sha256:409a19ca5d05e3764cc1a9e2ef6aec5a29e67f6bcd639ca1b44acdcef6a7558d",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-13-death",
+      "contentHash": "sha256:634cd2acf3b7424284db17af92b169bc4feddc7ec7fcba2850e9a47543c7d44a",
+      "metadataHash": "sha256:3b5076ac410fe3406ca61523cf5bbdd7a55d2cea328e1c82cd95e3e2f98b1c0d",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-14-temperance",
+      "contentHash": "sha256:04b2708f5a610554d6f11a326288d07dcbbde47f2e75169986b004e735f0a87b",
+      "metadataHash": "sha256:688d9cb9a08f062ab0684afe1622925dffe0a182805f24e52699db8404a40f5b",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-15-the-devil",
+      "contentHash": "sha256:590e91a2bbaf8dda90bff0c1750138784186777990c0b67c20c021025d213d6d",
+      "metadataHash": "sha256:77ae22ad3e4e4814bc081f9dd9e912d82b499285b9b5319e9afdb5764fbb706d",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-16-the-tower",
+      "contentHash": "sha256:9d5b02b6c3c1644d307fd51c9759ad6d2925373d8c050145431b9b20a4f5f774",
+      "metadataHash": "sha256:f4bbe47be9379032e3862bf80572f17639fa4408b5abc5601fe101d6380117ae",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-17-the-star",
+      "contentHash": "sha256:540dc653b3a09f5b19f9d2492f1b9a5a4297428e8484f35557d4b30e89310fda",
+      "metadataHash": "sha256:ead91199f2adc4396a4d80029ff1235c83b6f5a0ef3c50bb5da2d6d7de9e98eb",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-18-the-moon",
+      "contentHash": "sha256:e86e6ec21720c7c43aeb12d1be3ebbbbdbef177c0a880c1f2e4486aa36e2e0d0",
+      "metadataHash": "sha256:590736b9bd139d0d6f428494f88cf4c4bc00cfac1a139ad394548b26c03aba21",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-19-the-sun",
+      "contentHash": "sha256:06ccb6fdffa65052c717f8ad7f12001f92c5056a8382e8e2a72e03deb47e1676",
+      "metadataHash": "sha256:ed4fa5308708fb01cead82fdd4aaed8573b6d83fcbfff124fdd20f6c9a234dbc",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-20-judgement",
+      "contentHash": "sha256:98aa235ccedb443fd15e5c3c74237f95df96aaec820815be499f24ae4f496e31",
+      "metadataHash": "sha256:58e03c82c66077c8794c15079a67a3dae1b83b55686b6cbc6784a16371cbca0d",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "card:major-21-the-world",
+      "contentHash": "sha256:bf5b85e3c153cb4da29700f48704ed6ba2db2ddef4d19df3eb7bd5dd33ed11fe",
+      "metadataHash": "sha256:2dba7c078aef94656e9a76847d598b79396120b9c6f57ba42881836d5c0e1efd",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "guides-index",
+      "contentHash": "sha256:85e6ab0866efbffaa2e24e88c208da900f8d509da03831195b80339934a715c7",
+      "metadataHash": "sha256:ac9a83c083a9795ed258a385b781fdd3e13438fc98137fd877176f79371f7658",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "guide:how-to-ask-tarot-questions",
+      "contentHash": "sha256:e5c7855e81ee7fe393dc00000bf0d955d2a0105f0bfe56c26b616249c67d5a32",
+      "metadataHash": "sha256:969a0dc81008dc8bbcbcfa7fcee81c7fbd6f89feaaabadb8abb905f92e55b92b",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "guide:three-card-spread-situations-obstacles-advice",
+      "contentHash": "sha256:24e4e36c1354b108e14c72e7b83f9d4e9d1aca8f032d8c1fb7ac7df1f4b87a1e",
+      "metadataHash": "sha256:b97dfed73b0aecce7177c2346c1e335f884c9d50251c8e54f6af8d2c79ca175c",
+      "publishedAt": "2026-12-29"
+    },
+    {
+      "pageId": "guide:upright-and-reversed-meanings",
+      "contentHash": "sha256:7edb764171ff185773fa994f1e1a903aa8303f3f9f7d15bc162ace95a9d4c65d",
+      "metadataHash": "sha256:ff0150fadf7d8a0dc29b455695ff42c3913da03c0e45e43a77fe180010e95745",
+      "publishedAt": "2026-12-29"
+    }
+  ],
+  "withdrawals": []
+}

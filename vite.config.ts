@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     base: env.VITE_BASE_PATH || '/',
     plugins: [
       vue(),
-      seoVitePlugin(),
+      seoVitePlugin(undefined, { preview: mode === 'preview' }),
       {
         // 生产环境由 Worker 将 /admin/analytics 映射到 admin/index.html；
         // 本地 vite dev 也用同一入口，避免刷新看板时落到前台 SPA。
@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          app: fileURLToPath(new URL('./app.html', import.meta.url)),
           admin: fileURLToPath(new URL('./admin/index.html', import.meta.url)),
         },
       },

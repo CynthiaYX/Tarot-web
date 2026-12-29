@@ -4,6 +4,8 @@
     "types": ["node"],
     "composite": false,
     "lib": ["ES2022"],
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] },
     "allowImportingTsExtensions": true
   },
   "include": ["vite.config.ts", "vitest.config.ts", "vitest.component.config.ts"]

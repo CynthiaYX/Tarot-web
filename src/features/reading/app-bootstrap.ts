@@ -27,10 +27,18 @@ export interface ReadingBootstrapTarget {
   restoreActiveSession(): void
 }
 
-export function bootstrapReadingStore(target: ReadingBootstrapTarget): void {
+export function configureReadingStore(target: Pick<ReadingBootstrapTarget, 'configureDependencies'>): void {
   target.configureDependencies({
     repository: createDefaultActiveSessionRepository(READING_BOOTSTRAP_CONTEXT),
     aiCache: createDefaultAiReadingCacheRepository(),
   })
+}
+
+export function restoreReadingSession(target: Pick<ReadingBootstrapTarget, 'restoreActiveSession'>): void {
   target.restoreActiveSession()
+}
+
+export function bootstrapReadingStore(target: ReadingBootstrapTarget): void {
+  configureReadingStore(target)
+  restoreReadingSession(target)
 }

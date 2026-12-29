@@ -6,7 +6,12 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
-    exclude: ['src/**/*.component.spec.ts', 'node_modules/**'],
+    exclude: [
+      'src/**/*.component.spec.ts',
+      'scripts/indexnow.test.mjs',
+      'scripts/public-site-audit.test.mjs',
+      'node_modules/**',
+    ],
     restoreMocks: true,
   },
 })

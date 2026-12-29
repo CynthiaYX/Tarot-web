@@ -38,9 +38,20 @@ export class ConsentController {
   private readonly storage: ConsentStorage | null
   private readonly listeners = new Set<(choice: ConsentChoice | null) => void>()
 
-  constructor(storage: ConsentStorage | null | undefined = defaultStorage()) {
+  constructor(
+    storage: ConsentStorage | null | undefined = defaultStorage(),
+    options: { readonly deferRead?: boolean } = {},
+  ) {
     this.storage = storage ?? null
-    this.choice = ref<ConsentChoice | null>(readChoice(this.storage))
+    this.choice = ref<ConsentChoice | null>(options.deferRead ? null : readChoice(this.storage))
+  }
+
+  /** 水合完成后恢复持久化选择；服务端与客户端首帧使用同一份未选择状态。 */
+  restore(): void {
+    const choice = readChoice(this.storage)
+    if (this.choice.value === choice) return
+    this.choice.value = choice
+    this.notify()
   }
 
   decide(choice: ConsentChoice): void {

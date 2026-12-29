@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { COPY } from '@/content/copy'
 import { getProductRuntime, type ProductRuntime } from '@/features/product/runtime'
 
@@ -26,7 +26,7 @@ const showPrompt = computed(() => props.prompt && runtime.flags.analyticsEnabled
 const detailsOpen = ref(false)
 const promptToggleEl = ref<HTMLButtonElement | null>(null)
 const footerToggleEl = ref<HTMLButtonElement | null>(null)
-const detailsId = `product-privacy-${Math.random().toString(36).slice(2, 8)}`
+const detailsId = `product-privacy-${useId()}`
 const titleId = `${detailsId}-title`
 
 const statusText = computed(() => {

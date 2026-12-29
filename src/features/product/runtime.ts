@@ -42,6 +42,8 @@ export interface ProductRuntimeOptions {
   readonly flags?: ProductFlags
   readonly consent?: ConsentController
   readonly consentStorage?: ConsentStorage | null
+  /** 首帧水合时先视为未选择，挂载后再恢复本地同意。 */
+  readonly deferConsentRead?: boolean
   readonly store?: ProductKeyValueStore
   readonly analyticsTransport?: AnalyticsServiceOptions['transport']
   readonly feedbackTransport?: FeedbackServiceOptions['transport']
@@ -93,7 +95,10 @@ export class ProductRuntimeController implements ProductRuntime {
     this.flags = options.flags ?? { analyticsEnabled: false, feedbackEnabled: false }
     this.consent =
       options.consent ??
-      new ConsentController(options.consentStorage === undefined ? undefined : options.consentStorage)
+      new ConsentController(
+        options.consentStorage === undefined ? undefined : options.consentStorage,
+        { deferRead: options.deferConsentRead === true },
+      )
     this.attachListenersEnabled = options.attachListeners !== false
 
     const store = options.store ?? defaultStore()
@@ -263,13 +268,17 @@ export function createProductRuntime(options: ProductRuntimeOptions = {}): Produ
 let singleton: ProductRuntimeController | null = null
 
 /** 由 import.meta.env 的严格布尔字符串读取开关（默认全部关闭）。 */
-export function runtimeFromEnv(): ProductRuntimeController {
+export function runtimeFromEnv(
+  options: Pick<ProductRuntimeOptions, 'deferConsentRead'> = {},
+): ProductRuntimeController {
   const env = import.meta.env as unknown as Record<string, unknown>
-  return createProductRuntime({ flags: readProductFlags(env) })
+  return createProductRuntime({ flags: readProductFlags(env), ...options })
 }
 
-export function getProductRuntime(): ProductRuntimeController {
-  if (singleton === null) singleton = runtimeFromEnv()
+export function getProductRuntime(
+  options: Pick<ProductRuntimeOptions, 'deferConsentRead'> = {},
+): ProductRuntimeController {
+  if (singleton === null) singleton = runtimeFromEnv(options)
   return singleton
 }
 

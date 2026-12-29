@@ -60,7 +60,29 @@ describe('SEO 抓取入口的产物审计', () => {
     expect(await auditWebArtifacts({ distRoot: root })).toEqual({ ok: true, issues: [] })
   })
 
+  it('首页完成静态预渲染且挂载点保留附加属性时仍通过审计', async () => {
+    const root = await createDistFixture()
+    const path = join(root, 'index.html')
+    const html = await readFile(path, 'utf8')
+    await writeFile(
+      path,
+      html.replace('<div id="app"></div>', '<div id="app" data-ssr-rendered="home"><h1>已渲染首页</h1></div>'),
+    )
+    expect(await auditWebArtifacts({ distRoot: root })).toEqual({ ok: true, issues: [] })
+  })
+
   it.each([
+    {
+      name: '首页挂载点被改坏',
+      rule: 'index-html-mount-point',
+      async mutate(root) {
+        const path = join(root, 'index.html')
+        await writeFile(
+          path,
+          (await readFile(path, 'utf8')).replace('<div id="app"></div>', '<main id="app"></main>'),
+        )
+      },
+    },
     {
       name: 'robots 被 SPA 回退成首页 HTML',
       rule: 'robots-invalid-content',
