@@ -31,6 +31,7 @@ import {
 import { guardResultRoute, READING_ROUTES } from '@/features/reading/routes'
 import { useCardAssets } from '@/features/reading/use-card-assets'
 import { buildLocalReadingFacts } from '@/features/reading/local-facts'
+import { useSiteLinks } from '@/site/links'
 import type { CardAssetAdapter } from '@/features/reading/view-runtime'
 import { useReadingStore } from '@/stores/reading'
 import { getProductRuntime } from '@/features/product/runtime'
@@ -156,6 +157,18 @@ const resultCardIds = computed<readonly CardId[]>(() =>
     ? []
     : localFacts.value.map((fact) => fact.cardId),
 )
+
+const { byCard } = useSiteLinks()
+const relatedCards = computed(() => {
+  if (questionBlocked.value || aiBlockedAssessment.value) return []
+  const seen = new Set<CardId>()
+  return localFacts.value.flatMap(({ cardId, cardName }) => {
+    const href = byCard[cardId]
+    if (!href || seen.has(cardId)) return []
+    seen.add(cardId)
+    return [{ cardId, cardName, href }]
+  })
+})
 
 const cardAssets = useCardAssets({
   cardIds: resultCardIds,
@@ -474,6 +487,21 @@ onMounted(() => {
         </template>
       </LocalFactsView>
 
+      <nav
+        v-if="relatedCards.length"
+        class="result-view__related"
+        aria-labelledby="related-cards-title"
+        data-testid="result-related"
+      >
+        <h2 id="related-cards-title">延伸阅读</h2>
+        <a
+          v-for="card in relatedCards"
+          :key="card.cardId"
+          :href="card.href"
+          referrerpolicy="no-referrer"
+        >查看{{ card.cardName }}牌义</a>
+      </nav>
+
       <p
         v-if="actionMessage"
         class="result-view__message"
@@ -544,6 +572,28 @@ onMounted(() => {
     font-size: var(--font-size-sm);
     line-height: 1.6;
     overflow-wrap: anywhere;
+  }
+
+  &__related {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.25rem;
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--color-text-muted);
+
+    h2 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--color-accent);
+      text-underline-offset: 0.25em;
+    }
   }
 
   &__reauthorize {

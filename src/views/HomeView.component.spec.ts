@@ -8,6 +8,7 @@ import {
   REDUCED_MOTION_QUERY,
 } from '@/test/component/browser-stubs'
 import HomeView from '@/views/HomeView.vue'
+import { SITE_LINKS_KEY } from '@/site/links'
 import type { ReadingSession } from '@/domain/tarot'
 import { COPY } from '@/content/copy'
 import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers'
@@ -15,7 +16,7 @@ import { AI_TEST_CONFIG } from '@/features/reading/enhancement-component-helpers
 /**
  * 首页用例（步骤 4）。
  *
- * 关注三件事，且只对这三件事做断言：
+ * 公开导航只展示有效链接，原有抽牌入口仍需满足以下条件：
  *
  *   1. 没有牌局时不出牌局卡，只留「写下我的问题」；
  *   2. 有牌局时突出「继续上次 / 查看上次结果」，换个问题不清旧局；
@@ -44,6 +45,22 @@ function session(
 }
 
 describe('HomeView', () => {
+  it('把已发布的内容入口与次级站点说明分开，缺失的目标不生成链接', async () => {
+    const links = { cards: '/cards/', guides: '/guides/', faq: '/faq/', byCard: {} }
+    const { wrapper } = await mountWebComponent(HomeView, {
+      global: { provide: { [SITE_LINKS_KEY]: links } },
+    })
+    expect(wrapper.findAll('nav[aria-label="继续阅读"] a').map(a => a.attributes('href')))
+      .toEqual(['/cards/', '/guides/'])
+    expect(wrapper.get('nav[aria-label="站点信息"] a').attributes('href')).toBe('/faq/')
+    expect(wrapper.find('a[href="/about/"]').exists()).toBe(false)
+  })
+
+  it('无公开入口时不保留空导航', async () => {
+    const { wrapper } = await mountWebComponent(HomeView)
+    expect(wrapper.find('nav[aria-label="继续阅读"], nav[aria-label="站点信息"]').exists()).toBe(false)
+  })
+
   it('用皮球的开场介绍站点，并让问句与邀请各占一行', async () => {
     const { wrapper } = await mountWebComponent(HomeView, {
       initialRoute: '/',

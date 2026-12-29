@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import CelestialBackdrop from '@/components/layout/CelestialBackdrop.vue'
 import PageTransitionOverlay from '@/components/layout/PageTransitionOverlay.vue'
@@ -15,6 +15,9 @@ import { usePageTransition } from '@/features/reading/use-page-transition'
  * （00 §7 的入口约束）。全局的提示条与确认框在这里挂一次，让四个视图共用同一个实例。
  */
 const route = useRoute()
+// 大幅装饰 SVG 不进入预渲染正文，挂载后再展示，不占布局空间。
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
 const router = useRouter()
 const animationMode = useAnimationMode()
 const isHome = computed(() => route.name === 'home')
@@ -25,6 +28,7 @@ const isPageTransitioning = computed(() => pageTransition.value.locked)
 <template>
   <div class="app-shell">
     <CelestialBackdrop
+      v-if="mounted"
       :animation-mode="animationMode"
       :quiet="!isHome"
     />

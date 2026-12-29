@@ -8,7 +8,11 @@ export default defineConfig(({ mode }) => {
   return {
     base: env.VITE_BASE_PATH || '/',
     plugins: [
-      vue(),
+      // SSR 通过 Vite 开发服务器加载；与生产客户端共用 scoped CSS 标识。
+      vue({
+        features: { componentIdGenerator: 'filepath' },
+        template: { compilerOptions: { comments: false } },
+      }),
       seoVitePlugin(undefined, { preview: mode === 'preview' }),
       {
         // 生产环境由 Worker 将 /admin/analytics 映射到 admin/index.html；

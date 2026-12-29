@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useReadingStore } from '@/stores/reading'
+import { useSiteLinks } from '@/site/links'
 import {
   READING_PHASE_LABELS,
   READING_ROUTES,
@@ -32,6 +33,7 @@ import { READING_AI_DISCLOSURE_VERSION } from '@/domain/tarot'
  *   - 进入提问页和写草稿都不会清除旧牌局，只有用户提交并确认替换后才写入新局。
  */
 const router = useRouter()
+const links = useSiteLinks()
 const readingStore = useReadingStore()
 const productRuntime = getProductRuntime()
 const props = defineProps<{
@@ -239,7 +241,36 @@ async function onStartNew(): Promise<void> {
           {{ COPY.home.note }}
         </p>
       </div>
+      <nav
+        v-if="links.cards || links.guides"
+        class="home-view__links"
+        :class="{ 'home-view__links--first': hasActiveSession || showRecoveryNote }"
+        aria-label="继续阅读"
+      >
+        <a
+          v-if="links.cards"
+          :href="links.cards"
+        >牌义图鉴</a>
+        <a
+          v-if="links.guides"
+          :href="links.guides"
+        >塔罗入门教程</a>
+      </nav>
     </div>
+    <nav
+      v-if="links.about || links.faq"
+      class="home-page__info"
+      aria-label="站点信息"
+    >
+      <a
+        v-if="links.about"
+        :href="links.about"
+      >关于这个小站</a>
+      <a
+        v-if="links.faq"
+        :href="links.faq"
+      >常见问题</a>
+    </nav>
     <ProductPrivacy class="home-page__privacy" />
   </section>
 </template>
@@ -275,6 +306,56 @@ async function onStartNew(): Promise<void> {
 
 .home-view__copy {
   display: contents;
+}
+
+.home-view__links,
+.home-page__info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-size: var(--font-size-sm);
+
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 0.4rem;
+    text-decoration-color: rgba(216, 179, 106, 0.48);
+    text-underline-offset: 0.35em;
+
+    &:hover,
+    &:focus-visible {
+      color: #fffaf1;
+      text-decoration-color: currentColor;
+    }
+  }
+}
+
+.home-page__info a {
+  color: var(--color-text-muted);
+}
+
+.home-view__links--first {
+  order: -1;
+}
+
+@media (max-height: 780px) {
+  .home-view__links {
+    order: -1;
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 780px) {
+  .home-view:has(.home-view__links) {
+    padding-block: 0.5rem;
+    gap: 0.5rem;
+
+    .home-view__oracle {
+      --rpx-unit: clamp(0.5px, 0.07vh, 0.55px);
+    }
+  }
 }
 
 .home-view__eyebrow-row {
@@ -550,6 +631,18 @@ async function onStartNew(): Promise<void> {
     padding: 2rem var(--page-gutter);
   }
 
+  .home-view:has(.home-view__links) {
+    padding-top: 4rem;
+  }
+
+  .home-view__links {
+    position: absolute;
+    inset-block-start: 0.75rem;
+    inset-inline-end: var(--page-gutter);
+    z-index: 1;
+    font-size: var(--font-size-base);
+  }
+
   .home-page__privacy {
     max-width: 1200px;
     padding: 0 var(--page-gutter) 0.5rem;
@@ -653,6 +746,10 @@ async function onStartNew(): Promise<void> {
 }
 
 @media (min-width: 1024px) and (max-width: 1399px) and (orientation: landscape) {
+  .home-view__links {
+    inset-inline-end: clamp(2.5rem, 7vw, 5rem);
+  }
+
   .home-view,
   .home-page__privacy {
     padding-inline: clamp(2.5rem, 7vw, 5rem);

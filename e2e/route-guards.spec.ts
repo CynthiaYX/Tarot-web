@@ -13,7 +13,7 @@ test.describe('步骤 9 · 直链守卫', () => {
       const response = await request.get(path, { maxRedirects: 0 })
       expect(response.status(), path).toBe(200)
       expect(response.headers()['x-robots-tag'], path).toBe('noindex, nofollow, noarchive')
-      expect(await response.text(), path).toContain('<div id="app"></div>')
+      expect(await response.text(), path).toMatch(/<div id="app" data-site-links="[^"]+"><\/div>/)
     }
   })
 
@@ -37,6 +37,7 @@ test.describe('步骤 9 · 直链守卫', () => {
 
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByTestId('app-toast')).toContainText('当前没有可以恢复的活动牌局。')
+    await expect(page.locator('a[href="/cards/"]')).toHaveCount(1)
     await expect(page.getByTestId('home-start')).toBeVisible()
   })
 

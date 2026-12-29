@@ -7,6 +7,7 @@ import { LOCALE_DEFINITIONS } from '../src/seo/locales.ts'
 import { renderSeoHead } from '../src/seo/metadata.ts'
 import { isPublicIndexable, type SeoPage } from '../src/seo/pages.ts'
 import { getReleaseSeoPages } from '../src/seo/site-pages.ts'
+import { buildSiteLinks, siteLinksAttribute } from '../src/site/links.ts'
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   'robots.txt': 'text/plain; charset=utf-8',
@@ -59,7 +60,11 @@ export function seoVitePlugin(
     enforce: 'pre',
     transformIndexHtml: {
       order: 'pre',
-      handler(html) {
+      handler(html, context) {
+        if (context?.server && (context.path === '/app.html' || html.includes(SEO_HEAD_PLACEHOLDER))) {
+          const links = buildSiteLinks(pages.filter((page) => page.locale === 'zh-hans' && isPublicIndexable(page)))
+          html = html.replace('<div id="app">', `<div id="app" ${siteLinksAttribute(links)}>`)
+        }
         if (!html.includes(SEO_HEAD_PLACEHOLDER)) return html
         if (html.split(SEO_HEAD_PLACEHOLDER).length !== 2) {
           throw new Error('首页 SEO 元数据占位符必须恰好出现一次')

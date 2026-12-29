@@ -1,7 +1,16 @@
 # P1 中文静态站实施与验收记录
 
-记录日期：2026-12-29  
-范围：工作区实现、自动化检查与本地预览。**没有提交 Git、没有部署生产、没有发送真实 IndexNow 通知、没有代替人工批准内容。**
+## 复核快照
+
+2026-12-29（Asia/Shanghai），对照提交 `b35c3b5` 与生产公开响应：
+
+- [审核记录](../content/site/reviews.json)和[发布记录](../content/site/publications.json)各 27 条：图鉴与教程两个索引、22 张牌、3 篇教程。记录存在不代表本次复核代替了人工审校。
+- 生产首页已有预渲染正文；`/robots.txt` 为文本，[地图](https://pi-tarot.link/sitemap.xml)为 XML，共 28 个 URL（上述 27 项与首页）。实测 `/cards/`、`/cards/the-fool/`、`/guides/` 为 200，`/about/`、`/faq/` 为 404。未逐一验证全部详情页，也未从部署后台确认版本 ID。
+- 510 × 864 视口下，导航始于 y=864，链接始于 y≈881；入口虽已上线但首屏不可见。结果页延伸阅读不计入原 P1 已验收能力。后续见 [P1.5 计划与验收表](12-p1-5-site-discovery.md)。真实 IndexNow 通知、站长平台收录及流量仍待核实。
+
+---
+
+**以下 §1–5 是 2026-12-29 上午首次本地验收的历史快照。** 当时尚无提交、部署或人工批准声明；“空清单、正式页面 1 个”仅适用于该批次，不是当前发布状态。
 
 ## 1. 九项任务的交付状态
 
@@ -37,7 +46,7 @@
 5. `release` 只选择 `published`；`preview` 选择所有未撤回候选页，但强制 `noindex, nofollow, noarchive`、显示预览横幅、不写发布清单、不生成 IndexNow 正式输入。
 6. 撤回记录进入状态和通知工具；IndexNow 不把撤回 URL 当作新增提交。
 
-**当前真实数据：** `reviews: []`、`publications: []`、`withdrawals: []`。因此 29 个候选页全部是草稿。此次实现不包含任何人工批准声明。
+**首次本地验收数据：** `reviews: []`、`publications: []`、`withdrawals: []`。当时 29 个候选页全部是草稿。
 
 ### 2.3 静态输出和路由
 
@@ -56,12 +65,12 @@
 ## 3. 操作命令
 
 ```powershell
-# 正式产物：当前只会生成已发布内容，即首页
+# 正式产物：以当前有效发布清单为准，首次验收时只有首页
 npm run build
 npm run audit:artifacts
 npm run audit:public
 
-# 审核预览：29 个草稿 + noindex 首页，不生成发布清单
+# 审核预览：所有未撤回候选页 + noindex 首页，不生成发布清单
 npm run build:preview
 npm run audit:preview
 $env:PREVIEW_PORT = '8791'

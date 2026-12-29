@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ResultView from '@/views/ResultView.vue'
+import { SITE_LINKS_KEY, type SiteLinks } from '@/site/links'
+import { buildLocalReadingFacts } from '@/features/reading/local-facts'
 import {
   CardAssetAdapter,
   CardAssetLoadError,
@@ -46,6 +48,7 @@ function failingAdapter(): CardAssetAdapter {
 async function mountResultView(
   session: ReadingSession | null = createCompletedSession(),
   props: Record<string, unknown> = {},
+  links?: SiteLinks,
 ) {
   const initialState = {
     reading: { session, recoveryStatus: 'idle', recoveryMessage: null },
@@ -59,6 +62,7 @@ async function mountResultView(
   const replace = vi.spyOn(router, 'replace').mockResolvedValue(undefined)
 
   const { wrapper, pinia } = await mountWebComponent(ResultView, {
+    global: links ? { provide: { [SITE_LINKS_KEY]: links } } : {},
     initialState,
     router,
     props,
@@ -98,6 +102,34 @@ describe('ResultView', () => {
       expect(rendered.get('.fact-meaning').text().length).toBeGreaterThan(0)
     }
     expect(wrapper.get('[data-testid="ai-disabled"]').text()).toContain('本地牌面与固定牌义')
+    expect(wrapper.find('[data-testid="result-related"]').exists()).toBe(false)
+  })
+
+  it('延伸阅读按牌阵顺序只展示已发布牌义，不附带牌局信息或来源', async () => {
+    const session = createCompletedSession()
+    const facts = buildLocalReadingFacts(session)
+    const { wrapper } = await mountResultView(session, {}, {
+      byCard: {
+        [facts[2]!.cardId]: '/cards/third/',
+        [facts[0]!.cardId]: '/cards/first/',
+      },
+    })
+    const links = wrapper.findAll('[data-testid="result-related"] a')
+    expect(links.map(link => link.text())).toEqual([
+      `查看${facts[0]!.cardName}牌义`, `查看${facts[2]!.cardName}牌义`,
+    ])
+    expect(links.map(link => link.attributes('href'))).toEqual(['/cards/first/', '/cards/third/'])
+    for (const link of links) {
+      expect(link.attributes('referrerpolicy')).toBe('no-referrer')
+      expect(link.attributes('target')).toBeUndefined()
+    }
+  })
+
+  it('没有对应公开牌义时不显示延伸阅读', async () => {
+    const { wrapper } = await mountResultView(createCompletedSession(), {}, {
+      byCard: { 'unrelated-card': '/cards/unrelated/' },
+    })
+    expect(wrapper.find('[data-testid="result-related"]').exists()).toBe(false)
   })
 
   it('「重新开始」清局一次并 replace 到 /question', async () => {

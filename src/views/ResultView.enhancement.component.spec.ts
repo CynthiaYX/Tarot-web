@@ -8,6 +8,7 @@ import { dismissToast } from '@/components/ui/toast'
 import { settleConfirm } from '@/components/ui/confirm'
 import { useReadingStore } from '@/stores/reading'
 import { HARNESS_ROUTES, mountWebComponent } from '@/test/component/harness'
+import { SITE_LINKS_KEY } from '@/site/links'
 import { createCompletedSession } from '@/test/component/fixtures'
 import {
   READING_AI_DISCLOSURE_VERSION,
@@ -91,6 +92,13 @@ async function mountResultView(
   await router.isReady()
   const replace = vi.spyOn(router, 'replace').mockResolvedValue(undefined)
   const { wrapper, pinia } = await mountWebComponent(ResultView, {
+    global: {
+      provide: {
+        [SITE_LINKS_KEY]: {
+          byCard: Object.fromEntries((session?.drawnCards ?? []).map(({ cardId }) => [cardId, `/cards/${cardId}/`])),
+        },
+      },
+    },
     initialState: {
       reading: { session, recoveryStatus: 'idle', recoveryMessage: null },
     },
@@ -382,9 +390,13 @@ describe('ResultView · 逐局 AI 解读', () => {
       aiConfig: AI_TEST_CONFIG,
       aiCache: cache,
     })
+    const related = '[data-testid="result-related"] a'
+    const paths = mounted.wrapper.findAll(related).map(link => link.attributes('href'))
+    expect(paths).toHaveLength(3)
     first.latest().resolve(createEnhancementResponse(first.latest().request))
     await flushView()
     expect(cache.value?.status).toBe('ready')
+    expect(mounted.wrapper.findAll(related).map(link => link.attributes('href'))).toEqual(paths)
     mounted.wrapper.unmount()
 
     const second = createControlledEnhancer()
@@ -394,6 +406,7 @@ describe('ResultView · 逐局 AI 解读', () => {
       aiCache: cache,
     })
     expect(second.enhance).not.toHaveBeenCalled()
+    expect(refreshed.wrapper.findAll(related).map(link => link.attributes('href'))).toEqual(paths)
     expect(refreshed.wrapper.find('[data-testid="ai-ready"]').exists()).toBe(false)
     expect(refreshed.wrapper.find('[data-testid="result-source-badge"]').exists()).toBe(false)
     expect(refreshed.wrapper.get('.result-summary').text()).toBe(ENHANCEMENT_TEST_PATCH.summary)
@@ -625,6 +638,7 @@ describe('ResultView · 逐局 AI 解读', () => {
       enhancer: controlled.enhancer,
     })
     expect(wrapper.find('[data-testid="result-ai-blocked"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="result-related"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="ai-reauthorize"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="result-ai-blocked"]').text()).toContain(COPY.ai.blockedNote)
     expect(wrapper.find('[data-testid="reading-result"]').exists()).toBe(false)

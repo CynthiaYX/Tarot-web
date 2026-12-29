@@ -10,6 +10,7 @@ import {
 import { getProductRuntime } from './features/product/runtime'
 import { createAppRouter } from './router'
 import { useReadingStore } from './stores/reading'
+import { parseSiteLinks, SITE_LINKS_KEY } from './site/links'
 import './styles/main.scss'
 
 // 首页由构建产物携带真实的 SSR 内容；同一份 HTML 在客户端水合。
@@ -19,6 +20,7 @@ const hydratingHome = appRoot?.dataset.ssrRendered === 'home'
 const app = hydratingHome ? createSSRApp(App) : createApp(App)
 const pinia = createPinia()
 
+app.provide(SITE_LINKS_KEY, parseSiteLinks(appRoot?.dataset.siteLinks))
 app.use(pinia)
 
 // 唯一恢复点：同步执行一次，且必须早于路由安装 ——
