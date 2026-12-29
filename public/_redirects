@@ -1,0 +1,4 @@
+# Google 的 HTML 站点验证要求原始 .html 地址直接返回 200。
+# auto-trailing-slash 会把 .html 地址重定向到无扩展名路径；这里代理到该路径，
+# 保留用户访问的原始地址并返回验证文件内容。
+/googleece8b634ae1f02d3.html /googleece8b634ae1f02d3 200

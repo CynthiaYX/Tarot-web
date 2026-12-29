@@ -110,6 +110,22 @@ function isApiPath(pathname: string): boolean {
   return pathname === '/api' || pathname.startsWith('/api/')
 }
 
+function isPrivateAppPath(pathname: string): boolean {
+  return ['/question', '/reading', '/result'].some(
+    (base) => pathname === base || pathname.startsWith(`${base}/`),
+  )
+}
+
+function withRobotsHeader(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 function defaultClientKey(request: Request): string {
   const connectingIp = request.headers.get('cf-connecting-ip')
   const trimmed = connectingIp === null ? '' : connectingIp.trim()
@@ -411,10 +427,12 @@ export function createWorker(deps: WorkerDeps = {}) {
 
       // 私有运营看板独立鉴权，不进入 AI 指标日志或公开静态资源回退。
       if (isAdminPath(pathname)) {
-        return await handleAdminRequest(request, env, {
-          ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
-          now: () => new Date(now()),
-        })
+        return withRobotsHeader(
+          await handleAdminRequest(request, env, {
+            ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
+            now: () => new Date(now()),
+          }),
+        )
       }
 
       if (isApiPath(pathname)) {
@@ -423,15 +441,17 @@ export function createWorker(deps: WorkerDeps = {}) {
 
       // 非 API：不解析 body、不 JSON 化、不套用 API 限制；原样交给静态资源 binding。
       if (env.ASSETS !== undefined) {
-        return env.ASSETS.fetch(request)
+        const response = await env.ASSETS.fetch(request)
+        return isPrivateAppPath(pathname) ? withRobotsHeader(response) : response
       }
-      return new Response('Not Found', {
+      const missing = new Response('Not Found', {
         status: 404,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'no-store',
         },
       })
+      return isPrivateAppPath(pathname) ? withRobotsHeader(missing) : missing
     },
   }
 }

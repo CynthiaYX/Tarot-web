@@ -271,8 +271,8 @@ Vite 对入口 chunk 与 CSS 生成 `index-[hash].js` / `index-[hash].css`，文
 | 单文件大小 | **25 MiB** | 25 MiB | 最大是 JS 主 chunk，预计 < 300 KB |
 | `_headers` 规则数 | 100 | 100 | 4 |
 | `_headers` 单行长度 | 2,000 字符 | 2,000 字符 | 远低于 |
-| `_redirects` 动态重定向 | 100 | 100 | 0（不用 `_redirects`） |
-| `_redirects` 总数 | 2,100 | 2,100 | 0 |
+| `_redirects` 动态重定向 | 100 | 100 | 0 |
+| `_redirects` 总数 | 2,100 | 2,100 | 1（仅 Google 验证文件的静态 200 代理） |
 | 版本保留 | 30 天 / 最近 100 个 | 同 | — |
 | Worker 数量 | 100 | 500 | 1 |
 

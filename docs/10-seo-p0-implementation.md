@@ -30,7 +30,8 @@
 | `src/seo/artifacts.ts` | 从相同页面配置生成 `robots.txt`、`sitemap.xml` 和供审计使用的 `seo-manifest.json` |
 | `scripts/seo-vite-plugin.ts` | 开发服务与构建共用；把首页头信息和 `lang` 写入前台模板，产出三个真实文件；后台模板不注入公开元数据 |
 | `scripts/audit-web-artifacts.mjs` | 在原有产物扫描中检查文件非 HTML 回退、XML／规则完整、清单路径非私有、图片存在且 PNG 尺寸正确、首页唯一标记和语言 |
-| `public/_headers` | 为 `/admin`、`/question`、`/reading`、`/result` 及子路径添加 `X-Robots-Tag: noindex, nofollow, noarchive`；访问控制仍由原机制负责 |
+| `worker/app.ts`、`wrangler.jsonc` | 对 `/admin`、`/question`、`/reading`、`/result` 及子路径在 Worker 边缘附加 `X-Robots-Tag: noindex, nofollow, noarchive`；访问控制仍由原机制负责 |
+| `public/_headers`、`public/_redirects` | `_headers` 管缓存与安全头；`_redirects` 将 Google HTML 验证文件以 200 代理到无扩展名地址，保持原验证 URL 直出且无重定向 |
 
 `src/seo/pages.ts` 的已发布配置先通过校验，再同时驱动首页 `<head>` 和三个构建文件。模板 `index.html` 只保留 `<!-- seo:metadata -->` 占位与 `<div id="app">`，不再硬编码第二套标题、摘要、canonical 或 JSON-LD。构建时缺项、摘要／标题重复、无品牌、路径不符、草稿可索引等都会阻断生成。
 
@@ -48,7 +49,8 @@
 - 默认不按 IP、浏览器语言或 Cookie 强制重定向；语言由独立 URL 表示，查询参数不承载语言。
 - 公开规划前缀：中文 `/cards/`、`/cards/<slug>/`、`/guides/`、`/guides/<slug>/`、`/about/`、`/faq/`；其他语言加前缀。当前这些是规划地址，不是已上线页面。
 - 现有应用路由：`/` 首页，`/question` 提问，`/reading` 抽牌，`/result` 本地结果，`/admin` 后台。私人流程不进地图、不生成公开 SEO 元数据；响应头 `noindex` 是索引信号，不是访问权限。
-- `public/_headers` 由 Cloudflare 消费；`vite preview` 不模拟响应头，因此本地预览只能验证正文／类型，最终以生产无缓存响应为准。
+- `public/_headers` 按最终命中的静态资产路径匹配；SPA 回退到 `index.html` 后，单写 `/question` 等 URL 不会生效。因此私有路径由 `run_worker_first` 交给 Worker，在返回静态响应或管理响应前附上索引头。Cloudflare Access 在 Worker 之前直接返回的未登录重定向不受 Worker 响应包装控制；需要认证本身已阻止内容访问，不能用索引头替代权限。
+- `public/_redirects` 的 200 代理只用于 Google HTML 验证文件：`auto-trailing-slash` 会把 `.html` 请求 307 到无扩展名地址，代理让验证 URL 本身返回 200 和原正文，不改变其他页面或管理入口的路由规则。
 
 ### Canonical、hreflang 与切换规则
 
@@ -97,7 +99,9 @@
 
 新增测试覆盖：78 项逐项映射与反向解析；缺项、重复、非法字符、保留词；缺字段、无品牌、重复标题／摘要、错误路径、非法图片与尺寸；草稿禁止可索引；单语言无 alternate；一对中英发布页双向自指与 x-default；普通语言链接；注入转义；仅首页地图与无虚假 lastmod；robots／地图被 SPA 回退、文件缺失、重复标题、语言不符、声明尺寸与 PNG 不符、私有路径混入地图、无效清单等失败用例。
 
-**测试边界：**没有运行真实云端部署、Cloudflare 响应头实测、Bing／Google 验证或搜索展示观察；组件回归通过不证明外部平台状态。
+**首次本地测试边界：**当时没有运行真实云端部署、Cloudflare 响应头实测、Bing／Google 验证或搜索展示观察；组件回归通过不证明外部平台状态。
+
+**生产复核与修正（2026-12-29 10:24–10:31）：** 站点所有者上线提交 `0598382` 后，生产首页已是新标题，`robots.txt`、`sitemap.xml`、Bing XML 与七项品牌资源均可读取。实测同时发现两项本地此前无法暴露的问题：Google `.html` 地址被静态资产规则 307 重定向；SPA 回退让私有 URL 的 `_headers` 规则失效。已改为 Worker 边缘响应头与静态 200 代理（见 §2、§3），并在 `127.0.0.1:8790` 的 Workers 本地预览复测：公开首页无索引头，`/question`、`/question/detail`、`/reading`、`/result/demo` 与 `/administrator` 的边界正确，前三组私有页和本地未授权管理响应带 `noindex, nofollow, noarchive`；Google 原 `.html` URL 返回 200、54 字节且正文一致。修正后 `npm run build`、产物审计、955 项前端测试与 194 项 Worker 测试通过；这些仍是修正后的本地证据，**新提交上线前不能写成生产已修复**。
 
 ## 8. 后续接入约定
 

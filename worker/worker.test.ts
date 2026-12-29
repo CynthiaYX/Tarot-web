@@ -238,7 +238,7 @@ describe('Turnstile 服务端验证', () => {
   })
 })
 
-describe('路由：只接管 /api/*，静态页面保持 SPA', () => {
+describe('路由：接管 API 与私有元数据边界，静态页面保持 SPA', () => {
   it('非 API 路径原样委托给 assets binding（含相似前缀与 POST）', async () => {
     const assetsFetch = vi.fn(async (request: Request) => {
       const pathname = new URL(request.url).pathname
@@ -253,6 +253,9 @@ describe('路由：只接管 /api/*，静态页面保持 SPA', () => {
       const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
       expect(response.status).toBe(200)
       expect(await response.text()).toContain(`spa:${path}`)
+      expect(response.headers.get('x-robots-tag')).toBe(
+        path === '/question' ? 'noindex, nofollow, noarchive' : null,
+      )
     }
     expect(assetsFetch).toHaveBeenCalledTimes(6)
     const postPage = await worker.fetch(
@@ -260,8 +263,41 @@ describe('路由：只接管 /api/*，静态页面保持 SPA', () => {
       env,
     )
     expect(postPage.status).toBe(200)
+    expect(postPage.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
     expect(assetsFetch).toHaveBeenCalledTimes(7)
     expect(metrics).toEqual([])
+  })
+
+  it('仅按完整路由段给私人流程附加 noindex，保留原响应并覆盖边界路径', async () => {
+    const assetsFetch = vi.fn(async (_request: Request) => {
+      return new Response('spa', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=60' },
+      })
+    })
+    const env = makeFakeEnv({ ASSETS: { fetch: assetsFetch } })
+    const { worker } = setup()
+    const privatePaths = [
+      '/question',
+      '/question/',
+      '/question/detail',
+      '/reading',
+      '/reading/',
+      '/reading/detail',
+      '/result',
+      '/result/',
+      '/result/detail',
+    ]
+    for (const path of privatePaths) {
+      const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
+      expect(response.headers.get('x-robots-tag'), path).toBe('noindex, nofollow, noarchive')
+      expect(response.headers.get('cache-control')).toBe('public, max-age=60')
+      expect(await response.text()).toBe('spa')
+    }
+    for (const path of ['/', '/questionnaire', '/reading-room', '/results', '/administrator']) {
+      const response = await worker.fetch(new Request(`https://tarot.example${path}`), env)
+      expect(response.headers.get('x-robots-tag'), path).toBeNull()
+    }
   })
 
   it('未知 API 路径返回 JSON 404 + no-store，不委托静态资源、不读取 env', async () => {

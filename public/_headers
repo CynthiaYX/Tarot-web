@@ -22,13 +22,6 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
-# 私人流程和后台响应禁止索引；权限仍由现有应用守卫和 Cloudflare Access 负责。
-/admin
-/admin/*
-/question
-/question/*
-/reading
-/reading/*
-/result
-/result/*
-  X-Robots-Tag: noindex, nofollow, noarchive
+# 私人流程和后台的禁止索引由 Worker 在边缘附加响应头。
+# 这些路由会回退到同一份 SPA HTML；静态 `_headers` 按回退后的资源路径匹配，
+# 无法按用户访问的 URL 区分公开页与私人流程。

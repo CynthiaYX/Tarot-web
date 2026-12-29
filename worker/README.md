@@ -7,10 +7,12 @@ POST /api/v1/interpretations
 Content-Type: application/json
 ```
 
-其余 `/api/*` 返回 JSON `404 NOT_FOUND`；非 `/api` 路径交给 `ASSETS` binding 的 SPA
-静态资源处理（`wrangler.jsonc` 中 `run_worker_first: ["/api", "/api/*"]`；精确的
-`/api` 也要进 Worker，才能在真实边缘返回 JSON 404 而不是 SPA 首页）。Worker 不提供
-通配路由去吞静态页面。
+其余 `/api/*` 返回 JSON `404 NOT_FOUND`；公开页面交给 `ASSETS` binding 的 SPA
+静态资源处理。`wrangler.jsonc` 的 `run_worker_first` 还包含精确的 `/api`、`/admin`
+和 `/question`、`/reading`、`/result` 及其子路径：精确 `/api` 才能在真实边缘返回 JSON 404；
+私有页面需要 Worker 在静态响应上附加 `X-Robots-Tag: noindex, nofollow, noarchive`。
+Cloudflare Access 在 Worker 之前直接返回的未登录重定向不在此响应包装范围内，访问控制仍由
+原机制负责。Worker 不提供通配路由去吞其他公开静态页面。
 
 ## 请求处理顺序（fail-closed）
 

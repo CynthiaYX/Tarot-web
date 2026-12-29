@@ -101,7 +101,7 @@ npm run assets:all        # fetch + build + overview
 | 测试 | Vitest `5.1.2`（node + happy-dom 双配置）、`@vue/test-utils`、Playwright |
 | 运行时 | Node `^22.19.0 \|\| ^24.0.0 \|\| >=26.0.0`（开发机建议 `24`，见 `.nvmrc`；Node 25 被排除，Vitest 5 不支持它） |
 | 包管理 | npm（单包，无 workspace） |
-| 部署 | Cloudflare 静态资产 + 只拦截 `/api` 及子路径的 Worker |
+| 部署 | Cloudflare 静态资产 + Worker（`/api`、`/admin` 与私有页面 SEO 响应头；其余公开页面仍走静态资产） |
 
 所有版本号逐项钉死、不做 semver 浮动；每个选择的取舍理由写在架构文档第 2 章。
 
@@ -163,7 +163,7 @@ e2e/                  Playwright：主流程回归（旧配置）与 `ai/` 真 H
 worker/               可选 AI 同源 Worker：严格校验、限流/预算声明、供应商适配器、日志与测试
 evaluation/ai/        固定合成数据集、独立标签、自动扫描/成本/绝对门槛与匿名双评/第三人复核工具
 scripts/              产物扫描、预览、牌面资产与离线评测入口
-public/               静态资源（_headers、favicon.ico、78 张版本化牌面与 4 个占位图）
+public/               静态资源（_headers、Google 验证文件 200 代理 _redirects、验证文件、favicon.ico、78 张版本化牌面与 4 个占位图）
 tsconfig.json         应用代码（含 .vue）
 tsconfig.node.json    构建配置（vite/vitest）
 tsconfig.e2e.json     E2E 用例

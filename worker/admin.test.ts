@@ -1118,6 +1118,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(unauthorized.status).toBe(401)
     expect(await unauthorized.json()).toEqual({ code: 'UNAUTHORIZED' })
     expectAdminHeaders(unauthorized)
+    expect(unauthorized.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
     expect(assetsFetch).not.toHaveBeenCalled()
     expect(log).not.toHaveBeenCalled()
 
@@ -1129,6 +1130,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(page.status).toBe(200)
     expect(await page.text()).toContain('Admin')
     expectAdminHeaders(page)
+    expect(page.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
     expect(assetsFetch).toHaveBeenCalledTimes(1)
     expect(
       new URL((assetsFetch.mock.calls[0]?.[0] as Request).url).pathname,
@@ -1148,6 +1150,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(apiPayload.today).toBe(TODAY)
     expect(apiPayload.window.days).toEqual([TODAY])
     expectAdminHeaders(api)
+    expect(api.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive')
     expect(assetsFetch).not.toHaveBeenCalled()
     expect(log).not.toHaveBeenCalled()
 
@@ -1162,6 +1165,7 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
     expect(log).not.toHaveBeenCalled()
 
     // 公开 SPA 路径（包括 /administrator 边界）原样交给 ASSETS，不附加管理头。
+    // /reading 是私人流程：仍交给 ASSETS，但由 Worker 附加禁止索引头。
     for (const path of ['/reading', '/administrator']) {
       assetsFetch.mockClear()
       const publicRequest = new Request(`${ORIGIN}${path}`, {
@@ -1173,6 +1177,9 @@ describe('createWorker 集成：管理路由优先级与公开路径回归', () 
       expect(publicResponse.headers.get('cache-control')).toBe('public, max-age=60')
       expect(publicResponse.headers.get('x-public')).toBe('yes')
       expect(publicResponse.headers.get('content-security-policy')).toBeNull()
+      expect(publicResponse.headers.get('x-robots-tag')).toBe(
+        path === '/reading' ? 'noindex, nofollow, noarchive' : null,
+      )
       expect(assetsFetch).toHaveBeenCalledTimes(1)
       expect(assetsFetch.mock.calls[0]?.[0]).toBe(publicRequest)
       expect(log).not.toHaveBeenCalled()
