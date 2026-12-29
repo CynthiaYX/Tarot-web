@@ -86,6 +86,8 @@ npm run assets:all        # fetch + build + overview
 | [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md) | **最小使用统计与站内解读评价**：默认关闭、隐私边界、事件与接口、D1/限流配置、上线与验收步骤。 | 启用统计或反馈前读。 |
 | [`docs/08-admin-analytics.md`](docs/08-admin-analytics.md) | **私有只读运营看板**：Cloudflare Access 配置、只读 API、统计口径、部署与验收。 | 配置管理员访问或核对指标时读。 |
 | [`docs/09-seo-i18n-roadmap.md`](docs/09-seo-i18n-roadmap.md) | **SEO 与国际化增长路线图**：分阶段任务、前置依赖、交付物、验收与异常处理；含 URL／语言矩阵、检查命令、教程选题和复盘模板。 | 规划自然搜索流量与多语言扩展时读，按任务分批实施。 |
+| [`docs/10-seo-p0-implementation.md`](docs/10-seo-p0-implementation.md) | **SEO P0 实施记录**：页面与卡牌配置、统一元数据、抓取文件、索引边界、自动化测试和未完成外部范围。 | 维护 SEO 配置、扩展语言或验收改动时读。 |
+| [`docs/seo-p0-operations-record.md`](docs/seo-p0-operations-record.md) | **SEO P0 运营记录与站长交接**：生产部署后核对、七资源基线、Bing／Google 站长步骤与空白数据模板。 | 站点所有者上线验收和复盘时填写，勿把本地结果当线上证据。 |
 
 ## 技术栈（定版，详见架构文档）
 

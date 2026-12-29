@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { seoVitePlugin } from './scripts/seo-vite-plugin.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
@@ -8,6 +9,7 @@ export default defineConfig(({ mode }) => {
     base: env.VITE_BASE_PATH || '/',
     plugins: [
       vue(),
+      seoVitePlugin(),
       {
         // 生产环境由 Worker 将 /admin/analytics 映射到 admin/index.html；
         // 本地 vite dev 也用同一入口，避免刷新看板时落到前台 SPA。

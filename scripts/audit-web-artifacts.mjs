@@ -27,6 +27,7 @@ const TEXT_EXTENSIONS = new Set([
   '.map',
   '.mjs',
   '.txt',
+  '.xml',
 ])
 
 /**
@@ -235,6 +236,252 @@ async function auditAdminIndexHtml(root, issues) {
   }
 }
 
+function readPngDimensions(bytes) {
+  const signature = '89504e470d0a1a0a'
+  if (bytes.length < 24 || bytes.subarray(0, 8).toString('hex') !== signature) {
+    return null
+  }
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+}
+
+function countOccurrences(text, pattern) {
+  return [...text.matchAll(pattern)].length
+}
+
+/**
+ * 检查抓取文件不是 SPA 回退的 HTML，并与构建时生成的公开清单一致。
+ * 清单同时携带生成结果，因此复制遗漏、手工改坏或回退成首页都会被拦住。
+ */
+async function auditSeoArtifacts(root, issues) {
+  const relativePath = (name) => relative(process.cwd(), join(root, name))
+  const readArtifact = async (name, rule) => {
+    try {
+      return await readFile(join(root, name), 'utf8')
+    } catch {
+      issues.push({ file: relativePath(name), rule, context: '' })
+      return null
+    }
+  }
+
+  const manifestText = await readArtifact('seo-manifest.json', 'seo-manifest-missing')
+  const robots = await readArtifact('robots.txt', 'robots-missing')
+  const sitemap = await readArtifact('sitemap.xml', 'sitemap-missing')
+  if (manifestText === null || robots === null || sitemap === null) return
+
+  let manifest
+  try {
+    manifest = JSON.parse(manifestText)
+  } catch {
+    issues.push({
+      file: relativePath('seo-manifest.json'),
+      rule: 'seo-manifest-invalid-json',
+      context: '',
+    })
+    return
+  }
+  if (
+    manifest?.schemaVersion !== 1 ||
+    manifest.origin !== 'https://pi-tarot.link' ||
+    !Array.isArray(manifest.pages) ||
+    manifest.pages.length === 0
+  ) {
+    issues.push({
+      file: relativePath('seo-manifest.json'),
+      rule: 'seo-manifest-contract',
+      context: '需要 schemaVersion=1、生产域名和至少一条公开页面',
+    })
+    return
+  }
+
+  const robotsExpected = manifest.artifacts?.robots
+  const sitemapExpected = manifest.artifacts?.sitemap
+  if (
+    typeof robotsExpected !== 'string' ||
+    robots !== robotsExpected ||
+    robots.includes('<html') ||
+    !robots.includes('User-agent: *') ||
+    !robots.includes('Allow: /') ||
+    !robots.includes(`Sitemap: ${manifest.origin}/sitemap.xml`)
+  ) {
+    issues.push({
+      file: relativePath('robots.txt'),
+      rule: 'robots-invalid-content',
+      context: '正文必须是规则并与生成结果一致，不能是首页 HTML',
+    })
+  }
+  if (
+    typeof sitemapExpected !== 'string' ||
+    sitemap !== sitemapExpected ||
+    sitemap.includes('<!doctype html') ||
+    !sitemap.startsWith('<?xml version="1.0" encoding="UTF-8"?>') ||
+    !sitemap.includes('<urlset ')
+  ) {
+    issues.push({
+      file: relativePath('sitemap.xml'),
+      rule: 'sitemap-invalid-content',
+      context: '正文必须是生成的 XML 地图，不能是首页 HTML',
+    })
+  }
+
+  const seenUrls = new Set()
+  const privatePrefixes = ['/admin', '/api', '/question', '/reading', '/result']
+  for (const page of manifest.pages) {
+    if (
+      typeof page?.canonicalPath !== 'string' ||
+      typeof page?.canonicalUrl !== 'string' ||
+      page.canonicalUrl !== `${manifest.origin}${page.canonicalPath}` ||
+      page.canonicalPath.includes('..') ||
+      page.canonicalPath.includes('?') ||
+      !page.canonicalPath.endsWith('/') ||
+      privatePrefixes.some(
+        (prefix) => page.canonicalPath === prefix || page.canonicalPath.startsWith(`${prefix}/`),
+      ) ||
+      seenUrls.has(page.canonicalUrl)
+    ) {
+      issues.push({
+        file: relativePath('seo-manifest.json'),
+        rule: 'seo-manifest-public-page-invalid',
+        context: `${page?.canonicalUrl ?? '(missing)'}`,
+      })
+      continue
+    }
+    seenUrls.add(page.canonicalUrl)
+    if (!sitemap.includes(`<loc>${page.canonicalUrl}</loc>`)) {
+      issues.push({
+        file: relativePath('sitemap.xml'),
+        rule: 'sitemap-page-missing',
+        context: page.canonicalUrl,
+      })
+    }
+
+    for (const image of [page.shareImage, page.primaryImage]) {
+      let url
+      try {
+        url = new URL(image.url)
+      } catch {
+        url = null
+      }
+      if (
+        !url ||
+        url.origin !== manifest.origin ||
+        url.protocol !== 'https:' ||
+        !url.pathname.startsWith('/') ||
+        url.pathname.includes('..')
+      ) {
+        issues.push({
+          file: relativePath('seo-manifest.json'),
+          rule: 'seo-image-url-invalid',
+          context: `${image?.url ?? '(missing)'}`,
+        })
+        continue
+      }
+      const imagePath = resolve(root, `.${url.pathname}`)
+      const escaped = relative(root, imagePath).startsWith('..')
+      if (escaped) {
+        issues.push({
+          file: relativePath('seo-manifest.json'),
+          rule: 'seo-image-path-escaped',
+          context: url.pathname,
+        })
+        continue
+      }
+      let bytes
+      try {
+        bytes = await readFile(imagePath)
+      } catch {
+        issues.push({
+          file: imagePath,
+          rule: 'seo-image-missing',
+          context: url.pathname,
+        })
+        continue
+      }
+      if (bytes.length === 0) {
+        issues.push({ file: imagePath, rule: 'seo-image-empty', context: url.pathname })
+      }
+      if (image.type === 'image/png') {
+        const dimensions = readPngDimensions(bytes)
+        if (
+          !dimensions ||
+          dimensions.width !== image.width ||
+          dimensions.height !== image.height
+        ) {
+          issues.push({
+            file: imagePath,
+            rule: 'seo-image-dimensions-mismatch',
+            context: `${url.pathname}: expected ${image.width}x${image.height}`,
+          })
+        }
+      }
+    }
+  }
+  const locCount = countOccurrences(sitemap, /<loc>/gu)
+  if (locCount !== manifest.pages.length) {
+    issues.push({
+      file: relativePath('sitemap.xml'),
+      rule: 'sitemap-url-count-mismatch',
+      context: `sitemap=${locCount}, manifest=${manifest.pages.length}`,
+    })
+  }
+
+  const html = await readArtifact('index.html', 'index-html-missing')
+  if (html !== null) {
+    const singleValueRules = [
+      ['index-title-count', /<title>/gu],
+      ['index-description-count', /<meta\s+name="description"/gu],
+      ['index-robots-count', /<meta\s+name="robots"/gu],
+      ['index-canonical-count', /<link\s+rel="canonical"/gu],
+      ['index-og-title-count', /<meta\s+property="og:title"/gu],
+      ['index-og-description-count', /<meta\s+property="og:description"/gu],
+      ['index-jsonld-count', /<script\s+type="application\/ld\+json">/gu],
+    ]
+    for (const [rule, pattern] of singleValueRules) {
+      const count = countOccurrences(html, pattern)
+      if (count !== 1) {
+        issues.push({
+          file: relativePath('index.html'),
+          rule,
+          context: `expected 1, found ${count}`,
+        })
+      }
+    }
+    const home = manifest.pages.find((page) => page.canonicalPath === '/')
+    if (!home) {
+      issues.push({
+        file: relativePath('seo-manifest.json'),
+        rule: 'seo-home-page-missing',
+        context: '',
+      })
+    } else {
+      if (
+        !html.includes(`<link rel="canonical" href="${home.canonicalUrl}" />`) ||
+        !html.includes(`<meta property="og:url" content="${home.canonicalUrl}" />`)
+      ) {
+        issues.push({
+          file: relativePath('index.html'),
+          rule: 'index-canonical-mismatch',
+          context: home.canonicalUrl,
+        })
+      }
+      const htmlLangs = {
+        'zh-hans': 'zh-Hans',
+        en: 'en',
+        'zh-hant': 'zh-Hant',
+        ja: 'ja',
+        ko: 'ko',
+        es: 'es',
+      }
+      if (!html.includes(`<html lang="${htmlLangs[home.locale] ?? ''}">`)) {
+        issues.push({
+          file: relativePath('index.html'),
+          rule: 'index-html-lang-mismatch',
+          context: home.locale,
+        })
+      }
+    }
+  }
+}
+
 export async function auditWebArtifacts({
   distRoot = resolve(process.cwd(), 'dist'),
 } = {}) {
@@ -252,6 +499,7 @@ export async function auditWebArtifacts({
     }
     await auditIndexHtml(distRoot, issues)
     await auditAdminIndexHtml(distRoot, issues)
+    await auditSeoArtifacts(distRoot, issues)
   }
 
   return { ok: issues.length === 0, issues }
