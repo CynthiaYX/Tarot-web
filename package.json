@@ -35,7 +35,7 @@
     "audit:artifacts": "node scripts/audit-web-artifacts.mjs",
     "audit:public": "node scripts/audit-public-site.mjs",
     "audit:preview": "node scripts/audit-public-site.mjs --preview",
-    "test:site": "node --test scripts/public-site-audit.test.mjs scripts/indexnow.test.mjs",
+    "test:site": "node --test scripts/public-site-audit.test.mjs scripts/indexnow.test.mjs scripts/indexnow-ci.test.mjs",
     "deploy": "node scripts/release.mjs publish",
     "deploy:dry": "node scripts/release.mjs dry"
   },

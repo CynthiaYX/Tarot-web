@@ -4,6 +4,32 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'IndexNow 手动模式（不会重新部署）'
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - bootstrap
+          - retry
+      confirm:
+        description: 'bootstrap 时输入 SUBMIT_INITIAL'
+        required: false
+        default: ''
+        type: string
+      manifest_digest:
+        description: 'bootstrap 时填写预演显示的清单摘要（sha256:...）'
+        required: false
+        default: ''
+        type: string
+      acknowledge_pending:
+        description: '已人工核对 IndexNow 回执，允许解除未完成意图（仅 bootstrap/retry）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -15,8 +41,14 @@ concurrency:
 jobs:
   deploy:
     name: Test and deploy to Cloudflare
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      published: ${{ steps.deploy.outputs.published }}
+      verified: ${{ steps.verify.outputs.verified }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -90,6 +122,7 @@ jobs:
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Verify production
+        id: verify
         if: steps.deploy.outputs.published == 'true'
         shell: bash
         run: |
@@ -97,6 +130,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "Production verification attempt $attempt/3"
             if node scripts/check-deployment.mjs on; then
+              echo "verified=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -106,3 +140,80 @@ jobs:
           done
           echo "::error title=Deployed but production verification failed::Check the Cloudflare deployment version and logs. No automatic rollback or redeploy was performed."
           exit 1
+
+      - name: Upload deploy manifest
+        if: steps.deploy.outputs.published == 'true' && steps.verify.outputs.verified == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: indexnow-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/indexnow-manifest.json
+          retention-days: 7
+          if-no-files-found: error
+
+  notify:
+    name: IndexNow notification
+    needs:
+      - deploy
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch') ||
+       (needs.deploy.result == 'success' && needs.deploy.outputs.verified == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download deploy manifest
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v4
+        with:
+          name: indexnow-manifest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+
+      - name: Prepare IndexNow notification
+        id: prepare
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INDEXNOW_EVENT: ${{ github.event_name }}
+          INDEXNOW_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          INDEXNOW_CONFIRM: ${{ inputs.confirm }}
+          INDEXNOW_MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+          INDEXNOW_ACK_PENDING: ${{ inputs.acknowledge_pending }}
+          INDEXNOW_PAUSED: ${{ vars.INDEXNOW_PAUSED }}
+        run: node scripts/indexnow-ci.mjs prepare
+
+      - name: Save notification intent
+        if: steps.prepare.outputs.intent == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: indexnow-intent-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-intent/intent.json
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Execute IndexNow notification
+        if: steps.prepare.outputs.submit == 'true'
+        run: node scripts/indexnow-ci.mjs execute
+
+      - name: Save notification state
+        if: always() && steps.prepare.outputs.save_state == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: indexnow-state-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-state/
+          retention-days: 90
+          if-no-files-found: error

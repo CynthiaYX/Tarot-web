@@ -43,6 +43,7 @@ try {
   const seo = await server.ssrLoadModule('/src/seo/site-pages.ts')
   const renderer = await server.ssrLoadModule('/src/site/render-pages.ts')
   const { renderHome } = await server.ssrLoadModule('/src/ssr/render-home.ts')
+  const { computeNotificationDigest } = await server.ssrLoadModule('/src/site/notification-digest.ts')
   const { buildSiteLinks, siteLinksAttribute } = await server.ssrLoadModule('/src/site/links.ts')
 
   const site = publication.resolveSite({ mode: preview ? 'preview' : 'release' })
@@ -101,7 +102,6 @@ try {
   // eslint-disable-next-line no-control-regex
   if (!ssrHtml || /\u0000|\$\{/.test(ssrHtml)) fail('首页 SSR 输出为空或包含占位内容')
   if (/["']\/src\/assets\//u.test(ssrHtml)) fail('首页 SSR 仍包含未构建的源资源路径')
-  const homeDigest = publication.sha256(`home-v2:${ssrHtml}`)
   let homeDocument = template.replace(mount, () =>
     `<div id="app" data-ssr-rendered="home" ${linksAttribute}>${ssrHtml}</div>`,
   )
@@ -113,6 +113,7 @@ try {
   if (!homeDocument.includes('name="robots"')) {
     homeDocument = homeDocument.replace('</head>', '    <meta name="robots" content="noindex, nofollow, noarchive" />\n  </head>')
   }
+  const homeDigest = computeNotificationDigest(homeDocument)
   homeDocument = homeDocument.replace(
     '</head>',
     `    <meta name="pi-content-digest" content="${homeDigest}" />\n  </head>`,
@@ -125,19 +126,25 @@ try {
     process.stdout.write(`本地内容预览已生成：${outDir}\n包含 ${selected.length} 个未撤回内容页与 1 个 noindex 首页；不会生成发布清单。\n`)
   } else {
     const key = createHash('sha256').update('tarot-web:indexnow:v1').digest('hex').slice(0, 32)
+    const staticDigests = new Map(staticPages.map((page) => [page.canonicalPath, page.contentDigest]))
+    const manifestEntries = [
+      { url: `${origin}/`, lastmod: catalog.SITE_CONTENT_UPDATED_DATE, contentDigest: homeDigest },
+      ...selected.map((item) => {
+        const contentDigest = staticDigests.get(item.entry.canonicalPath)
+        if (!contentDigest) throw new Error(`缺少已生成页面的通知指纹：${item.entry.canonicalPath}`)
+        return {
+          url: `${origin}${item.entry.canonicalPath}`,
+          lastmod: item.entry.updatedDate,
+          contentDigest,
+        }
+      }),
+    ]
     const manifest = {
       schemaVersion: 1,
       origin,
       key,
       keyLocation: `${origin}/${key}.txt`,
-      entries: [
-        { url: `${origin}/`, lastmod: catalog.SITE_CONTENT_UPDATED_DATE, contentDigest: homeDigest },
-        ...selected.map((item) => ({
-          url: `${origin}${item.entry.canonicalPath}`,
-          lastmod: item.entry.updatedDate,
-          contentDigest: item.contentHash,
-        })),
-      ],
+      entries: manifestEntries,
       withdrawn: [],
     }
     await writeFile(join(outDir, 'indexnow-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')

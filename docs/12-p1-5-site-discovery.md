@@ -60,10 +60,68 @@
 | 阶段 | P1.5 记录（不能沿用 P1 的结果） |
 |---|---|
 | 开发 | 2026-12-29：01–03 已本地实现，首页预渲染与客户端共用应用外壳及样式标识；04 已列审校问题，未批准发布。 |
-| 本地测试 | 2026-12-29：构建、类型检查、npm test、正式产物审计、预览审计均通过；正式 28 页、406 条链接，预览 30 页且零可索引。ESLint 零错误，1 条既有 question 默认值警告。Chromium 63/63 通过，覆盖五种尺寸两种状态和禁用 JS 导航。本地截图 artifacts/p15/{before,after}-{510,1366}.png。仍需人工核对放大字号、键盘体验和真实 AI 牌局跨页往返。 |
+| 本地测试 | 2026-12-29：构建、类型检查、npm test、正式产物审计、预览审计均通过；正式 28 页、406 条链接，预览 30 页且零可索引。ESLint 零错误，1 条既有 question 默认值警告。Chromium 63/63 通过，覆盖五种尺寸两种状态和禁用 JS 导航。本地截图 artifacts/p15/{before,after}-{510,1366}.png。仍需人工核对放大字号、键盘体验和真实 AI 牌局跨页往返。P1.5-07 的本地通知测试见下节。 |
 | Git 提交 | 待记录提交 SHA |
 | 生产部署 | 站长另行决定，记录部署时间、版本 ID 和回滚版本 |
 | 线上核验 | 待对照上述矩阵复查首屏、静态内容、地图、私人索引头与返回流程 |
 | 收录与展示 | Bing、Google 分别记录日期和平台证据；IndexNow 回执另列，均待核实 |
 
-审计失败或核心流程回归时停止发布。站长部署后用无缓存请求核对首页静态链接、地图与实际状态码，实机确认可见性和隐私交互；若首屏、抽牌或隐私流程回归，回滚至已记录的稳定版本并复查。本阶段不自动部署、不发送 IndexNow 通知、不执行 P2。
+审计失败或核心流程回归时停止发布。站长部署后用无缓存请求核对首页静态链接、地图与实际状态码，实机确认可见性和隐私交互；若首屏、抽牌或隐私流程回归，回滚至已记录的稳定版本并复查。以上 01–06 的交付不代表自动部署或已发送 IndexNow 通知；通知由下节的 P1.5-07 单独管理，仍不执行 P2。
+
+## P1.5-07｜IndexNow 首次提交与部署后自动增量通知
+
+计划日期：2026-12-29。站长已确认 Cloudflare Crawler Hints 关闭，采用项目自建通知脚本作为唯一通知来源。**本地实现完成，尚未推送本批改动、未运行首次真实提交、未验证自动增量回执。**
+
+### 实现与数据流
+
+1. [生产工作流](../.github/workflows/deploy.yml)保留 `main` 最新提交检查、`production-deploy` 并发组、`cancel-in-progress: false` 和原有 Cloudflare 部署步骤。只有 `published=true` 且 `verified=true` 时上传本次 `dist/indexnow-manifest.json` 并运行通知作业；通知作业不重新构建、不读取 Cloudflare 凭据。
+2. [通知脚本](../scripts/indexnow-ci.mjs)复用现有[IndexNow 核心](../scripts/indexnow.mjs)的校验、差异规划、批量提交、每日额度和重试。自动通知前比对部署产物与[生产清单](https://pi-tarot.link/indexnow-manifest.json)，传播延迟最多检查 3 次、间隔 20 秒；仍不一致则停发。每次通知前验证验证密钥文件和[生产 Sitemap](https://pi-tarot.link/sitemap.xml)的 URL 集合与清单一致；逐页校验仍在 `runIndexNow` 内完成。
+3. 通知指纹由[独立规范化模块](../src/site/notification-digest.ts)生成，覆盖公开正文、可见导航链接、标题、描述、Canonical、结构化数据及页面实际内容；排除构建时间、资源文件名哈希、注释、样式表链接和 `pi-content-digest` 字段本身。静态页和首页清单都使用该指纹；人工审核使用的 `contentHash`／`metadataHash` 与发布记录保持原样，不用通知字段代替审批绑定。
+4. 状态与意图保存为 GitHub Actions Artifact：`indexnow-state-<runId>-<attempt>` 含 `state.json`、`meta.json`、`result.json`；`indexnow-intent-<runId>-<attempt>` 含 `intent.json`。只恢复同仓库、`.github/workflows/deploy.yml`、`main` 分支、`push` 或 `workflow_dispatch` 的最近快照，并核对 origin、仓库、运行编号与状态摘要。按 `runId`、`attempt` 排序；保留期 90 天。无变化成功运行也刷新状态快照。
+5. 提交模式先由 `prepare` 写意图并上传 Artifact，再由 `execute` 真实发送。`prepare` 与 `execute` 都会复核清单摘要；`execute` 失败或中止时，只要基础状态存在就写回状态快照与失败报告并解除意图。每次最多 30 个 URL、每日最多 100 个，429/5xx 最多重试 2 次；成功部分先保存，下次只补发未成功项。
+6. 自动流程不会以空状态全量重发：未初始化、状态缺失/损坏/过期、存在未完成意图时均停发并给出原因。手动 `bootstrap` 只允许在没有有效状态/意图快照时运行；已有部分成功状态必须用 `retry`。
+
+### GitHub Actions 操作步骤
+
+1. 提交并推送本批改动后，等待 `main` 的部署工作流完成。首次自动通知因尚无状态快照而跳过，属预期。
+2. 打开 GitHub **Actions → Deploy production → Run workflow**，分支选 `main`：
+   - `mode` 选 `dry-run`，其余留空；
+   - 运行完成后查看该次 run 的 Summary：应显示清单摘要、候选 URL 数量与明细、生产密钥与 Sitemap 校验结果、状态为「尚未初始化」。当前生产清单预计为 28 个 URL；以实际预演为准。
+3. 确认 `INDEXNOW_PAUSED` 未开启、Cloudflare Crawler Hints 仍关闭。复制上一步 Summary 中的 `sha256:...` 清单摘要。
+4. 再次 **Run workflow**：
+   - `mode` 选 `bootstrap`；
+   - `confirm` 填 `SUBMIT_INITIAL`；
+   - `manifest_digest` 填上一步的清单摘要；
+   - `acknowledge_pending` 不勾选。
+   该运行只执行 `notify` 作业，不重新部署。成功后应看到 `indexnow-intent-*` 与 `indexnow-state-*` Artifacts、提交计数和 HTTP 200/202 回执。
+5. 再运行一次 `dry-run`：正常应为 `candidates=0`、`unchanged` 等于已发送数量。`202 Accepted` 只表示已接收待验证，不等于已收录。
+6. 此后每次 `main` push 部署成功并完成生产验证后自动运行增量；相同内容再次运行应为 0 条发送，仅刷新状态快照。
+
+### 失败处理、恢复与暂停
+
+- **部分失败或 429/5xx**：先看 Summary 的「成功／失败／延后」和对应 `indexnow-state-*` Artifact；已成功项不会自动重发。再次运行 `workflow_dispatch` 选 `retry` 补发，不会重新部署网站。
+- **状态缺失或过期**：自动流程停发。先检查网络/GitHub API 与 Artifacts；如历史快照已过期，由站长明确决定是否重建基线：重新 `dry-run` 并确认当前清单，再按首次流程执行 `bootstrap`（会再次发送全部当前 URL，可能重复通知）。不要删除或伪造状态来绕过检查。
+- **存在未完成意图（`PENDING_INTENT_REVIEW`）**：说明上次已上传意图但缺少对应状态快照，无法确认哪些 URL 已被接收。先核对 IndexNow 回执与实际线上内容；确认后手动运行 `workflow_dispatch`，选择 `bootstrap`（无有效状态时，需 `confirm=SUBMIT_INITIAL` 与最新摘要）或 `retry`（已有状态时），并勾选 `acknowledge_pending`。该勾选只影响手动 `bootstrap`/`retry`，自动流程始终不会解除。无法确认时可等待旧意图/状态过期后再明确决定重建基线，或先从可信备份恢复。
+- **紧急停发**：在仓库 **Settings → Variables → Actions** 设置 `INDEXNOW_PAUSED=true`；部署与 `dry-run` 仍可运行，自动通知与手动 `bootstrap`/`retry` 被跳过或拒绝。排查后删除或设为 `false` 恢复。
+- **部署失败或生产验证失败**：`notify` 作业不会运行，无需手动处理 IndexNow；修复部署后重新 push。通知失败不会回滚已成功部署的网站。
+- **执行中断**：若 `execute` 步骤异常退出，`Save notification state` 以 `always()` 运行；成功写出状态后意图解除。若连状态快照也未能上传，下次运行会以未完成意图暂停，按上条人工核对。
+
+### 本地验证与待办
+
+| 项目 | 2026-12-29 工作区记录 |
+|---|---|
+| 新增通知指纹单测 | `src/site/notification-digest.test.ts` 4/4 通过；重复正式构建清单哈希一致 |
+| CI 脚本离线测试 | `scripts/indexnow-ci.test.mjs` 19/19 通过：首次确认、重复初始化、无变化刷新、增量更新、撤回后再发布、配额、部分失败补发、未完成意图阻断与人工解除、过期/损坏/不可信 Artifact、传播延迟重试、暂停、执行前清单变化中止、429/202 重试、按 runId/attempt 恢复、GitHub Artifact 重定向匿名下载且不转发令牌 |
+| 站点测试 | `npm run test:site` 93/93 通过（含原有 74 项与新增 19 项） |
+| 真实生产只读预演 | 使用真实生产清单与密钥/Sitemap 校验通过；当前状态未初始化、28 个候选 URL（首页、2 个索引、22 张牌、3 篇教程）；未发送任何 IndexNow 请求、未写生产状态 |
+| 工作流 YAML | 已用本地 YAML 解析核对触发条件与作业；未在 GitHub 实际执行 |
+| 本地 lint / 类型检查 / 测试 | ESLint 0 错误（1 条既有警告）；`npm run type-check`、`npm test` 通过 |
+| 待生产验收 | 推送并确认 Actions 部署后，由站长执行首次 `dry-run`、`bootstrap`、再次 `dry-run`；记录回执与 Artifacts 证据；随后在真实部署中验证无变化不发送、有变化只发对应页面 |
+
+### 站长回执记录模板
+
+| 日期（Asia/Shanghai） | GitHub Run／模式 | 提交 SHA | 清单摘要 | 候选／实际通知 | HTTP 回执与失败项 | 额度使用 | 状态 Artifact／结论 |
+|---|---|---|---|---|---|---|---|
+| 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 |
+
+记录不包含验证密钥、令牌、用户问题或解读正文。Bing／Google 收录、IndexNow 实际回执与排名流量分别记录，不把接收回执写成已收录。

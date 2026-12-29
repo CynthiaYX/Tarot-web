@@ -5,6 +5,7 @@ import type { ResolvedSiteEntry } from '../content/site/publication.ts'
 import { renderSeoHead } from '../seo/metadata.ts'
 import type { SeoPage } from '../seo/pages.ts'
 import { SITE_ORIGIN } from '../seo/locales.ts'
+import { computeNotificationDigest } from './notification-digest.ts'
 
 export interface StaticRenderContext {
   readonly mode: 'release' | 'preview'
@@ -447,20 +448,22 @@ function renderBody(rendered: Rendered, all: readonly ResolvedSiteEntry[]): { bo
   }
 }
 
-export function renderStaticPage(rendered: ResolvedSiteEntry, context: StaticRenderContext): string {
+export function renderStaticPageOutput(
+  rendered: ResolvedSiteEntry,
+  context: StaticRenderContext,
+): { readonly html: string; readonly digest: string } {
   const entry = rendered.entry
   const { body } = renderBody(rendered, context.pages)
   const previewBanner = context.mode === 'preview'
     ? '<div class="preview-banner" role="note">本地内容预览 · 尚未获得发布批准 · 禁止索引</div>'
     : ''
   const extra = structuredExtras(entry, rendered, context)
-  return [
+  const document = [
     '<!doctype html>',
     '<html lang="zh-CN">',
     '<head>',
     '    <meta charset="UTF-8" />',
     '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    `    <meta name="pi-content-digest" content="${rendered.contentHash}" />`,
     `    ${documentHead(entry, rendered, context)}${extra}`,
     `    <link rel="stylesheet" href="${escapeHtml(context.stylesheetHref)}" />`,
     '</head>',
@@ -473,6 +476,16 @@ export function renderStaticPage(rendered: ResolvedSiteEntry, context: StaticRen
     '</html>',
     '',
   ].join('\n')
+  const digest = computeNotificationDigest(document)
+  const html = document.replace(
+    '<head>',
+    `<head>\n    <meta name="pi-content-digest" content="${digest}" />`,
+  )
+  return { html, digest }
+}
+
+export function renderStaticPage(rendered: ResolvedSiteEntry, context: StaticRenderContext): string {
+  return renderStaticPageOutput(rendered, context).html
 }
 
 export function renderStaticPages(
@@ -481,12 +494,15 @@ export function renderStaticPages(
 ): StaticPageOutput[] {
   const pages = [...renderedPages].sort((a, b) => a.entry.canonicalPath.localeCompare(b.entry.canonicalPath))
   const fullContext = { ...context, pages }
-  return pages.map((rendered) => ({
-    path: `${rendered.entry.canonicalPath.slice(1)}index.html`,
-    canonicalPath: rendered.entry.canonicalPath,
-    html: renderStaticPage(rendered, fullContext),
-    contentDigest: rendered.contentHash,
-  }))
+  return pages.map((rendered) => {
+    const output = renderStaticPageOutput(rendered, fullContext)
+    return {
+      path: `${rendered.entry.canonicalPath.slice(1)}index.html`,
+      canonicalPath: rendered.entry.canonicalPath,
+      html: output.html,
+      contentDigest: output.digest,
+    }
+  })
 }
 
 export function renderNotFoundPage(context: { readonly stylesheetHref: string; readonly pages: readonly ResolvedSiteEntry[] }): string {

@@ -9,6 +9,7 @@ export default defineConfig({
     exclude: [
       'src/**/*.component.spec.ts',
       'scripts/indexnow.test.mjs',
+      'scripts/indexnow-ci.test.mjs',
       'scripts/public-site-audit.test.mjs',
       'node_modules/**',
     ],
