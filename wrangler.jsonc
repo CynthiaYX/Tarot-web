@@ -20,10 +20,10 @@
     "ANALYTICS_ENABLED": "true",
     "FEEDBACK_ENABLED": "true",
     "APP_RELEASE_VERSION": "0.1.0",
-    "ADMIN_HOSTNAME": "",
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
-    "ACCESS_ALLOWED_EMAILS": ""
+    "ADMIN_HOSTNAME": "pi-tarot.link",
+    "ACCESS_TEAM_DOMAIN": "damp-fog-c281.cloudflareaccess.com",
+    "ACCESS_AUD": "644ed5b9da7591dd0c00afb364e2ae9c59c0c3cd88f912190a381b7b2d1b7786",
+    "ACCESS_ALLOWED_EMAILS": "447019859@qq.com"
   },
   "d1_databases": [
     {
