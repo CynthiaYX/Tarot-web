@@ -113,6 +113,7 @@
 | 新增通知指纹单测 | `src/site/notification-digest.test.ts` 4/4 通过；重复正式构建清单哈希一致 |
 | CI 脚本离线测试 | `scripts/indexnow-ci.test.mjs` 19/19 通过：首次确认、重复初始化、无变化刷新、增量更新、撤回后再发布、配额、部分失败补发、未完成意图阻断与人工解除、过期/损坏/不可信 Artifact、传播延迟重试、暂停、执行前清单变化中止、429/202 重试、按 runId/attempt 恢复、GitHub Artifact 重定向匿名下载且不转发令牌 |
 | 站点测试 | `npm run test:site` 93/93 通过（含原有 74 项与新增 19 项） |
+| Worker 测试 | `npm run test:worker` 12 个文件、196 项通过；`vitest.worker.config.ts` 已排除仅适配 `node --test` 的 `scripts/indexnow-ci.test.mjs` |
 | 真实生产只读预演 | 使用真实生产清单与密钥/Sitemap 校验通过；当前状态未初始化、28 个候选 URL（首页、2 个索引、22 张牌、3 篇教程）；未发送任何 IndexNow 请求、未写生产状态 |
 | 工作流 YAML | 已用本地 YAML 解析核对触发条件与作业；未在 GitHub 实际执行 |
 | 本地 lint / 类型检查 / 测试 | ESLint 0 错误（1 条既有警告）；`npm run type-check`、`npm test` 通过 |
