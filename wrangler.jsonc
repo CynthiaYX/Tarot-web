@@ -3,6 +3,9 @@
   "name": "tarot-web",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-12",
+  "triggers": {
+    "crons": ["15 16 * * *"]
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

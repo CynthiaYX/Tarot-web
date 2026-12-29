@@ -31,6 +31,15 @@ playwright-report/
 test-results/
 blob-report/
 
+# 临时截图；长期验收证据归档到 docs/evidence/
+/artifacts/p15/
+
+# IndexNow 本地提交状态与 CI 中间快照（不是人工发布记录）
+/.indexnow-state.json
+/.indexnow-ci/
+/ci-intent/
+/ci-state/
+
 # 牌面素材中间产物（原图归档、临时 WebP、总览截图），约 300 MB，不入库
 output/
 

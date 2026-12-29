@@ -412,6 +412,46 @@ test('首次成功后禁止再次 bootstrap；自动无变化运行不发送并�
     assert.equal(stateArtifacts.length, 2)
     const secondState = api.filesById.get(stateArtifacts[1].id)
     assert.equal(secondState['meta.json'] !== undefined, true)
+    assert.equal((await runFlow(api, site, { mode: 'auto', runId: 4 })).prepare.noChange, true)
+    assert.equal((await runFlow(api, site, { mode: 'dry-run', runId: 5 })).prepare.ok, true)
+    site.setManifest(makeManifest(['/', '/cards/', '/new/']))
+    assert.equal((await runFlow(api, site, { mode: 'auto', runId: 6 })).execute.ok, true)
+    assert.deepEqual(site.notifyCalls[1].urlList, [`${SITE_ORIGIN}/new/`])
+    assert.equal(site.notifyCalls.length, 2)
+  })
+})
+
+test('同一运行的后续尝试不能替代原始完成证明，历史配对快照也要验证', async () => {
+  await withTempDir(async () => {
+    const manifest = makeManifest(['/'])
+    const site = makeSite(manifest)
+    const api = new FakeGitHub()
+    await runFlow(api, site, { mode: 'bootstrap', runId: 1, confirmWord: CONFIRM_WORD, expectedManifestDigest: manifestDigest(manifest) })
+    await runFlow(api, site, { mode: 'auto', runId: 1, attempt: 2 })
+    const original = api.artifacts.find(a => a.name === 'indexnow-state-1-1')
+    const files = api.filesById.get(original.id)
+    const meta = JSON.parse(files['meta.json'])
+    files['meta.json'] = JSON.stringify({ ...meta, stateDigest: 'invalid' })
+    await assert.rejects(recoverState({ api, repo: REPO }), { code: 'STATE_INVALID' })
+    original.expired = true
+    assert.equal((await recoverState({ api, repo: REPO })).pendingIntent.attempt, 1)
+    assert.equal(site.notifyCalls.length, 1)
+  })
+})
+
+test('较新无关状态不能解除缺失的完成证据；人工确认无变化后可持续恢复', async () => {
+  await withTempDir(async () => {
+    const manifest = makeManifest(['/'])
+    const site = makeSite(manifest)
+    const api = new FakeGitHub()
+    await runFlow(api, site, { mode: 'bootstrap', runId: 1, confirmWord: CONFIRM_WORD, expectedManifestDigest: manifestDigest(manifest) })
+    await runFlow(api, site, { mode: 'auto', runId: 2 })
+    const original = api.artifacts.find(a => a.name === 'indexnow-state-1-1')
+    original.expired = true
+    assert.equal((await runFlow(api, site, { mode: 'auto', runId: 3 })).prepare.code, 'PENDING_INTENT_REVIEW')
+    assert.equal((await runFlow(api, site, { mode: 'retry', runId: 4, acknowledgePending: true })).prepare.noChange, true)
+    for (const runId of [5, 6]) assert.equal((await runFlow(api, site, { mode: 'auto', runId })).prepare.noChange, true)
+    assert.equal(site.notifyCalls.length, 1)
   })
 })
 

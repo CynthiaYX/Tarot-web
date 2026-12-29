@@ -337,22 +337,27 @@ export async function recoverState({ api, repo, workflow = WORKFLOW_PATH }) {
   let intentArtifact = null
   let intent = null
 
+  async function readState(artifact, parsed) {
+    const files = readZip(await api.downloadArtifact(artifact.id))
+    const stateRaw = zipFile(files, 'state.json')
+    const metaRaw = zipFile(files, 'meta.json')
+    if (!stateRaw || !metaRaw) throw new IndexNowError('STATE_INVALID', '状态快照缺少 state.json 或 meta.json')
+    const checked = validateState(parseJson(stateRaw, 'state.json'))
+    if (!checked.ok) throw new IndexNowError('STATE_INVALID', `状态快照无效：${checked.errors.join('；')}`)
+    const meta = parseJson(metaRaw, 'meta.json')
+    const problem = validateStateMeta(meta, repo, parsed, checked.state)
+    if (problem) throw new IndexNowError('STATE_INVALID', `状态快照元数据校验失败：${problem}`)
+    return { state: checked.state, meta }
+  }
+
   for (const artifact of candidates) {
     const parsed = parseArtifactName(artifact.name)
     if (!(await isTrusted(artifact, parsed))) continue
     if (parsed.kind === 'state' && !stateArtifact) {
-      const files = readZip(await api.downloadArtifact(artifact.id))
-      const stateRaw = zipFile(files, 'state.json')
-      const metaRaw = zipFile(files, 'meta.json')
-      if (!stateRaw || !metaRaw) throw new IndexNowError('STATE_INVALID', '状态快照缺少 state.json 或 meta.json')
-      const checked = validateState(parseJson(stateRaw, 'state.json'))
-      if (!checked.ok) throw new IndexNowError('STATE_INVALID', `状态快照无效：${checked.errors.join('；')}`)
-      const meta = parseJson(metaRaw, 'meta.json')
-      const problem = validateStateMeta(meta, repo, parsed, checked.state)
-      if (problem) throw new IndexNowError('STATE_INVALID', `状态快照元数据校验失败：${problem}`)
+      const snapshot = await readState(artifact, parsed)
       stateArtifact = artifact
-      state = checked.state
-      stateMeta = meta
+      state = snapshot.state
+      stateMeta = snapshot.meta
     } else if (parsed.kind === 'intent' && !intentArtifact) {
       const files = readZip(await api.downloadArtifact(artifact.id))
       const intentRaw = zipFile(files, 'intent.json')
@@ -369,8 +374,17 @@ export async function recoverState({ api, repo, workflow = WORKFLOW_PATH }) {
   let pendingIntent = null
   if (intentArtifact) {
     const intentParsed = parseArtifactName(intentArtifact.name)
-    const stateParsed = stateArtifact ? parseArtifactName(stateArtifact.name) : null
-    const resolved = stateParsed && stateParsed.runId === intentParsed.runId && stateParsed.attempt >= intentParsed.attempt
+    // 无变化运行只刷新基线；证明发送已结束必须回看同一次尝试，不能用更新的基线代替。
+    const pairName = `${STATE_PREFIX}${intentParsed.runId}-${intentParsed.attempt}`
+    const pair = candidates.find(a => a.name === pairName)
+    let resolved = stateMeta?.acknowledgedIntent === intentArtifact.name
+    if (!resolved && pair) {
+      const parsed = parseArtifactName(pair.name)
+      if (await isTrusted(pair, parsed)) {
+        const meta = pair === stateArtifact ? stateMeta : (await readState(pair, parsed)).meta
+        resolved = meta.intentResolved === true && meta.manifestDigest === intent.manifestDigest
+      }
+    }
     if (!resolved) pendingIntent = intent
   }
 
@@ -697,7 +711,12 @@ export async function prepare(options = {}) {
 
   if (mode !== 'bootstrap' && plan.candidates.length === 0 && plan.withdrawn.length === 0) {
     const completedAt = new Date(now()).toISOString()
+    // pendingIntent 到达这里时已通过上面的手动 retry 确认检查。
+    const acknowledgedIntent = recovery.pendingIntent
+      ? `${INTENT_PREFIX}${recovery.pendingIntent.runId}-${recovery.pendingIntent.attempt}`
+      : recovery.stateMeta?.acknowledgedIntent
     const meta = {
+      acknowledgedIntent,
       schemaVersion: 1,
       kind: 'state',
       repo,

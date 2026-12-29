@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+当前迭代为 **P1.5**：[本地审查与验收](docs/13-p15-review.md)区分代码完成、自动化证据和站长待办。首页由构建时预渲染，公开图鉴和教程是静态页面，抽牌仍是 SPA。关于和 FAQ 仅供本地预览。生产版本、通知回执与搜索收录需分别验证。
+
 **已在 [Cloudflare](https://pi-tarot.link) 公开试运行 DeepSeek 解牌。** 生产发布与回退见下方「部署」；现行解牌链路、离线评测边界与未验证项见 [AI 解牌验收说明](docs/04-ai-release-readiness.md)。
 
 ### AI 解牌（模型自主综合，生产逐局选择，默认构建关闭）
@@ -48,9 +50,9 @@
 ```bash
 npm ci                    # Node 22.19+/24/26；Node 25 被排除
 npm run dev               # Vite @ http://127.0.0.1:5173
-npm run type-check        # 应用 + 构建配置 + E2E 三个 tsconfig
+npm run type-check        # 应用 + 构建配置 + E2E + Worker
 npm run lint              # ESLint（依赖方向与全局限制规则）
-npm run test              # node 单测 + happy-dom 组件测试
+npm run test              # 单测 + happy-dom 组件 + 站点与通知测试
 npm run test:worker       # Worker、供应商适配器、限流/预算与日志契约
 npm run test:e2e          # 主流程 Playwright；首次需 npx playwright install chromium
 npm run test:e2e:ai       # 独立构建 + 真 HTTP 假供应商 AI 全链路（含失败/取消/关闭回滚）
@@ -58,6 +60,9 @@ npm run eval:ai -- --help # 离线自动评测、自动扫描与匿名双评/复
 PLAYWRIGHT_CHANNEL=msedge npm run test:e2e   # 无自带 Chromium 时的 Edge 回退，验收以自带 Chromium 为准
 npm run build             # 类型检查 + vite build → dist/
 npm run audit:artifacts   # 扫描产物中的实验标记、密钥与调试残留
+npm run audit:public      # 正式内容、站点地图与通知清单
+npm run build:preview     # 独立审核产物，禁止公开部署
+npm run audit:preview     # 预览页不得索引或生成正式通知输入
 npm run deploy:dry        # 部署预演，不真发布
 ```
 
@@ -87,6 +92,9 @@ npm run assets:all        # fetch + build + overview
 | [`docs/08-admin-analytics.md`](docs/08-admin-analytics.md) | **私有只读运营看板**：Cloudflare Access 配置、只读 API、统计口径、部署与验收。 | 配置管理员访问或核对指标时读。 |
 | [`docs/09-seo-i18n-roadmap.md`](docs/09-seo-i18n-roadmap.md) | **SEO 与国际化增长路线图**：分阶段任务、前置依赖、交付物、验收与异常处理；含 URL／语言矩阵、检查命令、教程选题和复盘模板。 | 规划自然搜索流量与多语言扩展时读，按任务分批实施。 |
 | [`docs/10-seo-p0-implementation.md`](docs/10-seo-p0-implementation.md) | **SEO P0 实施记录**：页面与卡牌配置、统一元数据、抓取文件、索引边界、自动化测试和未完成外部范围。 | 维护 SEO 配置、扩展语言或验收改动时读。 |
+| [P1 中文静态站](docs/11-p1-site-implementation.md) | 内容审核、发布与撤回，正式与预览模式。 | 先读复核快照，勿沿用历史空清单。 |
+| [P1.5 内容发现](docs/12-p1-5-site-discovery.md) | 首页与结果页入口、IndexNow 操作及恢复。 | 发布复核与站长交接。 |
+| [P1.5 本地审查](docs/13-p15-review.md) | 架构偏差与验收矩阵。 | 判断迭代是否完成。 |
 | [`docs/seo-p0-operations-record.md`](docs/seo-p0-operations-record.md) | **SEO P0 运营记录与站长交接**：生产部署后核对、七资源基线、Bing／Google 站长步骤与空白数据模板。 | 站点所有者上线验收和复盘时填写，勿把本地结果当线上证据。 |
 
 ## 技术栈（定版，详见架构文档）
@@ -108,6 +116,8 @@ npm run assets:all        # fetch + build + overview
 首版范围（历史迁移基线，现行 AI 解牌见 [`docs/03`](docs/03-ai-interpretation-plan.md)）：首页、问题确认、洗牌/切牌/抽三张、落位翻牌、结果页、活动牌局本地持久化与恢复。**不含**登录、账号、支付。可选的最小匿名统计与站内解读评价默认关闭，见 [`docs/07`](docs/07-privacy-analytics-feedback.md)。首版本地规则解牌形态已退役；现行解牌由模型自主综合，无规则基准，AI 失败只提示不可用并手动重试。
 
 ## 部署
+
+部署验证成功后，流水线另行处理 IndexNow 增量通知；首次初始化需站长确认。手动运行工作流只处理通知，不部署。详见 [P1.5-07](docs/12-p1-5-site-discovery.md#p15-07indexnow-首次提交与部署后自动增量通知)。
 
 推送到 `main` 后，[GitHub Actions 流水线](.github/workflows/deploy.yml) 自动执行 `lint`、单元/组件测试与 Worker 测试，通过后以开启 AI 的配置构建并发布到 Cloudflare Worker `tarot-web`，随后验收 <https://pi-tarot.link>。仅 `main` 的 push 会触发，PR 与其他分支不发布。生产发布串行，过时提交会跳过；测试失败不发布，发布后验收连续失败 3 次会将任务标红，不会自动回滚或重复发布。
 
@@ -146,8 +156,19 @@ node scripts/check-deployment.mjs off
 ## 仓库结构
 
 ```
-docs/                 行为契约、迁移/架构/部署基线及 AI 本地发布预检记录
+docs/                 契约、架构、迭代与运营记录；evidence/ 保存精选验收截图
+content/site/         审核、发布与撤回记录；不是稿件源，禁止自动生成批准
+admin/                私有后台 HTML 入口
+migrations/           产品统计与评价的 D1 迁移
+.github/workflows/    主分支部署验证、IndexNow 自动与手动通知
 src/
+  admin/              私有只读看板前端
+  content/site/       公开稿件、目录与构建时审批校验
+  seo/                路径、元数据与索引规则
+  site/               静态页渲染、可用链接与通知摘要
+  ssr/                首页预渲染入口
+  shared/             浏览器与 Worker 共享契约
+  features/product/   同意、统计与评价协调
   domain/tarot/       领域模型与状态机（零平台依赖纯 TS，从参考实现原样移植）
   content/tarot/      78 张牌定义、156 组基础牌义、牌阵与解读文案（无旧模板与运行时扩写）
   features/reading/   流程编排、AI 请求/缓存状态、问题安全、路由判定（同上）
@@ -160,7 +181,7 @@ src/
   styles/             rpx.scss / tokens.scss / mixins.scss / main.scss
   test/component/     浏览器桩与测试脚手架
 e2e/                  Playwright：主流程回归（旧配置）与 `ai/` 真 HTTP AI 链路（独立配置）
-worker/               可选 AI 同源 Worker：严格校验、限流/预算声明、供应商适配器、日志与测试
+worker/               私人路由、AI、统计与反馈、后台鉴权及定时清理处理器
 evaluation/ai/        固定合成数据集、独立标签、自动扫描/成本/绝对门槛与匿名双评/第三人复核工具
 scripts/              产物扫描、预览、牌面资产与离线评测入口
 public/               静态资源（_headers、Google 验证文件 200 代理 _redirects、验证文件、favicon.ico、78 张版本化牌面与 4 个占位图）
@@ -170,9 +191,9 @@ tsconfig.e2e.json     E2E 用例
 wrangler.jsonc        Cloudflare Workers 配置
 ```
 
-类型检查分三个 project：`src` 看不到 Node 全局，配置文件与 E2E 各自拿到所需 `types`，避免 `process.env` 泄漏进浏览器代码。
+类型检查分应用、构建配置、E2E 和 Worker 四个项目。`dist*` 是各构建目标，`test-results/` 为测试输出；`output/` 含原图和本机素材，不能作为缓存整体清空。
 
-依赖方向是硬约束：`views → components → features → domain/content`，`adapters` 只被 `stores`/`features` 的注入点引用，`domain`/`content` 禁止导入 Vue、Pinia、路由或浏览器 API，`features` 禁止运行时导入 `stores`（只允许 `import type`）。由 ESLint `no-restricted-imports`（含 `allowTypeImports`）/ `no-restricted-globals` 强制，规则原文与实测注记见架构文档 §8.5 与 §13.10。
+目标依赖方向为 `views → components → features → domain/content`，适配器由 `stores`/`features` 注入。ESLint 已限制领域、内容和功能层的部分依赖，但未禁止视图直接引用适配器，详见[审查记录](docs/13-p15-review.md)。
 
 ## 参考实现
 
@@ -190,4 +211,4 @@ wrangler.jsonc        Cloudflare Workers 配置
 
 浏览器 `localStorage` 的 `tarot.active-session.v2` 保存牌局事实与问题；`tarot.ai-reading-cache.v5` 保存本局 AI 状态及成功结果，缓存指纹包含请求事实与提示词版本。清局或重开时删除本局缓存，不代表删除服务商记录。在提问页显式勾选版本 4 并进入结果页后，经 Cloudflare Worker 向 DeepSeek 发送规范化问题、三张牌的牌位/牌名/方向及实际方向下的固定牌义元数据（核心含义、可能表现、失衡方式、辨析与语义线索）与版本；不发送整个快照、牌堆顺序、历史或密钥。参见 [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)第六、七、九章。启用 AI 解读后，离开提问页时会在后台使用 Cloudflare Turnstile 的 Invisible Widget 做安全验证；Cloudflare 处理浏览器与网络等技术信息，不读取问题、牌面或解读内容。参见 [Cloudflare Turnstile 隐私附录](https://www.cloudflare.com/turnstile-privacy-policy/)。`MODEL_API_KEY` 仅为服务端 Secret，不入前端构建。
 
-最小匿名统计默认关闭，仅在构建与服务端开关都为 `true` 且用户在首页/提问页明确允许后才发送汇总事件；不采集问题、牌面、解读正文、邮箱、设备指纹、IP、User-Agent 或完整 URL。站内解读评价独立于统计同意，只在完整 AI 正文显示后出现，只保存随机评价凭据、三档评价与所选原因。用户可随时在「隐私与统计」入口拒绝或撤回。详见 [`docs/07-privacy-analytics-feedback.md`](docs/07-privacy-analytics-feedback.md)。
+普通本地构建默认关闭统计和评价，仓库的发布配置则启用两项功能。前端只有在统计功能开启且用户明确允许后才发送统计事件；产品统计表不保存问题、牌面、解读正文、邮箱、设备指纹、IP、User-Agent 或完整 URL。站内解读评价独立于统计同意，需评价开关开启且完整 AI 正文已显示。用户可在「隐私与统计」入口拒绝或撤回统计同意。详见[统计说明](docs/07-privacy-analytics-feedback.md)。
